@@ -1,4 +1,5 @@
 import type { Db } from "@/db/client";
+import { assignRole, createUser } from "@/modules/auth";
 import { addHires, addOrgCreate, confirmChange, createChange, type HireInput } from "./changes";
 import { createCode } from "./codes";
 import { createTenant, withTenant } from "./tenant";
@@ -8,10 +9,12 @@ const SURNAMES = ["김", "이", "박", "최", "정", "강", "조", "윤", "장",
 const GIVEN = ["민준", "서연", "도윤", "지우", "하준", "서윤", "시우", "하은", "주원", "지민"];
 
 export const SAMPLE_START = "2020-01-01";
+// 시험 계정 비밀번호(개발·시연용, PRD 14.4-10 규칙을 만족)
+export const SAMPLE_PASSWORD = "sample1234";
 
 export async function createSampleCompany(
   db: Db,
-  opts: { name?: string; employees?: number } = {},
+  opts: { name?: string; employees?: number; emailDomain?: string } = {},
 ) {
   const total = opts.employees ?? 50;
   const { tenantId, rootOrgId } = await createTenant(db, { name: opts.name ?? "가상회사" });
@@ -106,6 +109,39 @@ export async function createSampleCompany(
     const employeeIds = await addHires(tx, hireChange, people);
     await confirmChange(tx, hireChange);
 
+    // 역할별 시험 계정(PRD 14.4-10). 사원 배치: 0~2 본부장, 3~9 팀장(인사·재무·영업1·영업2·
+    // 플랫폼·서비스·디자인 순), 10부터 팀원(10 인사팀, 11 재무팀, 12 영업1팀 ...)
+    const domain = opts.emailDomain ?? `${tenantId.slice(0, 8)}.example.com`;
+    const accounts: { email: string; role: string; employeeId?: string }[] = [];
+    const account = async (
+      local: string,
+      role: string,
+      employeeId?: string,
+      assign?: Parameters<typeof assignRole>[2],
+    ) => {
+      const email = `${local}@${domain}`;
+      const { userId } = await createUser(tx, {
+        email,
+        employeeId,
+        password: SAMPLE_PASSWORD,
+        mustChangePassword: false,
+      });
+      if (assign) await assignRole(tx, userId, assign);
+      accounts.push({ email, role, employeeId });
+    };
+    if (employeeIds.length >= 13) {
+      await account("admin", "시스템 관리자", undefined, { role: "sysadmin" });
+      await account("exec", "경영진(경영지원본부장)", employeeIds[0], { role: "executive" });
+      await account("hr", "HR 담당자 전사(인사팀)", employeeIds[10], { role: "hr", scope: "all" });
+      await account("hr-sales", "HR 담당자 영업본부 지정(재무팀)", employeeIds[11], {
+        role: "hr",
+        scope: "orgs",
+        orgIds: [sales],
+      });
+      await account("leader", "리더(영업1팀장)", employeeIds[5]);
+      await account("member", "구성원(영업1팀)", employeeIds[12]);
+    }
+
     return {
       tenantId,
       rootOrgId,
@@ -115,6 +151,7 @@ export async function createSampleCompany(
       employmentTypes,
       orgs: { support, sales, dev, teams },
       employeeIds,
+      accounts,
     };
   });
 }

@@ -1,4 +1,13 @@
 import { asc, eq, sql } from "drizzle-orm";
+import {
+  AccessDeniedError,
+  asSystem,
+  canSeeEmployee,
+  currentActor,
+  recordView,
+  scopeOrgIds,
+  setAsOf,
+} from "@/modules/auth";
 import { listCodes } from "./codes";
 import { changes, empFacts, employees } from "./schema";
 import type { Tx } from "./tenant";
@@ -8,6 +17,8 @@ import type { Tx } from "./tenant";
 // - 항목(slot)마다 그 날짜에 효력이 있는 이력 중 가장 최근 것을 고른다.
 //   효력이 있다 = 시작일 <= 날짜 이고, 종료일이 없거나 종료일 >= 날짜.
 // - 그래서 발령을 취소하거나 휴직 종료일이 지나면 자동으로 직전 값이 다시 보인다.
+// 로그인 사용자 문맥에서는 RLS가 권한 범위 밖 사원을 걸러 내고, 다른 사람 정보를 본 기록을 남긴다
+// (PRD 14.4-10).
 
 type Row = Record<string, unknown>;
 
@@ -147,6 +158,54 @@ export async function loadEmployeeStates(
 
 const isEmployed = (s: EmployeeState) => s.status === "active" || s.status === "leave";
 
+// ---- 권한 범위 ----
+
+// 조회 기준일을 지정해 실행한다. 리더·지정 범위 HR은 이 날짜에 범위 조직 소속이던 사원을 본다.
+async function withAsOf<T>(tx: Tx, date: string | null, fn: () => Promise<T>) {
+  await setAsOf(tx, date);
+  try {
+    return await fn();
+  } finally {
+    await setAsOf(tx, null);
+  }
+}
+
+// 범위 밖 사원을 조회하면, 아예 없는 사원(false)과 권한 밖 사원(거부 기록)을 구분한다.
+async function guardView(tx: Tx, employeeId: string, action: string, asOf?: string) {
+  if ((await currentActor(tx))?.kind !== "user") return true;
+  if (await canSeeEmployee(tx, employeeId)) return true;
+  const exists = await asSystem(tx, () =>
+    tx.execute(sql`select 1 from employees where id = ${employeeId} and registered`),
+  );
+  if (exists.rows.length === 0) return false;
+  throw new AccessDeniedError("권한 범위 밖의 사원입니다.", {
+    action,
+    targetType: "employee",
+    targetId: employeeId,
+    asOf,
+  });
+}
+
+type DirectoryRow = {
+  employee_id: string;
+  name: string;
+  primary_org_id: string | null;
+  position_id: string | null;
+  duty_id: string | null;
+  concurrents: { orgId: string; dutyId: string | null }[];
+};
+
+// 조직도 전사 공개 정보: 재직자의 이름·소속·직위·직책(PRD 14.4-10). 꺼져 있으면 빈 목록
+async function loadDirectory(tx: Tx, date: string) {
+  const result = await tx.execute(sql`select * from app_directory(${date}::date)`);
+  return result.rows as DirectoryRow[];
+}
+
+async function directoryPublic(tx: Tx) {
+  const result = await tx.execute(sql`select directory_public from tenants`);
+  return (result.rows[0] as { directory_public: boolean } | undefined)?.directory_public ?? false;
+}
+
 // ---- 화면·다른 모듈용 조회 ----
 
 type Named = { id: string; name: string };
@@ -168,9 +227,12 @@ export type EmployeeView = {
 export type OrgMember = {
   employeeId: string;
   name: string;
-  status: EmployeeStatus;
+  // 권한 범위 밖이라 조직도 전사 공개 정보(이름·소속·직위·직책)만 보이면 true. 이때 상태·직급은 null
+  limited: boolean;
+  status: EmployeeStatus | null;
   duty: Named | null;
   grade: Named | null;
+  position: Named | null;
 };
 
 export type OrgNode = {
@@ -183,11 +245,14 @@ export type OrgNode = {
   leaders: { employeeId: string; name: string; concurrent: boolean }[];
   // 조직장 공석(PRD 14.4-9)
   leaderVacant: boolean;
+  // 로그인 사용자의 권한 범위 밖 조직이면 true. 휴직 인원은 보여주지 않고(null),
+  // 조직도 전사 공개가 꺼져 있으면 인원도 보여주지 않는다(null)
+  limited: boolean;
   // 주 소속 재직 인원(휴직 포함)과 그중 휴직 인원(PRD 14.4-9)
-  headcount: number;
-  leaveCount: number;
-  // 하위 조직까지 합친 인원
-  totalHeadcount: number;
+  headcount: number | null;
+  leaveCount: number | null;
+  // 하위 조직까지 합친 인원. 하위에 인원을 볼 수 없는 조직이 있으면 null
+  totalHeadcount: number | null;
   members: OrgMember[];
   // 겸직자는 인원에 포함하지 않고 따로 표시한다
   concurrentMembers: { employeeId: string; name: string; duty: Named | null }[];
@@ -205,81 +270,138 @@ async function codeLookup(tx: Tx) {
   return { named, isLeader };
 }
 
+type ChartPerson = {
+  employeeId: string;
+  name: string;
+  limited: boolean;
+  status: EmployeeStatus | null;
+  primaryOrgId: string | null;
+  dutyId: string | null;
+  gradeId: string | null;
+  positionId: string | null;
+  concurrents: { orgId: string; dutyId: string | null }[];
+};
+
 // 특정 날짜의 조직도와 인원(PRD 4.1 시점 조회)
 export async function orgChartAsOf(tx: Tx, date: string): Promise<OrgNode> {
-  // 한 트랜잭션 안의 쿼리는 차례로 실행한다.
-  const orgs = await loadOrgStates(tx, date);
-  const people = await loadEmployeeStates(tx, date);
-  const codes = await codeLookup(tx);
+  return withAsOf(tx, date, async () => {
+    // 한 트랜잭션 안의 쿼리는 차례로 실행한다.
+    const orgs = await loadOrgStates(tx, date);
+    const people = await loadEmployeeStates(tx, date);
+    const codes = await codeLookup(tx);
+    const isUser = (await currentActor(tx))?.kind === "user";
+    // null이면 전사 범위(시스템 처리, 경영진, 전사 범위 HR)
+    const scope = isUser ? await scopeOrgIds(tx) : null;
+    const inScope = (orgId: string) => scope === null || scope.includes(orgId);
+    const directoryOn = scope !== null && (await directoryPublic(tx));
 
-  const nodes = new Map<string, OrgNode>();
-  for (const org of orgs.values()) {
-    nodes.set(org.orgId, {
-      id: org.orgId,
-      name: org.name,
-      isRoot: org.isRoot,
-      unit: codes.named(org.unitId),
-      kind: org.kind,
-      parentId: org.parentId,
-      leaders: [],
-      leaderVacant: true,
-      headcount: 0,
-      leaveCount: 0,
-      totalHeadcount: 0,
-      members: [],
-      concurrentMembers: [],
-      children: [],
+    // 범위 안 사원은 전체 정보, 범위 밖 사원은 조직도 전사 공개 정보만
+    const everyone: ChartPerson[] = [];
+    for (const p of people.values()) {
+      if (isEmployed(p)) everyone.push({ ...p, limited: false });
+    }
+    for (const d of directoryOn ? await loadDirectory(tx, date) : []) {
+      if (people.has(d.employee_id)) continue;
+      everyone.push({
+        employeeId: d.employee_id,
+        name: d.name,
+        limited: true,
+        status: null,
+        primaryOrgId: d.primary_org_id,
+        dutyId: d.duty_id,
+        gradeId: null,
+        positionId: d.position_id,
+        concurrents: d.concurrents,
+      });
+    }
+
+    const nodes = new Map<string, OrgNode>();
+    for (const org of orgs.values()) {
+      const limited = !inScope(org.orgId);
+      nodes.set(org.orgId, {
+        id: org.orgId,
+        name: org.name,
+        isRoot: org.isRoot,
+        unit: codes.named(org.unitId),
+        kind: org.kind,
+        parentId: org.parentId,
+        leaders: [],
+        leaderVacant: true,
+        limited,
+        headcount: limited && !directoryOn ? null : 0,
+        leaveCount: limited ? null : 0,
+        totalHeadcount: 0,
+        members: [],
+        concurrentMembers: [],
+        children: [],
+      });
+    }
+
+    for (const person of everyone) {
+      const home = person.primaryOrgId ? nodes.get(person.primaryOrgId) : undefined;
+      if (home) {
+        home.members.push({
+          employeeId: person.employeeId,
+          name: person.name,
+          limited: person.limited,
+          status: person.status,
+          duty: codes.named(person.dutyId),
+          grade: codes.named(person.gradeId),
+          position: codes.named(person.positionId),
+        });
+        if (home.headcount !== null) home.headcount += 1;
+        if (home.leaveCount !== null && person.status === "leave") home.leaveCount += 1;
+        if (codes.isLeader(person.dutyId)) {
+          home.leaders.push({
+            employeeId: person.employeeId,
+            name: person.name,
+            concurrent: false,
+          });
+        }
+      }
+      for (const c of person.concurrents) {
+        // 폐지·종료된 조직의 겸직은 함께 끝난다(PRD 14.4-1)
+        const org = nodes.get(c.orgId);
+        if (!org) continue;
+        org.concurrentMembers.push({
+          employeeId: person.employeeId,
+          name: person.name,
+          duty: codes.named(c.dutyId),
+        });
+        if (codes.isLeader(c.dutyId)) {
+          org.leaders.push({ employeeId: person.employeeId, name: person.name, concurrent: true });
+        }
+      }
+    }
+
+    let root: OrgNode | undefined;
+    for (const node of nodes.values()) {
+      node.leaderVacant = node.leaders.length === 0;
+      node.members.sort((a, b) => a.name.localeCompare(b.name, "ko"));
+      if (node.isRoot) root = node;
+      else nodes.get(node.parentId ?? "")?.children.push(node);
+    }
+    if (!root) throw new Error("최상위 조직이 없습니다");
+
+    const sum = (node: OrgNode): number | null => {
+      node.children.sort((a, b) => a.name.localeCompare(b.name, "ko"));
+      let total = node.headcount;
+      for (const child of node.children) {
+        const sub = sum(child);
+        total = total === null || sub === null ? null : total + sub;
+      }
+      node.totalHeadcount = total;
+      return total;
+    };
+    sum(root);
+
+    await recordView(tx, {
+      action: "view.org_chart",
+      asOf: date,
+      detail: { memberCount: everyone.length },
     });
-  }
-
-  for (const person of people.values()) {
-    if (!isEmployed(person)) continue;
-    const home = person.primaryOrgId ? nodes.get(person.primaryOrgId) : undefined;
-    if (home) {
-      home.members.push({
-        employeeId: person.employeeId,
-        name: person.name,
-        status: person.status,
-        duty: codes.named(person.dutyId),
-        grade: codes.named(person.gradeId),
-      });
-      home.headcount += 1;
-      if (person.status === "leave") home.leaveCount += 1;
-      if (codes.isLeader(person.dutyId)) {
-        home.leaders.push({ employeeId: person.employeeId, name: person.name, concurrent: false });
-      }
-    }
-    for (const c of person.concurrents) {
-      // 폐지·종료된 조직의 겸직은 함께 끝난다(PRD 14.4-1)
-      const org = nodes.get(c.orgId);
-      if (!org) continue;
-      org.concurrentMembers.push({
-        employeeId: person.employeeId,
-        name: person.name,
-        duty: codes.named(c.dutyId),
-      });
-      if (codes.isLeader(c.dutyId)) {
-        org.leaders.push({ employeeId: person.employeeId, name: person.name, concurrent: true });
-      }
-    }
-  }
-
-  let root: OrgNode | undefined;
-  for (const node of nodes.values()) {
-    node.leaderVacant = node.leaders.length === 0;
-    node.members.sort((a, b) => a.name.localeCompare(b.name, "ko"));
-    if (node.isRoot) root = node;
-    else nodes.get(node.parentId ?? "")?.children.push(node);
-  }
-  if (!root) throw new Error("최상위 조직이 없습니다");
-
-  const sum = (node: OrgNode): number => {
-    node.children.sort((a, b) => a.name.localeCompare(b.name, "ko"));
-    node.totalHeadcount = node.headcount + node.children.reduce((n, c) => n + sum(c), 0);
-    return node.totalHeadcount;
-  };
-  sum(root);
-  return root;
+    return root;
+  });
 }
 
 export function flattenOrgChart(root: OrgNode): OrgNode[] {
@@ -296,8 +418,29 @@ export function orgPath(root: OrgNode, orgId: string): string[] | null {
   return null;
 }
 
-// 특정 날짜의 사원 정보. 그 날짜에 입사 전이거나 확정되지 않았으면 null
+// 특정 날짜의 사원 정보. 그 날짜에 입사 전이거나 확정되지 않았으면 null.
+// 로그인 사용자의 권한 범위 밖 사원이면 거부한다(거부 기록이 남는다).
 export async function employeeAsOf(
+  tx: Tx,
+  employeeId: string,
+  date: string,
+): Promise<EmployeeView | null> {
+  return withAsOf(tx, date, async () => {
+    if (!(await guardView(tx, employeeId, "view.employee", date))) return null;
+    const view = await loadEmployeeView(tx, employeeId, date);
+    if (view) {
+      await recordView(tx, {
+        action: "view.employee",
+        targetType: "employee",
+        targetId: employeeId,
+        asOf: date,
+      });
+    }
+    return view;
+  });
+}
+
+async function loadEmployeeView(
   tx: Tx,
   employeeId: string,
   date: string,
@@ -329,15 +472,23 @@ export async function employeeAsOf(
   };
 }
 
-// 특정 날짜의 재직자(휴직 포함) 목록
+// 특정 날짜의 재직자(휴직 포함) 목록. 로그인 사용자는 권한 범위 안 사원만 나온다.
 export async function employeesAsOf(tx: Tx, date: string): Promise<EmployeeState[]> {
-  const people = await loadEmployeeStates(tx, date);
-  return [...people.values()].filter(isEmployed);
+  return withAsOf(tx, date, async () => {
+    const people = [...(await loadEmployeeStates(tx, date)).values()].filter(isEmployed);
+    await recordView(tx, {
+      action: "view.employee_list",
+      asOf: date,
+      detail: { count: people.length },
+    });
+    return people;
+  });
 }
 
-// 사원의 확정된 이력 전체(정정 대상을 찾을 때 쓴다)
+// 사원의 확정된 이력 전체(정정 대상을 찾을 때 쓴다). 범위는 오늘 기준이다.
 export async function employeeHistory(tx: Tx, employeeId: string) {
-  return tx
+  if (!(await guardView(tx, employeeId, "view.employee_history"))) return [];
+  const rows = await tx
     .select({
       factId: empFacts.id,
       changeId: empFacts.changeId,
@@ -355,6 +506,12 @@ export async function employeeHistory(tx: Tx, employeeId: string) {
     .innerJoin(changes, eq(changes.id, empFacts.changeId))
     .where(eq(empFacts.employeeId, employeeId))
     .orderBy(asc(empFacts.effectiveFrom), asc(empFacts.createdAt));
+  await recordView(tx, {
+    action: "view.employee_history",
+    targetType: "employee",
+    targetId: employeeId,
+  });
+  return rows;
 }
 
 export async function findEmployeeByEmpNo(tx: Tx, empNo: string) {
@@ -362,5 +519,8 @@ export async function findEmployeeByEmpNo(tx: Tx, empNo: string) {
     .select()
     .from(employees)
     .where(sql`${employees.empNo} = ${empNo} and ${employees.registered}`);
+  if (row) {
+    await recordView(tx, { action: "view.employee", targetType: "employee", targetId: row.id });
+  }
   return row ?? null;
 }

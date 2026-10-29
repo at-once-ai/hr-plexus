@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { asSystem, requireEmployeeInScope, requirePermission } from "@/modules/auth";
 import { DateCache, validateClosures } from "./changes";
 import { CoreHrError } from "./errors";
 import { corrections, empFacts, employees, orgFacts } from "./schema";
@@ -6,6 +7,7 @@ import type { Tx } from "./tenant";
 
 // 정정(PRD 14.4-3): 입력 실수를 바로잡는다. 새 이력을 만들지 않고 값을 고치며,
 // 변경 전후 값·수정자·사유를 정정 이력에 남긴다. 승인 절차는 없다.
+// 권한(PRD 14.4-10): 사원 정정은 범위 안 사원에 대해 HR 담당자, 조직 정정은 전사 범위 HR.
 
 type Options = { reason: string; correctedBy?: string };
 
@@ -52,6 +54,8 @@ export async function correctEmployee(
   values: { name?: string; empNo?: string },
   opts: Options,
 ) {
+  await requirePermission(tx, "hr", { action: "correction" });
+  await requireEmployeeInScope(tx, employeeId, { action: "correction" });
   requireReason(opts.reason);
   const [before] = await tx.select().from(employees).where(eq(employees.id, employeeId));
   if (!before) throw new CoreHrError("NOT_FOUND", "사원을 찾을 수 없습니다.");
@@ -69,9 +73,11 @@ export async function correctEmpFact(
   values: { orgId?: string; codeId?: string; effectiveFrom?: string; effectiveTo?: string | null },
   opts: Options,
 ) {
+  await requirePermission(tx, "hr", { action: "correction" });
   requireReason(opts.reason);
   const [before] = await tx.select().from(empFacts).where(eq(empFacts.id, factId));
   if (!before) throw new CoreHrError("NOT_FOUND", "이력을 찾을 수 없습니다.");
+  await requireEmployeeInScope(tx, before.employeeId, { action: "correction" });
   await record(tx, "emp_fact", factId, before, values, opts);
   await tx.transaction(async (sp) => {
     try {
@@ -80,7 +86,8 @@ export async function correctEmpFact(
       duplicateGuard(error);
     }
     const orgIds = [before.orgId, values.orgId].filter((id): id is string => !!id);
-    await validateClosures(sp, orgIds, new DateCache(sp));
+    // 규칙 검사는 고객사 전체를 봐야 한다
+    await asSystem(sp, () => validateClosures(sp, orgIds, new DateCache(sp)));
   });
 }
 
@@ -95,6 +102,7 @@ export async function correctOrgFact(
   },
   opts: Options,
 ) {
+  await requirePermission(tx, "hr.all", { action: "correction" });
   requireReason(opts.reason);
   const [before] = await tx.select().from(orgFacts).where(eq(orgFacts.id, factId));
   if (!before) throw new CoreHrError("NOT_FOUND", "이력을 찾을 수 없습니다.");
@@ -105,10 +113,11 @@ export async function correctOrgFact(
     } catch (error) {
       duplicateGuard(error);
     }
-    await validateClosures(sp, [before.orgId], new DateCache(sp));
+    await asSystem(sp, () => validateClosures(sp, [before.orgId], new DateCache(sp)));
   });
 }
 
 export async function listCorrections(tx: Tx, targetId: string) {
+  await requirePermission(tx, "hr", { action: "correction.list" });
   return tx.select().from(corrections).where(eq(corrections.targetId, targetId));
 }

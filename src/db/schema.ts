@@ -1,2 +1,3 @@
 // 모듈별 테이블 정의를 모은다.
+export * from "@/modules/auth/schema";
 export * from "@/modules/core-hr/schema";

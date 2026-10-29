@@ -1,27 +1,26 @@
-import { sql } from "drizzle-orm";
-import type { Db } from "@/db/client";
+import type { Db, Tx } from "@/db/client";
+import { withContext } from "@/modules/auth";
 import { changes, organizations, orgFacts, tenants } from "./schema";
 
-export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+export type { Tx };
 
-// 고객사를 지정하는 유일한 통로(PRD 14.4-8). 트랜잭션 안에서 고객사 ID를 지정하고
-// 앱 전용 역할로 바꿔 RLS가 적용되게 한다. 0-3에서 로그인 사용자 정보를 여기에 더한다.
+// 시스템 처리 문맥(효력일 반영, 샘플 생성, 데이터 이관 등). 고객사 안 전체를 본다.
+// 로그인 사용자 문맥은 auth 모듈의 withUser·withSession을 쓴다(PRD 14.4-8, 14.4-10).
 export async function withTenant<T>(db: Db, tenantId: string, fn: (tx: Tx) => Promise<T>) {
-  return db.transaction(async (tx) => {
-    await tx.execute(sql`select set_config('app.tenant_id', ${tenantId}, true)`);
-    await tx.execute(sql`set local role app_user`);
-    return fn(tx);
-  });
+  return withContext(db, tenantId, { kind: "system" }, fn);
 }
 
 // 처음부터 존재한 것으로 보는 날짜. 최상위 조직("회사")의 시작일로 쓴다.
 export const BEGINNING = "1900-01-01";
 
 // 고객사를 만들고 최상위 조직 "회사"를 함께 만든다(PRD 14.4-9).
-export async function createTenant(db: Db, input: { name: string; timezone?: string }) {
+export async function createTenant(
+  db: Db,
+  input: { name: string; timezone?: string; directoryPublic?: boolean },
+) {
   const [tenant] = await db
     .insert(tenants)
-    .values({ name: input.name, timezone: input.timezone })
+    .values({ name: input.name, timezone: input.timezone, directoryPublic: input.directoryPublic })
     .returning({ id: tenants.id });
 
   const rootOrgId = await withTenant(db, tenant.id, async (tx) => {

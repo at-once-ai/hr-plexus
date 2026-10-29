@@ -13,15 +13,20 @@
 
 - 마지막 작업일: 2026-10-30
 - PRD: v1.6 확정
-- 진행 중: 0단계. 0-1, 0-2 완료. 0-3(인증·권한·감사로그) 확정(PRD v1.6 14.4-10), **개발 중**
+- 진행 중: 0단계. 0-1, 0-2, 0-3(인증·권한·감사로그) 완료 보고함, **사용자 확인 대기 중**
 - 다음 할 일:
-  1. 0-3 개발: `docs/phase0-3-plan.md` 검증 시나리오를 테스트로 만들고 통과시킨 뒤 완료 보고.
+  1. 0-3 보고에서 확인 요청한 해석 5가지 답을 받아 PRD 14.4-10에 반영한다.
+  2. 0-4(이벤트 연동) 결정 사항과 검증 시나리오를 한 번에 제시한다(운영 규칙 7번).
 - 개발 메모:
   - 실행: `npm run dev`, 테스트: `npm test`, 타입 검사: `npm run typecheck`, 코드 검사: `npm run check`
   - 개발 DB: `npm run db:migrate`, 샘플 회사: `npm run db:seed` (인원 지정: `npm run db:seed -- 1000`)
-  - Core HR 코드는 `src/modules/core-hr/`, 다른 모듈은 `index.ts`로만 가져다 쓴다. 조회는 모두 `withTenant` 안에서 한다.
-  - DB 구조를 바꾸면 `npm run db:generate`로 마이그레이션을 만든다. RLS 정책은 `src/db/migrations/0001_tenant_rls.sql` 참고(새 테이블도 같은 정책 추가).
+  - Core HR 코드는 `src/modules/core-hr/`, 인증·권한·감사로그는 `src/modules/auth/`. 다른 모듈은 `index.ts`로만 가져다 쓴다.
+  - DB 작업은 모두 문맥 안에서 한다: 시스템 처리는 `withTenant`, 로그인 사용자는 `withSession`(테스트는 `withUser`). 문맥이 없으면 RLS가 아무것도 보여주지 않는다.
+  - RLS 함수·정책은 `src/db/migrations/0003_auth_rls.sql`. 새 테이블에도 `tenant_isolation`, `actor_required` 정책을 넣고, 사원 정보면 `user_scope`도 넣는다.
+  - 시험 계정 비밀번호는 `sample1234`(`npm run db:seed`가 계정 목록을 출력).
+  - DB 구조를 바꾸면 `npm run db:generate`로 마이그레이션을 만든다.
   - 이 PC에서 PGlite 새로 만들기가 6~40초로 느리다. 테스트는 `src/test/global-setup.ts`가 만든 저장본(.data/test-template.tar)을 불러와 쓴다(약 0.6초).
   - Biome은 Markdown을 제외한다(표 모양을 바꾸므로).
+  - 이 PC의 Bash에서 SQL·따옴표가 많은 heredoc이 깨지는 경우가 있다. 긴 내용은 Write로 파일을 만든다.
   - 사용자에게 보이는 설명은 모두 한국어로 쓴다.
 - 작업을 마칠 때 이 "현재 상태"를 갱신한다.

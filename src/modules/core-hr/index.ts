@@ -31,5 +31,5 @@ export {
   orgChartAsOf,
   orgPath,
 } from "./queries";
-export { createSampleCompany } from "./sample";
+export { createSampleCompany, SAMPLE_PASSWORD } from "./sample";
 export { createTenant, getTenant, type Tx, withTenant } from "./tenant";

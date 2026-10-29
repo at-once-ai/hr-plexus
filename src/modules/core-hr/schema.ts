@@ -12,23 +12,9 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { currentUser, tenantId, tenants } from "../../db/tenants";
 
-// 고객사 ID는 withTenant가 지정한 값을 기본값으로 쓴다. RLS 정책과 같은 식이다(PRD 14.4-8).
-const currentTenant = sql`nullif(current_setting('app.tenant_id', true), '')::uuid`;
-
-export const tenants = pgTable("tenants", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  name: text("name").notNull(),
-  // PRD 14.4-2: 고객사별 시간대, 기본 한국
-  timezone: text("timezone").notNull().default("Asia/Seoul"),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
-
-const tenantId = () =>
-  uuid("tenant_id")
-    .notNull()
-    .default(currentTenant)
-    .references(() => tenants.id);
+export { tenants };
 
 // 코드표: 조직 단위, 직급, 직위, 직책, 고용형태 (PRD 14.4-7, 14.4-9)
 export const codeKind = pgEnum("code_kind", [
@@ -72,8 +58,9 @@ export const changes = pgTable("changes", {
   effectiveDate: date("effective_date", { mode: "string" }).notNull(),
   title: text("title"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  // 작성자·확정자는 로그인 사용자 ID(시스템 처리는 비어 있음, PRD 14.4-10)
+  createdBy: uuid("created_by").default(currentUser),
   decidedAt: timestamp("decided_at", { withTimezone: true }),
-  // 0-3에서 사용자 계정과 연결한다
   decidedBy: text("decided_by"),
 });
 
@@ -139,6 +126,8 @@ export const employees = pgTable(
     hireDate: date("hire_date", { mode: "string" }).notNull(),
     // 입사 건이 확정되면 true
     registered: boolean("registered").notNull().default(false),
+    // 등록한 사용자. 확정 전에는 등록한 사람(과 전사 범위 HR)만 볼 수 있다
+    createdBy: uuid("created_by").default(currentUser),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("employees_emp_no").on(t.tenantId, t.empNo).where(sql`${t.registered}`)],
@@ -201,8 +190,10 @@ export const corrections = pgTable(
     beforeValue: jsonb("before_value"),
     afterValue: jsonb("after_value"),
     reason: text("reason").notNull(),
-    // 0-3에서 사용자 계정과 연결한다
-    correctedBy: text("corrected_by"),
+    // 정정한 사용자. 지정하지 않으면 로그인 사용자 ID
+    correctedBy: text("corrected_by").default(
+      sql`nullif(current_setting('app.user_id', true), '')`,
+    ),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [check("corrections_reason_required", sql`length(trim(${t.reason})) > 0`)],

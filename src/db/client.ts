@@ -22,3 +22,6 @@ export function getDb() {
   globalForDb.appDb ??= createDb(DATA_DIR);
   return globalForDb.appDb.db;
 }
+
+// 트랜잭션 안에서 쓰는 DB 핸들
+export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
