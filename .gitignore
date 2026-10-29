@@ -1,0 +1,7 @@
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+# 로컬 개발 DB(PGlite) 데이터
+.data/
+.env*
