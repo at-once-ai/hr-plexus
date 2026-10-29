@@ -8,8 +8,8 @@ export default defineConfig({
   test: {
     include: ["src/**/*.test.ts"],
     environment: "node",
-    // PGlite는 시작할 때 DB를 초기화하느라 이 PC에서 약 40초 걸린다.
-    testTimeout: 120_000,
+    globalSetup: ["./src/test/global-setup.ts"],
+    // 저장본 DB를 처음 만들 때 PGlite 초기화가 이 PC에서 최대 수십 초 걸린다.
     hookTimeout: 180_000,
   },
 });
