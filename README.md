@@ -87,4 +87,5 @@ AI 엔진:   규정 Q&A · 데이터 질의 · 문서 생성 · 보상·인건�
 | [`PRD 초안.xlsx`](PRD%20초안.xlsx) | 최초 기획 메모 원본 |
 | [`docs/phase0-tech-design.md`](docs/phase0-tech-design.md) | 0단계 기술 설계안 (PRD v1.3 14장으로 반영 완료) |
 | [`docs/prd-v1.4-draft.md`](docs/prd-v1.4-draft.md) | PRD v1.4 수정안 (PRD 반영 완료) |
+| [`docs/phase0-2-plan.md`](docs/phase0-2-plan.md) | 0-2 결정 사항과 검증 시나리오 (검토 중) |
 | [`CLAUDE.md`](CLAUDE.md) | AI 개발 보조 도구용 작업 규칙과 현재 상태 |
