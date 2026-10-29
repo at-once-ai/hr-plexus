@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HR 플랫폼 서비스 구조</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* 레이아웃: 위에서 아래로 쌓인 계층(사람 → 화면 → 모듈 → AI 엔진 → 플랫폼 → 데이터), 오른쪽에 외부 서비스 기둥 */
+:root {
+  --bg: #f5f7f8;
+  --surface: #ffffff;
+  --fg: #18222b;
+  --muted: #5b6b78;
+  --line: #d5dde3;
+  --mod: #2f6690;       /* 업무 모듈 */
+  --mod-soft: #e5eef5;
+  --ai: #8a5a14;        /* AI 엔진 */
+  --ai-soft: #f6eddc;
+  --plat: #1f7a5a;      /* 플랫폼 공통 */
+  --plat-soft: #e1f1ea;
+  --ext: #6b5a86;       /* 외부 서비스 */
+  --ext-soft: #ece8f3;
+  --done: #1f7a5a;
+  --next: #b4560f;
+  --font-body: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11171c; --surface: #19222a; --fg: #e4eaee; --muted: #93a3b0; --line: #2c3842;
+    --mod: #7fb2dc; --mod-soft: #1c2c3a; --ai: #e0b46a; --ai-soft: #2e2617;
+    --plat: #6fcaa2; --plat-soft: #17302a; --ext: #b6a4d4; --ext-soft: #262236;
+    --done: #6fcaa2; --next: #f0a060; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #11171c; --surface: #19222a; --fg: #e4eaee; --muted: #93a3b0; --line: #2c3842;
+  --mod: #7fb2dc; --mod-soft: #1c2c3a; --ai: #e0b46a; --ai-soft: #2e2617;
+  --plat: #6fcaa2; --plat-soft: #17302a; --ext: #b6a4d4; --ext-soft: #262236;
+  --done: #6fcaa2; --next: #f0a060; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--font-body);
+  font-size: 15px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 32px 56px;
+}
+.wrap { max-width: 1180px; margin: 0 auto; display: grid; gap: 40px; }
+header { display: grid; gap: 8px; }
+h1 { font-size: 28px; line-height: 1.25; margin: 0; text-wrap: balance; }
+h2 { font-size: 19px; margin: 0; text-wrap: balance; }
+.lede { color: var(--muted); margin: 0; max-width: 68ch; }
+.meta { font-family: var(--font-mono); font-size: 12.5px; color: var(--muted); letter-spacing: .02em; }
+section { display: grid; gap: 16px; }
+.section-head { display: grid; gap: 4px; }
+.section-head p { margin: 0; color: var(--muted); max-width: 70ch; }
+
+/* 구조도 */
+.arch { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 16px; align-items: stretch; }
+.stack { display: grid; gap: 10px; min-width: 0; }
+.layer { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 14px; display: grid; gap: 10px; }
+.layer-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.layer-label b { font-size: 14px; }
+.layer-label span { font-size: 12.5px; color: var(--muted); }
+.connector { text-align: center; color: var(--muted); font-size: 12px; font-family: var(--font-mono); }
+.connector::before { content: "▲ ▼"; letter-spacing: .4em; margin-right: 6px; }
+
+.grid { display: grid; gap: 8px; }
+.g6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.g5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.box { border-radius: 8px; padding: 10px 11px; display: grid; gap: 4px; align-content: start; min-width: 0; }
+.box h3 { font-size: 14px; margin: 0; line-height: 1.35; }
+.box p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+.box .tag { justify-self: start; font-family: var(--font-mono); font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; }
+
+.people .box { background: var(--bg); border: 1px solid var(--line); }
+.screen { background: var(--fg); color: var(--bg); border-color: var(--fg); text-align: center; padding: 10px; }
+.screen b { font-size: 14px; }
+.mod .box { background: var(--mod-soft); }
+.mod .box h3, .mod .tag { color: var(--mod); }
+.ai .box { background: var(--ai-soft); }
+.ai .box h3 { color: var(--ai); }
+.plat .box { background: var(--plat-soft); }
+.plat .box h3 { color: var(--plat); }
+.tag.done { color: var(--done); font-weight: 500; }
+.tag.next { color: var(--next); font-weight: 500; }
+.tag.later { color: var(--muted); }
+.data { border-style: dashed; }
+.data .row { display: flex; flex-wrap: wrap; gap: 8px; }
+.pill { font-size: 12.5px; border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; background: var(--bg); }
+
+.ext { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 14px; display: grid; gap: 10px; align-content: start; }
+.ext .box { background: var(--ext-soft); }
+.ext .box h3 { color: var(--ext); }
+.ext-note { font-size: 12px; color: var(--muted); margin: 0; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 12.5px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+
+/* 흐름 */
+.flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; counter-reset: step; }
+.step { position: relative; padding: 14px 18px 14px 14px; border-top: 3px solid var(--plat); background: var(--surface); border-bottom: 1px solid var(--line); display: grid; gap: 4px; align-content: start; min-width: 0; }
+.step + .step { border-left: 1px solid var(--line); }
+.step .n { font-family: var(--font-mono); font-size: 12px; color: var(--plat); }
+.step h3 { font-size: 14.5px; margin: 0; }
+.step p { margin: 0; font-size: 13px; color: var(--muted); }
+.subs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.subs span { font-size: 12px; background: var(--mod-soft); color: var(--mod); padding: 2px 8px; border-radius: 999px; }
+
+/* 0단계 진행 */
+.timeline { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.ms { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 12px; display: grid; gap: 4px; align-content: start; min-width: 0; }
+.ms .id { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+.ms h3 { font-size: 14px; margin: 0; line-height: 1.35; }
+.ms p { margin: 0; font-size: 12.5px; color: var(--muted); }
+.ms.is-done { border-color: var(--done); }
+.ms.is-next { border-color: var(--next); border-width: 2px; }
+.status { font-size: 12px; font-weight: 600; }
+.is-done .status { color: var(--done); }
+.is-next .status { color: var(--next); }
+
+/* 원칙 */
+.rules { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.rule { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: grid; gap: 4px; min-width: 0; }
+.rule h3 { font-size: 14px; margin: 0; }
+.rule p { margin: 0; font-size: 13px; color: var(--muted); }
+code { font-family: var(--font-mono); font-size: .92em; }
+
+footer { font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 14px; }
+
+@media (max-width: 980px) {
+  .arch { grid-template-columns: minmax(0, 1fr); }
+  .g6, .timeline { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .g5 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .flow { grid-template-columns: minmax(0, 1fr); }
+  .step + .step { border-left: 0; }
+  .ext .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .g6, .g5, .g3, .timeline, .rules, .ext .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  h1 { font-size: 23px; }
+}
+@media (max-width: 380px) {
+  .g6, .g5, .g3, .timeline, .rules, .ext .grid { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <div class="meta">PRD v1.5.2 기준 · 2026-10-30</div>
+    <h1>HR DX·AX 통합 플랫폼 서비스 구조</h1>
+    <p class="lede">사원·조직 데이터는 Core HR 한 곳에만 있고, 9개 업무 모듈과 AI 엔진이 그 데이터를 함께 씁니다. 고객사는 필요한 모듈만 구독하고, 플랫폼 공통 레이어는 어떤 모듈을 구독해도 기본으로 포함됩니다.</p>
+  </header>
+
+  <section aria-labelledby="s-arch">
+    <div class="section-head">
+      <h2 id="s-arch">전체 구조</h2>
+      <p>위에서 아래로 사람 → 화면 → 업무 모듈 → AI 엔진 → 플랫폼 공통 레이어 → 데이터 순서입니다. 각 칸의 꼬리표는 출시 단계(PRD 8.2)나 0단계 세부 작업 번호(PRD 14.2)입니다.</p>
+    </div>
+    <div class="legend" aria-hidden="true">
+      <span><i class="sw" style="background:var(--mod)"></i>업무 모듈(구독 단위)</span>
+      <span><i class="sw" style="background:var(--ai)"></i>AI 공통 엔진(내부 공용)</span>
+      <span><i class="sw" style="background:var(--plat)"></i>플랫폼 공통 레이어(기본 포함)</span>
+      <span><i class="sw" style="background:var(--ext)"></i>외부 서비스(연동만)</span>
+    </div>
+
+    <div class="arch">
+      <div class="stack">
+        <div class="layer people">
+          <div class="layer-label"><b>사용자 역할 6종</b><span>데이터 범위 (PRD 2.2)</span></div>
+          <div class="grid g6">
+            <div class="box"><h3>구성원</h3><p>본인</p></div>
+            <div class="box"><h3>리더(조직장)</h3><p>소속 조직</p></div>
+            <div class="box"><h3>면접관</h3><p>배정된 후보자</p></div>
+            <div class="box"><h3>HR 담당자</h3><p>권한 부여 범위</p></div>
+            <div class="box"><h3>경영진</h3><p>전사</p></div>
+            <div class="box"><h3>시스템 관리자</h3><p>계정·권한·연동·구독</p></div>
+          </div>
+        </div>
+
+        <div class="layer screen"><b>고객 화면 · 웹 / 모바일 웹</b> <span style="opacity:.75;font-size:12.5px">한 번 로그인으로 구독한 모든 모듈 사용</span></div>
+
+        <div class="layer mod">
+          <div class="layer-label"><b>업무 모듈 9개</b><span>각 모듈이 AI 기능을 자기 화면 안에서 제공</span></div>
+          <div class="grid g3">
+            <div class="box"><h3>HRIS</h3><p>인사기록카드, 발령, 이력, 시점 조회, 증명서</p><span class="tag">1단계</span></div>
+            <div class="box"><h3>전자계약</h3><p>근로·연봉계약서, 동의서, 자동 채움, 전자서명</p><span class="tag">1단계</span></div>
+            <div class="box"><h3>HR Operations</h3><p>헬프데스크 챗봇(1단계), 온보딩(2단계), 오프보딩·퇴사 인터뷰(4단계)</p><span class="tag">1·2·4단계</span></div>
+            <div class="box"><h3>ATS</h3><p>공고, 지원자, 면접 일정, 합격자 → Core HR 승인대기</p><span class="tag">2단계</span></div>
+            <div class="box"><h3>근태·휴가</h3><p>출퇴근, 근무 유형, 주 52시간, 연차</p><span class="tag">2단계</span></div>
+            <div class="box"><h3>그룹웨어 Lite</h3><p>조직도 기반 전자결재, 양식, 문서함</p><span class="tag">2단계</span></div>
+            <div class="box"><h3>급여</h3><p>월 급여 계산, 4대보험·소득세, 명세서, 이체·회계 파일</p><span class="tag">3단계</span></div>
+            <div class="box"><h3>성과관리</h3><p>목표, 인사평가 운영, 경영진 대시보드, 1on1</p><span class="tag">3단계</span></div>
+            <div class="box"><h3>LMS</h3><p>교안 에디터, 과정 배정, 이수, 법정 의무교육</p><span class="tag">4단계 (앞당길 수 있음)</span></div>
+          </div>
+        </div>
+
+        <div class="connector">모듈은 엔진을 호출, 고객에게는 모듈 기능으로만 보임</div>
+
+        <div class="layer ai">
+          <div class="layer-label"><b>AI 공통 엔진 5개</b><span>결과는 항상 "AI 초안·분석"으로 표시, 확정은 사람</span></div>
+          <div class="grid g5">
+            <div class="box"><h3>규정 Q&amp;A</h3><p>사내 문서 근거 답변, 출처 조항 표시 · 1단계</p></div>
+            <div class="box"><h3>데이터 질의</h3><p>자연어 → 조회, 질문한 사람의 권한 범위 안에서만</p></div>
+            <div class="box"><h3>문서 생성</h3><p>JD, 면접 질문, 공지문, 계약서, 교안 초안</p></div>
+            <div class="box"><h3>보상·인건비</h3><p>인상률·성과급 시나리오 계산</p></div>
+            <div class="box"><h3>텍스트 분석</h3><p>서술형 응답 요약·분류, 편향 표현 표시</p></div>
+          </div>
+        </div>
+
+        <div class="connector">모든 모듈과 엔진은 Core HR 조회 기능으로만 데이터를 읽음</div>
+
+        <div class="layer plat">
+          <div class="layer-label"><b>플랫폼 공통 레이어</b><span>0단계에서 먼저 만드는 기반</span></div>
+          <div class="grid g3">
+            <div class="box"><h3>Core HR 마스터 · 시점 데이터</h3><p>사원·조직·직급·직위·직책·고용형태, 날짜 기준 조회, 승인 절차, 정정 이력</p><span class="tag done">0-2 완료</span></div>
+            <div class="box"><h3>인증 · 권한 · 감사로그</h3><p>로그인, 역할 6종, 본인/조직/전사/지정 범위, 열람·변경 기록</p><span class="tag next">0-3 확인 대기</span></div>
+            <div class="box"><h3>이벤트 연동</h3><p>입사·발령·휴직·복직·퇴사의 확정 이벤트와 효력 발생 이벤트</p><span class="tag later">0-4</span></div>
+            <div class="box"><h3>데이터 이관</h3><p>엑셀 템플릿 업로드, 검증, 오류 행 표시, 전부 통과 시 반영</p><span class="tag later">0-5</span></div>
+            <div class="box"><h3>구독 · 크레딧</h3><p>고객사별 모듈 켜기/끄기, AI 크레딧 사용 기록</p><span class="tag later">0-6</span></div>
+            <div class="box"><h3>외부 연동</h3><p>메신저, 메일, 캘린더, 채용 사이트, 회계, 4대보험 파일</p><span class="tag later">모듈 단계별</span></div>
+          </div>
+        </div>
+
+        <div class="layer data">
+          <div class="layer-label"><b>데이터 기반</b><span>하나의 앱(모듈형 모놀리스) + 하나의 DB</span></div>
+          <div class="row">
+            <span class="pill">PostgreSQL (개발은 PGlite)</span>
+            <span class="pill">모든 테이블에 고객사 ID</span>
+            <span class="pill">RLS 고객사 간 차단 · 적용됨</span>
+            <span class="pill">RLS 사용자 범위 차단 · 0-3</span>
+            <span class="pill">앱 전용 DB 역할</span>
+          </div>
+        </div>
+      </div>
+
+      <aside class="ext" aria-label="외부 서비스">
+        <div class="layer-label"><b>외부 서비스</b><span>직접 만들지 않고 연동</span></div>
+        <div class="grid">
+          <div class="box"><h3>LLM</h3><p>AI 엔진이 사용. 1단계 착수 전 선정(미결 5번)</p></div>
+          <div class="box"><h3>메신저</h3><p>Slack, Teams, 네이버웍스, 카카오워크</p></div>
+          <div class="box"><h3>메일 · 캘린더</h3><p>안내 메일, 면접관 일정</p></div>
+          <div class="box"><h3>채용 사이트</h3><p>공고 다채널 게시</p></div>
+          <div class="box"><h3>은행 · 회계</h3><p>대량이체 파일, 분개 내보내기</p></div>
+          <div class="box"><h3>4대보험 신고</h3><p>취득·상실 신고 파일</p></div>
+        </div>
+        <p class="ext-note">운영 클라우드는 11장 보안 검토 후 결정합니다.</p>
+      </aside>
+    </div>
+  </section>
+
+  <section aria-labelledby="s-flow">
+    <div class="section-head">
+      <h2 id="s-flow">핵심 흐름: 채용부터 입사 후 처리까지</h2>
+      <p>한 번 입력한 사원 정보가 재입력 없이 모든 모듈로 이어지는 순서입니다(PRD 5.2 HRIS 연동, 14.2 0-4).</p>
+    </div>
+    <div class="flow">
+      <div class="step"><span class="n">1 · ATS</span><h3>합격 처리</h3><p>합격자 정보가 Core HR에 승인대기로 생성됩니다.</p></div>
+      <div class="step"><span class="n">2 · Core HR</span><h3>HR 담당자가 보완</h3><p>인적정보, 세부 조직, 직급을 입력합니다.</p></div>
+      <div class="step"><span class="n">3 · Core HR</span><h3>확정</h3><p>정식 사원 등록. 확정 이벤트가 기록됩니다.</p></div>
+      <div class="step"><span class="n">4 · 이벤트 연동</span><h3>효력일 0시 반영</h3><p>고객사 시간대 기준으로 효력 발생 이벤트가 나갑니다.</p></div>
+      <div class="step"><span class="n">5 · 구독 모듈</span><h3>각 모듈이 자동 처리</h3>
+        <div class="subs"><span>온보딩 체크리스트</span><span>근로계약서</span><span>근태 적용</span><span>급여 대상</span><span>교육 배정</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="s-phase0">
+    <div class="section-head">
+      <h2 id="s-phase0">0단계 진행 현황</h2>
+      <p>하나씩 끝내고 완료 기준을 보고한 뒤 다음 작업으로 넘어갑니다(PRD 14.3).</p>
+    </div>
+    <div class="timeline">
+      <div class="ms is-done"><span class="id">0-1</span><h3>프로젝트 골격</h3><p>앱 실행, DB 연결, 테스트</p><span class="status">완료</span></div>
+      <div class="ms is-done"><span class="id">0-2</span><h3>Core HR + 시점 데이터</h3><p>검증 시나리오 30개 통과</p><span class="status">완료</span></div>
+      <div class="ms is-next"><span class="id">0-3</span><h3>인증·권한·감사로그</h3><p>결정 19개, 시나리오 32개 제안</p><span class="status">확인 대기</span></div>
+      <div class="ms"><span class="id">0-4</span><h3>이벤트 연동</h3><p>확정·효력 발생·정정 이벤트</p><span class="status" style="color:var(--muted)">예정</span></div>
+      <div class="ms"><span class="id">0-5</span><h3>데이터 이관</h3><p>엑셀 업로드와 검증</p><span class="status" style="color:var(--muted)">예정</span></div>
+      <div class="ms"><span class="id">0-6</span><h3>구독 관리(최소)</h3><p>모듈 켜기/끄기, 크레딧 기록</p><span class="status" style="color:var(--muted)">예정</span></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="s-rules">
+    <div class="section-head">
+      <h2 id="s-rules">구조를 지키는 규칙</h2>
+    </div>
+    <div class="rules">
+      <div class="rule"><h3>한 번 입력, 모두 사용</h3><p>마스터 데이터는 Core HR에만 둡니다. 다른 모듈은 복사하지 않고 <code>core-hr/index.ts</code>의 조회 기능으로만 읽습니다.</p></div>
+      <div class="rule"><h3>시점 데이터가 기본</h3><p>모든 이력은 효력일을 가지며, 과거·미래 어느 날짜든 그날의 조직도와 인원을 다시 그릴 수 있습니다.</p></div>
+      <div class="rule"><h3>DB 단계에서 차단</h3><p>고객사와 사용자 범위는 DB 행 단위 보안으로 막아, 앱 코드에 실수가 있어도 권한 밖 데이터가 나오지 않습니다.</p></div>
+      <div class="rule"><h3>승인 후 반영</h3><p>사원 등록, 발령, 조직 변경은 승인대기 → 확정을 거치고 효력일에 자동 반영됩니다.</p></div>
+      <div class="rule"><h3>AI는 보조, 결정은 사람</h3><p>AI 결과물에는 초안·분석 표시와 원천 데이터 링크를 붙이고, 확정 버튼은 사람에게만 있습니다.</p></div>
+      <div class="rule"><h3>가볍게</h3><p>하나의 앱 안에 모듈별 폴더를 두는 모듈형 모놀리스로 운영 비용을 낮춥니다(Next.js + TypeScript).</p></div>
+    </div>
+  </section>
+
+  <footer>출처: 저장소의 PRD.md v1.5.2 (4장 전체 구조, 5장 모듈, 8.2 로드맵, 14장 기술 설계). PRD에 없는 구성 요소는 넣지 않았습니다.</footer>
+</div>
+</body>
+</html>
