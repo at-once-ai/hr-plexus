@@ -12,12 +12,16 @@
 ## 현재 상태 (세션을 시작하면 먼저 확인)
 
 - 마지막 작업일: 2026-10-29
-- PRD: v1.5 확정
-- 진행 중: 0단계 0-2(Core HR + 시점 데이터) 개발 중. 결정 사항은 PRD 14.4-9, 검증 시나리오는 `docs/phase0-2-plan.md`
+- PRD: v1.5.1 확정
+- 진행 중: 0단계. 0-2(Core HR + 시점 데이터) 완료 보고함, **사용자 확인 대기 중**
 - 다음 할 일:
-  1. 0-2 완료 기준과 시나리오 27개를 테스트로 통과시키고 보고한다.
+  1. 보고에서 확인 요청한 규칙 3가지(전보 시 직책 해제, 하위 조직 남은 조직 폐지 불가, 입사 전 발령·의존 건 취소 불가) 답을 받아 PRD 14.4-9에 반영한다.
+  2. 0-3(인증·권한·감사로그) 결정 사항과 검증 시나리오를 한 번에 제시한다(운영 규칙 7번).
 - 개발 메모:
-  - 실행: `npm run dev`, 테스트: `npm test`, 타입 검사: `npm run typecheck`
+  - 실행: `npm run dev`, 테스트: `npm test`, 타입 검사: `npm run typecheck`, 코드 검사: `npm run check`
+  - 개발 DB: `npm run db:migrate`, 샘플 회사: `npm run db:seed` (인원 지정: `npm run db:seed -- 1000`)
+  - Core HR 코드는 `src/modules/core-hr/`, 다른 모듈은 `index.ts`로만 가져다 쓴다. 조회는 모두 `withTenant` 안에서 한다.
+  - DB 구조를 바꾸면 `npm run db:generate`로 마이그레이션을 만든다. RLS 정책은 `src/db/migrations/0001_tenant_rls.sql` 참고(새 테이블도 같은 정책 추가).
   - 이 PC에서 PGlite 새로 만들기가 6~40초로 느리다. 테스트는 `src/test/global-setup.ts`가 만든 저장본(.data/test-template.tar)을 불러와 쓴다(약 0.6초).
   - Biome은 Markdown을 제외한다(표 모양을 바꾸므로).
   - 사용자에게 보이는 설명은 모두 한국어로 쓴다.

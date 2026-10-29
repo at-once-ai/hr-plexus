@@ -1,2 +1,2 @@
-// 테이블 정의. 0-2(Core HR + 시점 데이터)부터 추가한다.
-export {};
+// 모듈별 테이블 정의를 모은다.
+export * from "@/modules/core-hr/schema";

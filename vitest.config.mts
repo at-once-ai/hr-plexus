@@ -11,5 +11,6 @@ export default defineConfig({
     globalSetup: ["./src/test/global-setup.ts"],
     // 저장본 DB를 처음 만들 때 PGlite 초기화가 이 PC에서 최대 수십 초 걸린다.
     hookTimeout: 180_000,
+    testTimeout: 60_000,
   },
 });
