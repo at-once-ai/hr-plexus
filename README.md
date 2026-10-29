@@ -68,6 +68,7 @@ AI 엔진:   규정 Q&A · 데이터 질의 · 문서 생성 · 보상·인건�
 
 | 날짜 | 구분 | 내용 |
 |---|---|---|
+| 2026-10-29 | 기획 | PRD v1.5: 0-2 조직 구조·발령 세부 확정(실무 사례 반영), 검증 시나리오 27개 확정 |
 | 2026-10-29 | 규칙 | PRD v1.4: 데이터 모델 규칙(시점·승인·겸직·정정·고객사 분리) 확정, 결정 일괄 확인 규칙, 커밋마다 GitHub 업로드 |
 | 2026-10-29 | 개발 | 개발 기반 정비: 테스트 DB 저장본 방식(테스트 80초 → 8초), Biome 코드 정리, 줄바꿈 LF 통일 |
 | 2026-10-29 | 개발 | 0-1 프로젝트 골격 완료: Next.js + TypeScript, PGlite + Drizzle, Vitest. 앱 실행·DB 연결(/api/health)·테스트 통과 |
@@ -87,5 +88,5 @@ AI 엔진:   규정 Q&A · 데이터 질의 · 문서 생성 · 보상·인건�
 | [`PRD 초안.xlsx`](PRD%20초안.xlsx) | 최초 기획 메모 원본 |
 | [`docs/phase0-tech-design.md`](docs/phase0-tech-design.md) | 0단계 기술 설계안 (PRD v1.3 14장으로 반영 완료) |
 | [`docs/prd-v1.4-draft.md`](docs/prd-v1.4-draft.md) | PRD v1.4 수정안 (PRD 반영 완료) |
-| [`docs/phase0-2-plan.md`](docs/phase0-2-plan.md) | 0-2 결정 사항과 검증 시나리오 (검토 중) |
+| [`docs/phase0-2-plan.md`](docs/phase0-2-plan.md) | 0-2 결정 사항과 검증 시나리오 (확정) |
 | [`CLAUDE.md`](CLAUDE.md) | AI 개발 보조 도구용 작업 규칙과 현재 상태 |
