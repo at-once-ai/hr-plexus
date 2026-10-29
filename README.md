@@ -35,6 +35,7 @@ AI 엔진:   규정 Q&A · 데이터 질의 · 문서 생성 · 보상·인건�
 
 | 모듈 | 한 줄 소개 | 주요 AI 기능 |
 |---|---|---|
+| 2026-10-30 | 기획 | 0-4 이벤트 연동 결정 사항 11개와 검증 시나리오 24개 제안 (`docs/phase0-4-plan.md`, 검토 중) |
 | 2026-10-30 | 개발 | 0-2b 직무 코드 완료: 코드표·사원 이력에 직무 추가, 샘플 회사 직무 지정. 전체 테스트 70개 통과 |
 | 2026-10-30 | 기획 | PRD v1.8: 직무 코드(0-2b), 정원 관리, 괴롭힘·성희롱 신고, 조직 진단 공개 범위, 역량 진단 육성 목적 한정 확정 |
 | 2026-10-30 | 기획 | PRD v1.7: AX 신규 기능 제안 14건 검토, 10건 채택·통합, 4건 제외(이유: `docs/ax-modules-review.md`). 확인 질문 5건 |
@@ -101,5 +102,6 @@ AI 엔진:   규정 Q&A · 데이터 질의 · 문서 생성 · 보상·인건�
 | [`docs/phase0-2-plan.md`](docs/phase0-2-plan.md) | 0-2 결정 사항과 검증 시나리오 (확정) |
 | [`docs/architecture.html`](docs/architecture.html) | 전체 서비스 구조도 (PRD v1.5.2 기준, 브라우저로 열기) |
 | [`docs/ax-modules-review.md`](docs/ax-modules-review.md) | AX 신규 기능 제안 검토(채택·제외 이유) |
-| [`docs/phase0-3-plan.md`](docs/phase0-3-plan.md) | 0-3 결정 사항과 검증 시나리오 (검토 중) |
+| [`docs/phase0-3-plan.md`](docs/phase0-3-plan.md) | 0-3 결정 사항과 검증 시나리오 (확정) |
+| [`docs/phase0-4-plan.md`](docs/phase0-4-plan.md) | 0-4 결정 사항과 검증 시나리오 (검토 중) |
 | [`CLAUDE.md`](CLAUDE.md) | AI 개발 보조 도구용 작업 규칙과 현재 상태 |
