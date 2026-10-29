@@ -43,6 +43,14 @@ export async function createSampleCompany(
       officeHead: await code("duty", "D_OFC", "실장", true),
       teamLead: await code("duty", "D_TEAM", "팀장", true),
     };
+    const jobs = {
+      hr: await code("job", "J_HR", "인사"),
+      finance: await code("job", "J_FIN", "재무"),
+      sales: await code("job", "J_SALES", "영업"),
+      dev: await code("job", "J_DEV", "소프트웨어 개발"),
+      design: await code("job", "J_DESIGN", "디자인"),
+      management: await code("job", "J_MGMT", "경영관리"),
+    };
     const employmentTypes = {
       regular: await code("employment_type", "REG", "정규직"),
       contract: await code("employment_type", "CON", "계약직"),
@@ -80,6 +88,16 @@ export async function createSampleCompany(
     });
     const people: HireInput[] = [];
     const divisions = [support, sales, dev];
+    // 팀 순서(인사·재무·영업1·영업2·플랫폼·서비스·디자인)에 맞춘 직무
+    const teamJobs = [
+      jobs.hr,
+      jobs.finance,
+      jobs.sales,
+      jobs.sales,
+      jobs.dev,
+      jobs.dev,
+      jobs.design,
+    ];
     for (let i = 0; i < total; i += 1) {
       const name = `${SURNAMES[i % 10]}${GIVEN[Math.floor(i / 10) % 10]}`;
       const empNo = `S${String(i + 1).padStart(4, "0")}`;
@@ -94,6 +112,7 @@ export async function createSampleCompany(
           orgId: divisions[i],
           gradeId: grades[4],
           dutyId: duties.divisionHead,
+          jobId: jobs.management,
         });
         continue;
       }
@@ -104,6 +123,7 @@ export async function createSampleCompany(
         orgId: teams[n % teams.length],
         gradeId: isLead ? grades[3] : grades[n % 3],
         dutyId: isLead ? duties.teamLead : undefined,
+        jobId: teamJobs[n % teams.length],
       });
     }
     const employeeIds = await addHires(tx, hireChange, people);
@@ -149,6 +169,7 @@ export async function createSampleCompany(
       grades,
       duties,
       employmentTypes,
+      jobs,
       orgs: { support, sales, dev, teams },
       employeeIds,
       accounts,

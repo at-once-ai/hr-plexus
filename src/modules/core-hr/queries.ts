@@ -35,6 +35,7 @@ export type EmployeeState = {
   gradeId: string | null;
   positionId: string | null;
   employmentTypeId: string | null;
+  jobId: string | null;
   concurrents: { orgId: string; dutyId: string | null }[];
 };
 
@@ -125,6 +126,7 @@ export async function loadEmployeeStates(
       gradeId: null,
       positionId: null,
       employmentTypeId: null,
+      jobId: null,
       concurrents: [],
     });
   }
@@ -147,6 +149,9 @@ export async function loadEmployeeStates(
         break;
       case "employment_type":
         state.employmentTypeId = codeId;
+        break;
+      case "job":
+        state.jobId = codeId;
         break;
       case "concurrent":
         state.concurrents.push({ orgId: row.org_id as string, dutyId: codeId });
@@ -221,6 +226,7 @@ export type EmployeeView = {
   grade: Named | null;
   position: Named | null;
   employmentType: Named | null;
+  job: Named | null;
   concurrents: { org: Named; duty: Named | null }[];
 };
 
@@ -465,6 +471,7 @@ async function loadEmployeeView(
     grade: codes.named(p.gradeId),
     position: codes.named(p.positionId),
     employmentType: codes.named(p.employmentTypeId),
+    job: codes.named(p.jobId),
     concurrents: p.concurrents.flatMap((c) => {
       const o = org(c.orgId);
       return o ? [{ org: o, duty: codes.named(c.dutyId) }] : [];

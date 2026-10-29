@@ -16,13 +16,14 @@ import { currentUser, tenantId, tenants } from "../../db/tenants";
 
 export { tenants };
 
-// 코드표: 조직 단위, 직급, 직위, 직책, 고용형태 (PRD 14.4-7, 14.4-9)
+// 코드표: 조직 단위, 직급, 직위, 직책, 직무, 고용형태 (PRD 14.4-7, 14.4-9)
 export const codeKind = pgEnum("code_kind", [
   "org_unit",
   "grade",
   "position",
   "duty",
   "employment_type",
+  "job",
 ]);
 
 export const codes = pgTable(
@@ -144,6 +145,7 @@ export const empDimension = pgEnum("emp_dimension", [
   "position",
   "employment_type",
   "concurrent",
+  "job",
 ]);
 
 export const empFacts = pgTable(

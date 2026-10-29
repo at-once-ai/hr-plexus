@@ -111,6 +111,7 @@ export type HireInput = {
   positionId?: string;
   dutyId?: string;
   employmentTypeId?: string;
+  jobId?: string;
 };
 
 export async function addHires(tx: Tx, changeId: string, inputs: HireInput[]) {
@@ -136,6 +137,7 @@ export async function addHires(tx: Tx, changeId: string, inputs: HireInput[]) {
       ["grade", input.gradeId],
       ["position", input.positionId],
       ["employment_type", input.employmentTypeId],
+      ["job", input.jobId],
     ] as const;
     for (const [dimension, codeId] of coded) {
       if (codeId) facts.push({ ...base, dimension, slot: dimension, codeId });
@@ -164,6 +166,7 @@ export type PersonnelAction = {
   gradeId?: string;
   positionId?: string;
   employmentTypeId?: string;
+  jobId?: string;
   status?: "active" | "leave" | "terminated";
   // 휴직 마지막 날(복직 예정일 전날). 지나면 자동으로 재직 상태로 돌아온다(PRD 14.4-1)
   leaveEndDate?: string;
@@ -197,6 +200,7 @@ export async function addPersonnelAction(
     ["grade", action.gradeId],
     ["position", action.positionId],
     ["employment_type", action.employmentTypeId],
+    ["job", action.jobId],
   ] as const;
   for (const [dimension, codeId] of coded) {
     if (codeId) facts.push({ ...base, dimension, slot: dimension, codeId });
