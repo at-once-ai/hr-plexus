@@ -486,6 +486,9 @@ async function validateConfirmed(tx: Tx, changeId: string) {
     }
   }
 
+  // 폐지 검사를 먼저 해서 남은 인원·하위 조직 목록을 보여준다(상위 조직 없음 오류보다 구체적).
+  await validateClosures(tx, await touchedOrgIds(tx, changeId), cache);
+
   // 조직 변경: 대상 조직과 상위 조직이 효력일에 있어야 하고, 상하 관계가 돌면 안 된다.
   for (const f of oFacts) {
     if (f.dimension === "existence") continue;
@@ -515,8 +518,6 @@ async function validateConfirmed(tx: Tx, changeId: string) {
       parent = next;
     }
   }
-
-  await validateClosures(tx, await touchedOrgIds(tx, changeId), cache);
 }
 
 // 조직이 끝나는 날(폐지일, 한시 조직 종료일 다음 날)에 주 소속 인원이나 하위 조직이

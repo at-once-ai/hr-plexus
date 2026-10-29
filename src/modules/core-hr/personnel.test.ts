@@ -258,3 +258,66 @@ describe("라. 승인", () => {
     });
   });
 });
+
+describe("차. 개발 중 확인한 규칙 (PRD v1.5.2)", () => {
+  it("전보 발령에 직책을 정하지 않으면 기존 직책은 해제되고, 함께 정하면 새 직책이 된다", async () => {
+    const { run, person, team1, team2, codes } = await companyWithPerson();
+    await run(async (tx) => {
+      await approved(tx, "2026-03-01", (c) =>
+        addPersonnelAction(tx, c, person, { dutyId: codes.teamLead }),
+      );
+      await approved(tx, "2026-04-01", (c) => addPersonnelAction(tx, c, person, { orgId: team2 }));
+      await approved(tx, "2026-05-01", (c) =>
+        addPersonnelAction(tx, c, person, { orgId: team1, dutyId: codes.teamLead }),
+      );
+
+      expect(await snapshot(tx, person, "2026-03-31")).toMatchObject({ duty: "팀장" });
+      expect(await snapshot(tx, person, "2026-04-01")).toMatchObject({
+        org: "영업2팀",
+        duty: null,
+      });
+      expect(await snapshot(tx, person, "2026-05-01")).toMatchObject({
+        org: "영업1팀",
+        duty: "팀장",
+      });
+    });
+  });
+
+  it("하위 조직이 남아 있는 조직은 폐지를 확정할 수 없고, 남은 하위 조직 목록이 나온다", async () => {
+    const { run, division } = await companyWithPerson();
+    await run(async (tx) => {
+      const change = await createChange(tx, { kind: "org", effectiveDate: "2026-06-01" });
+      await addOrgClose(tx, change, division);
+      await expect(confirmChange(tx, change)).rejects.toMatchObject({
+        code: "ORG_HAS_CHILDREN",
+        details: { children: expect.arrayContaining(["영업1팀", "영업2팀"]) },
+      });
+      expect(findNode(await orgChartAsOf(tx, "2026-06-01"), "영업본부")).toBeDefined();
+    });
+  });
+
+  it("입사 건 뒤에 그 사원의 발령이 확정되어 있으면 입사 건을 취소할 수 없고, 발령을 먼저 취소하면 취소된다", async () => {
+    const { run, team1, codes } = await companyWithPerson();
+    await run(async (tx) => {
+      const { changeId: hireChange, result: newcomer } = await approved(
+        tx,
+        "2026-11-15",
+        (c) => addHire(tx, c, { empNo: "N-1", name: "예정자", orgId: team1, gradeId: codes.staff }),
+        "hire",
+      );
+      const { changeId: promotion } = await approved(tx, "2026-12-01", (c) =>
+        addPersonnelAction(tx, c, newcomer, { gradeId: codes.senior }),
+      );
+
+      const today = "2026-11-01";
+      await expect(cancelChange(tx, hireChange, { today })).rejects.toMatchObject({
+        code: "CANCEL_HAS_DEPENDENTS",
+      });
+      expect((await snapshot(tx, newcomer, "2026-12-01")).grade).toBe("대리");
+
+      await cancelChange(tx, promotion, { today });
+      await cancelChange(tx, hireChange, { today });
+      expect(await employeeAsOf(tx, newcomer, "2026-12-01")).toBeFalsy();
+    });
+  });
+});
