@@ -1,3 +1,4 @@
+import { LIMITS, tooLongMessage } from "@/lib/input";
 import {
   type CodeKind,
   EMPLOYEE_CODE_COLUMNS,
@@ -90,6 +91,56 @@ export function validatePlan(
     }
     return value ?? null;
   };
+
+  // ---- 길이 상한(PRD 14.4-13) ----
+  const LENGTHS: Record<string, [string, number][]> = {
+    [SHEET.orgs]: [
+      ["조직 번호", LIMITS.code],
+      ["조직 이름", LIMITS.name],
+      ["상위 조직 번호", LIMITS.code],
+    ],
+    [SHEET.employees]: [
+      ["사번", LIMITS.code],
+      ["이름", LIMITS.name],
+      ["소속 조직 번호", LIMITS.code],
+    ],
+    [SHEET.concurrents]: [
+      ["사번", LIMITS.code],
+      ["겸직 조직 번호", LIMITS.code],
+    ],
+  };
+  const sheets: [string, Row[]][] = [
+    [SHEET.orgs, parsed.orgs],
+    [SHEET.employees, parsed.employees],
+    [SHEET.concurrents, parsed.concurrents],
+  ];
+  for (const [sheet, rows] of sheets) {
+    for (const r of rows) {
+      for (const [column, max] of LENGTHS[sheet]) {
+        if (text(r.cells[column]).length > max) {
+          issue(sheet, r.row, column, `길이 초과: ${tooLongMessage(column, max)}`);
+        }
+      }
+    }
+  }
+  for (const c of parsed.codes) {
+    if (c.code.length > LIMITS.code) {
+      issue(
+        SHEET.codes,
+        c.row,
+        `${LABEL[c.kind]} 코드`,
+        `길이 초과: ${tooLongMessage("코드", LIMITS.code)}`,
+      );
+    }
+    if (c.name.length > LIMITS.name) {
+      issue(
+        SHEET.codes,
+        c.row,
+        `${LABEL[c.kind]} 이름`,
+        `길이 초과: ${tooLongMessage("이름", LIMITS.name)}`,
+      );
+    }
+  }
 
   // ---- 코드표 ----
   const plan: Plan = { codes: [], orgs: [], employees: [], concurrents: [] };

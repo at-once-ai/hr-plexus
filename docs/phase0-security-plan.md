@@ -44,6 +44,8 @@
 
 ## 2. 검증 시나리오
 
+**결과 (2026-10-30): 14개 모두 테스트 통과(전체 133개).** 테스트 파일은 `src/lib/security.test.ts`, `src/app/api/health/route.test.ts`. 운영 빌드(`npm run build && npm start`)로 로그인·이관 화면이 CSP 아래에서 정상 동작하고 CSP 위반 경고가 없음을 브라우저로 확인. 확인 중 `/api/health`가 DB 버전을 내보내던 것도 고침.
+
 테스트 이름을 아래 문장 그대로 쓴다.
 
 **가. 입력 검증**

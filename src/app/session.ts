@@ -6,14 +6,19 @@ import { getSession, MAX_SESSION_HOURS, type Session } from "@/modules/auth";
 // 브라우저에는 세션 토큰만 쿠키로 준다(PRD 14.4-10).
 export const SESSION_COOKIE = "hr_session";
 
-export async function setSessionCookie(token: string) {
-  (await cookies()).set(SESSION_COOKIE, token, {
+// 운영에서는 HTTPS로만 보내고(Secure), 스크립트로 읽을 수 없게 한다(PRD 14.4-13)
+export function sessionCookieOptions() {
+  return {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
+    sameSite: "lax" as const,
     path: "/",
     maxAge: MAX_SESSION_HOURS * 60 * 60,
-  });
+  };
+}
+
+export async function setSessionCookie(token: string) {
+  (await cookies()).set(SESSION_COOKIE, token, sessionCookieOptions());
 }
 
 export async function sessionToken() {

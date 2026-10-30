@@ -4,13 +4,14 @@ import { checkDb } from "@/db/health";
 
 export const dynamic = "force-dynamic";
 
+// 상태 확인. 실패 사유(내부 오류 내용)는 응답에 담지 않고 서버 로그에만 남긴다(PRD 14.4-13).
 export async function GET() {
   try {
-    return NextResponse.json({ app: "ok", db: await checkDb(getDb()) });
+    await checkDb(getDb());
+    // DB 종류·버전 같은 내부 정보는 응답에 담지 않는다
+    return NextResponse.json({ app: "ok", db: { ok: true } });
   } catch (error) {
-    return NextResponse.json(
-      { app: "ok", db: { ok: false, error: String(error) } },
-      { status: 503 },
-    );
+    console.error("[health]", error);
+    return NextResponse.json({ app: "ok", db: { ok: false } }, { status: 503 });
   }
 }

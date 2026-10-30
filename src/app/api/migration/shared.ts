@@ -3,8 +3,10 @@ import type { Tx } from "@/db/client";
 import { getDb } from "@/db/client";
 import { AuthError, type Session, withSession } from "@/modules/auth";
 import { currentSession } from "../../session";
+import { readUpload, type Upload } from "./upload";
 
 // 이관 화면이 부르는 처리(PRD 14.4-12). 로그인 사용자 문맥으로 실행하고 거부 사유를 그대로 알려 준다.
+// 그 밖의 오류는 내부 내용을 응답에 담지 않고 서버 로그에만 남긴다(PRD 14.4-13).
 export async function asUser(fn: (tx: Tx, session: Session) => Promise<Response>) {
   const session = await currentSession();
   if (!session) {
@@ -16,15 +18,22 @@ export async function asUser(fn: (tx: Tx, session: Session) => Promise<Response>
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: 403 });
     }
-    throw error;
+    console.error("[migration]", error);
+    return NextResponse.json(
+      { error: "처리하지 못했습니다. 잠시 뒤 다시 시도하세요." },
+      { status: 500 },
+    );
   }
 }
 
-// 올린 파일은 메모리에서만 읽는다(저장하지 않음)
-export async function readUpload(request: Request) {
-  const form = await request.formData();
-  const file = form.get("file");
-  const baseDate = String(form.get("baseDate") ?? "");
-  if (!(file instanceof File)) return null;
-  return { file: new Uint8Array(await file.arrayBuffer()), baseDate };
+// 업로드를 읽고, 문제가 있으면 사유를 담은 응답을 돌려준다
+export async function withUpload(
+  request: Request,
+  fn: (upload: Upload) => Promise<Response>,
+): Promise<Response> {
+  const upload = await readUpload(request);
+  if ("error" in upload) {
+    return NextResponse.json({ error: upload.error }, { status: upload.status });
+  }
+  return fn(upload);
 }

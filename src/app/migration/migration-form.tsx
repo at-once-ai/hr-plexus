@@ -39,7 +39,7 @@ function download(base64: string, name: string) {
   URL.revokeObjectURL(url);
 }
 
-function IssueTable({ issues, caption }: { issues: Issue[]; caption: string }) {
+export function IssueTable({ issues, caption }: { issues: Issue[]; caption: string }) {
   return (
     <div className="table-wrap">
       <table>

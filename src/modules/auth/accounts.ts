@@ -1,6 +1,7 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { tenants } from "@/db/tenants";
+import { LIMITS, tooLong, tooLongMessage } from "@/lib/input";
 import { requirePermission } from "./access";
 import { recordAudit } from "./audit";
 import { asSystem } from "./context";
@@ -36,6 +37,9 @@ export async function createUser(
 ) {
   await requirePermission(tx, "admin", { action: "account.create" });
   const email = input.email.trim().toLowerCase();
+  if (tooLong(email, LIMITS.email)) {
+    throw new AuthError("INVALID_EMAIL", tooLongMessage("이메일", LIMITS.email));
+  }
   if (!EMAIL.test(email)) throw new AuthError("INVALID_EMAIL", "이메일 형식이 맞지 않습니다.");
   if (input.employeeId) {
     const employeeId = input.employeeId;

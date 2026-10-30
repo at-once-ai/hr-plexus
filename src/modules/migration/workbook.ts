@@ -5,6 +5,7 @@ import {
   CONCURRENT_COLUMNS,
   type CodeKind,
   EMPLOYEE_COLUMNS,
+  MAX_UNZIPPED_BYTES,
   ORG_COLUMNS,
   SHEET,
 } from "./sheets";
@@ -159,11 +160,47 @@ function readCodes(ws: ExcelJS.Worksheet, errors: Issue[], warnings: Issue[]): C
   return rows;
 }
 
+// ZIP 목록(중앙 디렉터리)에 적힌 파일별 원래 크기의 합. 압축을 풀기 전에 확인한다.
+// ZIP이 아니거나 목록이 깨졌으면 null(엑셀 읽기에서 형식 오류로 처리), ZIP64 표시는 무한대로 본다.
+export function unzippedSize(file: Uint8Array): number | null {
+  const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
+  const stop = Math.max(0, file.byteLength - 22 - 0xffff);
+  for (let i = file.byteLength - 22; i >= stop; i--) {
+    if (view.getUint32(i, true) !== 0x06054b50) continue;
+    const count = view.getUint16(i + 10, true);
+    let offset = view.getUint32(i + 16, true);
+    let total = 0;
+    for (let n = 0; n < count; n++) {
+      if (offset + 46 > file.byteLength || view.getUint32(offset, true) !== 0x02014b50) return null;
+      const size = view.getUint32(offset + 24, true);
+      if (size === 0xffffffff) return Number.POSITIVE_INFINITY;
+      total += size;
+      offset +=
+        46 +
+        view.getUint16(offset + 28, true) +
+        view.getUint16(offset + 30, true) +
+        view.getUint16(offset + 32, true);
+    }
+    return total;
+  }
+  return null;
+}
+
 export async function readFile(
   file: Uint8Array,
 ): Promise<{ parsed: ParsedFile | null; errors: Issue[]; warnings: Issue[] }> {
   const errors: Issue[] = [];
   const warnings: Issue[] = [];
+  const unzipped = unzippedSize(file);
+  if (unzipped !== null && unzipped > MAX_UNZIPPED_BYTES) {
+    errors.push({
+      sheet: "",
+      row: null,
+      column: null,
+      message: "크기 제한: 압축을 푼 크기가 50MB를 넘는 파일은 올릴 수 없습니다.",
+    });
+    return { parsed: null, errors, warnings };
+  }
   const wb = new ExcelJS.Workbook();
   try {
     await wb.xlsx.load(Buffer.from(file) as unknown as ArrayBuffer);

@@ -1,5 +1,7 @@
 import { eq } from "drizzle-orm";
+import { LIMITS } from "@/lib/input";
 import { requirePermission } from "@/modules/auth";
+import { checkLengths } from "./errors";
 import { codes } from "./schema";
 import { BEGINNING, type Tx } from "./tenant";
 
@@ -18,6 +20,10 @@ export async function createCode(
   },
 ) {
   await requirePermission(tx, "hr.all", { action: "code.create" });
+  checkLengths([
+    ["코드", input.code, LIMITS.code],
+    ["코드 이름", input.name, LIMITS.name],
+  ]);
   const [row] = await tx
     .insert(codes)
     .values({ ...input, validFrom: input.validFrom ?? BEGINNING })

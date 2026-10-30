@@ -63,5 +63,7 @@ export const YES_NO = ["예", "아니오"] as const;
 
 // 크기 제한(PRD 14.4-12)
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
+// 엑셀(.xlsx)은 압축 파일이라 풀었을 때 크기에도 상한을 둔다(압축 폭탄 방지, PRD 14.4-13)
+export const MAX_UNZIPPED_BYTES = 50 * 1024 * 1024;
 export const MAX_EMPLOYEES = 5000;
 export const MAX_ORGS = 5000;

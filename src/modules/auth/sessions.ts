@@ -1,5 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db/client";
+import { LIMITS, tooLong } from "@/lib/input";
 import { recordAudit } from "./audit";
 import { type ContextOptions, withContext, withUser } from "./context";
 import { AuthError } from "./errors";
@@ -49,6 +50,13 @@ export async function login(
   opts: { now?: Date } = {},
 ): Promise<{ token: string; session: Session }> {
   const now = opts.now ?? new Date();
+  // 너무 긴 입력은 계정 찾기·해시 계산 없이 거부한다(PRD 14.4-13)
+  if (tooLong(input.email, LIMITS.email) || tooLong(input.password, LIMITS.password)) {
+    throw new AuthError(
+      "INPUT_TOO_LONG",
+      `이메일은 ${LIMITS.email}자, 비밀번호는 ${LIMITS.password}자까지 입력할 수 있습니다.`,
+    );
+  }
   const found = await db.execute(sql`select * from auth_find_user(${input.email.trim()})`);
   const account = found.rows[0] as { user_id: string; tenant_id: string } | undefined;
   if (!account) {
@@ -191,6 +199,9 @@ export async function changePassword(
   session: Session,
   input: { currentPassword: string; newPassword: string },
 ): Promise<Session> {
+  if (tooLong(input.currentPassword, LIMITS.password)) {
+    throw new AuthError("WRONG_PASSWORD", "지금 비밀번호가 맞지 않습니다.");
+  }
   const problem = passwordProblem(input.newPassword);
   if (problem) throw new AuthError("WEAK_PASSWORD", problem);
   if (input.newPassword === input.currentPassword) {

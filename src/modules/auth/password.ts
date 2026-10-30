@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from "node:crypto";
+import { LIMITS, tooLongMessage } from "@/lib/input";
 
 // 비밀번호와 세션 토큰(PRD 14.4-10). 원문은 저장하지 않는다.
 
@@ -32,6 +33,7 @@ export async function verifyPassword(password: string, stored: string) {
 // 10자 이상, 영문과 숫자 포함. 맞지 않으면 사유를, 맞으면 null을 돌려준다.
 export function passwordProblem(password: string): string | null {
   if (password.length < 10) return "비밀번호는 10자 이상이어야 합니다.";
+  if (password.length > LIMITS.password) return tooLongMessage("비밀번호", LIMITS.password);
   if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
     return "비밀번호에는 영문과 숫자가 모두 들어가야 합니다.";
   }

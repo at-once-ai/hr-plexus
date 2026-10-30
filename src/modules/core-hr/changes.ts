@@ -1,4 +1,5 @@
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { LIMITS } from "@/lib/input";
 import {
   AccessDeniedError,
   asSystem,
@@ -11,7 +12,7 @@ import {
 import { recordCancelEvents, recordConfirmEvents } from "./change-events";
 import { listCodes } from "./codes";
 import { addDays } from "./dates";
-import { CoreHrError } from "./errors";
+import { CoreHrError, checkLengths } from "./errors";
 import { type EmployeeState, loadEmployeeStates, loadOrgStates, type OrgState } from "./queries";
 import { changes, empFacts, employees, organizations, orgFacts } from "./schema";
 import type { Tx } from "./tenant";
@@ -35,6 +36,7 @@ export async function createChange(
     title?: string;
   },
 ) {
+  checkLengths([["건 제목", input.title, LIMITS.name]]);
   const all = input.kind === "org" || input.kind === "migration";
   await requirePermission(tx, all ? "hr.all" : "hr", { action: "change.create" });
   const [row] = await tx.insert(changes).values(input).returning({ id: changes.id });
@@ -139,6 +141,12 @@ export async function addHires(tx: Tx, changeId: string, inputs: HireInput[]) {
     await requireOrgInScope(tx, orgId, { action: "change.hire" });
   }
   if (inputs.length === 0) return [];
+  for (const i of inputs) {
+    checkLengths([
+      ["사번", i.empNo, LIMITS.code],
+      ["이름", i.name, LIMITS.name],
+    ]);
+  }
   const created = await tx
     .insert(employees)
     .values(
@@ -311,6 +319,7 @@ export async function addOrgCreate(
   },
 ) {
   await requirePermission(tx, "hr.all", { action: "change.org" });
+  checkLengths([["조직 이름", input.name, LIMITS.name]]);
   const change = await pendingChange(tx, changeId);
   const kind = input.kind ?? (input.endDate ? "temporary" : "regular");
   if (input.endDate && kind !== "temporary") {
@@ -338,6 +347,7 @@ export async function addOrgUpdate(
   input: { name?: string; parentId?: string; unitId?: string },
 ) {
   await requirePermission(tx, "hr.all", { action: "change.org" });
+  checkLengths([["조직 이름", input.name, LIMITS.name]]);
   const change = await pendingChange(tx, changeId);
   if (input.parentId && orgId === (await getRootOrgId(tx))) {
     throw new CoreHrError("INVALID_ORG", "최상위 조직(회사)에는 상위 조직을 둘 수 없습니다.");

@@ -1,8 +1,9 @@
 import { eq } from "drizzle-orm";
+import { LIMITS } from "@/lib/input";
 import { asSystem, requireEmployeeInScope, requirePermission } from "@/modules/auth";
 import { recordCorrectionEvents } from "./change-events";
 import { DateCache, validateClosures } from "./changes";
-import { CoreHrError } from "./errors";
+import { CoreHrError, checkLengths } from "./errors";
 import { corrections, empFacts, employees, orgFacts } from "./schema";
 import type { Tx } from "./tenant";
 
@@ -16,6 +17,7 @@ function requireReason(reason: string) {
   if (!reason?.trim()) {
     throw new CoreHrError("REASON_REQUIRED", "정정 사유를 입력하세요.");
   }
+  checkLengths([["정정 사유", reason, LIMITS.text]]);
 }
 
 async function record(
@@ -58,6 +60,10 @@ export async function correctEmployee(
   await requirePermission(tx, "hr", { action: "correction" });
   await requireEmployeeInScope(tx, employeeId, { action: "correction" });
   requireReason(opts.reason);
+  checkLengths([
+    ["이름", values.name, LIMITS.name],
+    ["사번", values.empNo, LIMITS.code],
+  ]);
   const [before] = await tx.select().from(employees).where(eq(employees.id, employeeId));
   if (!before) throw new CoreHrError("NOT_FOUND", "사원을 찾을 수 없습니다.");
   await record(tx, "employee", employeeId, before, values, opts);
@@ -109,6 +115,7 @@ export async function correctOrgFact(
 ) {
   await requirePermission(tx, "hr.all", { action: "correction" });
   requireReason(opts.reason);
+  checkLengths([["조직 이름", values.textValue, LIMITS.name]]);
   const [before] = await tx.select().from(orgFacts).where(eq(orgFacts.id, factId));
   if (!before) throw new CoreHrError("NOT_FOUND", "이력을 찾을 수 없습니다.");
   await record(tx, "org_fact", factId, before, values, opts);
