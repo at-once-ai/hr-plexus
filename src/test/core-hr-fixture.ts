@@ -13,8 +13,8 @@ import {
 } from "@/modules/core-hr";
 
 // 시나리오 테스트용 회사. 테스트마다 새 고객사를 만들어 서로 영향을 주지 않는다.
-export async function setupCompany(db: Db, name = "회사") {
-  const { tenantId, rootOrgId } = await createTenant(db, { name });
+export async function setupCompany(db: Db, name = "회사", opts: { timezone?: string } = {}) {
+  const { tenantId, rootOrgId } = await createTenant(db, { name, timezone: opts.timezone });
   const run = <T>(fn: (tx: Tx) => Promise<T>) => withTenant(db, tenantId, fn);
   const codes = await run(async (tx) => ({
     division: await createCode(tx, { kind: "org_unit", code: "DIV", name: "본부" }),

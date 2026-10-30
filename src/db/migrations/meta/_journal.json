@@ -36,6 +36,20 @@
       "when": 1793318145103,
       "tag": "0004_job_code",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1793321637579,
+      "tag": "0005_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1793321639883,
+      "tag": "0006_events_rls",
+      "breakpoints": true
     }
   ]
 }

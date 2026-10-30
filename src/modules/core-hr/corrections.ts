@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { asSystem, requireEmployeeInScope, requirePermission } from "@/modules/auth";
+import { recordCorrectionEvents } from "./change-events";
 import { DateCache, validateClosures } from "./changes";
 import { CoreHrError } from "./errors";
 import { corrections, empFacts, employees, orgFacts } from "./schema";
@@ -86,8 +87,12 @@ export async function correctEmpFact(
       duplicateGuard(error);
     }
     const orgIds = [before.orgId, values.orgId].filter((id): id is string => !!id);
-    // 규칙 검사는 고객사 전체를 봐야 한다
-    await asSystem(sp, () => validateClosures(sp, orgIds, new DateCache(sp)));
+    // 규칙 검사와 이벤트 기록은 고객사 전체를 봐야 한다
+    await asSystem(sp, async () => {
+      await validateClosures(sp, orgIds, new DateCache(sp));
+      const [after] = await sp.select().from(empFacts).where(eq(empFacts.id, factId));
+      await recordCorrectionEvents(sp, before, after);
+    });
   });
 }
 

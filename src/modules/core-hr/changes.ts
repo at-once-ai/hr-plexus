@@ -8,6 +8,7 @@ import {
   requirePermission,
   todayOf,
 } from "@/modules/auth";
+import { recordCancelEvents, recordConfirmEvents } from "./change-events";
 import { listCodes } from "./codes";
 import { addDays } from "./dates";
 import { CoreHrError } from "./errors";
@@ -388,6 +389,8 @@ export async function confirmChange(tx: Tx, changeId: string, opts: { decidedBy?
         .update(changes)
         .set({ status: "confirmed", decidedAt: new Date(), decidedBy: decider(opts.decidedBy) })
         .where(eq(changes.id, changeId));
+      // 같은 저장점 안에서 이벤트를 기록한다. 확정이 되돌려지면 이벤트도 남지 않는다(PRD 14.4-11).
+      await recordConfirmEvents(sp, changeId);
     }),
   );
 }
@@ -462,6 +465,7 @@ export async function cancelChange(
         .update(changes)
         .set({ status: "cancelled", decidedAt: new Date(), decidedBy: decider(opts.decidedBy) })
         .where(eq(changes.id, changeId));
+      await recordCancelEvents(sp, changeId);
     }),
   );
 }

@@ -12,7 +12,8 @@
     "format": "biome check --write .",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/db-migrate.mts",
-    "db:seed": "tsx scripts/db-seed.mts"
+    "db:seed": "tsx scripts/db-seed.mts",
+    "events:daily": "tsx scripts/events-daily.mts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.13",

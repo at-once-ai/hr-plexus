@@ -18,6 +18,7 @@ export {
 } from "./changes";
 export { type CodeKind, closeCode, createCode, listCodes } from "./codes";
 export { correctEmpFact, correctEmployee, correctOrgFact, listCorrections } from "./corrections";
+export { runDailyEvents } from "./daily";
 export { addDays, todayIn } from "./dates";
 export { CoreHrError } from "./errors";
 export {
