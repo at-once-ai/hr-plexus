@@ -35,6 +35,7 @@ AI 엔진:   규정 Q&A · 데이터 질의 · 문서 생성 · 보상·인건�
 
 | 모듈 | 한 줄 소개 | 주요 AI 기능 |
 |---|---|---|
+| 2026-10-30 | 규칙 | PRD v1.12: 비밀값은 환경변수로만, .env 깃 제외, 비밀번호 bcrypt(72바이트), 라이브러리 최신 유지를 프로젝트 기준으로 확정 |
 | 2026-10-30 | 기획 | 0-S2 비밀값·비밀번호(bcrypt)·라이브러리 관리 결정 사항 6개와 검증 시나리오 8개 제안 (`docs/phase0-security2-plan.md`, 검토 중) |
 | 2026-10-30 | 개발 | 0-S 보안 기본 완료: 검증 시나리오 14개 통과(전체 테스트 133개). 입력 길이 상한, 보안 헤더·CSP, 운영 HTTPS 이동·HSTS, 다른 사이트 요청 차단, 업로드·압축 크기 제한, 금지 코드 검사(`npm run check`) |
 | 2026-10-30 | 규칙 | PRD v1.11: 보안 기본(14.4-13)을 프로젝트 보안 기준으로 확정, 모든 개발에 항상 적용 |
@@ -116,5 +117,5 @@ AI 엔진:   규정 Q&A · 데이터 질의 · 문서 생성 · 보상·인건�
 | [`docs/phase0-4-plan.md`](docs/phase0-4-plan.md) | 0-4 결정 사항과 검증 시나리오 (확정) |
 | [`docs/phase0-5-plan.md`](docs/phase0-5-plan.md) | 0-5 결정 사항과 검증 시나리오 (확정) |
 | [`docs/phase0-security-plan.md`](docs/phase0-security-plan.md) | 0-S 보안 기본 결정 사항과 검증 시나리오 (확정) |
-| [`docs/phase0-security2-plan.md`](docs/phase0-security2-plan.md) | 0-S2 비밀값·비밀번호·라이브러리 관리 결정 사항과 검증 시나리오 (검토 중) |
+| [`docs/phase0-security2-plan.md`](docs/phase0-security2-plan.md) | 0-S2 비밀값·비밀번호·라이브러리 관리 결정 사항과 검증 시나리오 (확정) |
 | [`CLAUDE.md`](CLAUDE.md) | AI 개발 보조 도구용 작업 규칙과 현재 상태 |
