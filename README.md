@@ -35,6 +35,7 @@ AI 엔진:   규정 Q&A · 데이터 질의 · 문서 생성 · 보상·인건�
 
 | 모듈 | 한 줄 소개 | 주요 AI 기능 |
 |---|---|---|
+| 2026-10-30 | 규칙 | PRD v1.11: 보안 기본(14.4-13)을 프로젝트 보안 기준으로 확정, 모든 개발에 항상 적용 |
 | 2026-10-30 | 기획 | 0-S 보안 기본 결정 사항 9개와 검증 시나리오 14개 제안 (`docs/phase0-security-plan.md`, 검토 중) |
 | 2026-10-30 | 개발 | 0-5 표준 데이터 이관 완료: 검증 시나리오 26개 통과(전체 테스트 119개), 이관 화면 `/migration`(시스템 관리자). 시연: `npm run db:seed -- empty`, `npm run migration:sample` |
 | 2026-10-30 | 규칙 | PRD v1.10.1: 표준 이관은 시스템 관리자가 함(이관 전에는 HR 계정을 만들 수 없음) |
@@ -112,5 +113,5 @@ AI 엔진:   규정 Q&A · 데이터 질의 · 문서 생성 · 보상·인건�
 | [`docs/phase0-3-plan.md`](docs/phase0-3-plan.md) | 0-3 결정 사항과 검증 시나리오 (확정) |
 | [`docs/phase0-4-plan.md`](docs/phase0-4-plan.md) | 0-4 결정 사항과 검증 시나리오 (확정) |
 | [`docs/phase0-5-plan.md`](docs/phase0-5-plan.md) | 0-5 결정 사항과 검증 시나리오 (확정) |
-| [`docs/phase0-security-plan.md`](docs/phase0-security-plan.md) | 0-S 보안 기본 결정 사항과 검증 시나리오 (검토 중) |
+| [`docs/phase0-security-plan.md`](docs/phase0-security-plan.md) | 0-S 보안 기본 결정 사항과 검증 시나리오 (확정) |
 | [`CLAUDE.md`](CLAUDE.md) | AI 개발 보조 도구용 작업 규칙과 현재 상태 |
