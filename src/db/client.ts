@@ -1,10 +1,10 @@
 import { mkdirSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { loadEnv } from "@/config/env";
 import * as schema from "./schema";
 
-// 로컬 개발 DB(PGlite) 데이터 위치. 운영에서는 실제 PostgreSQL로 교체한다(PRD 14.1).
-const DATA_DIR = process.env.PGLITE_DATA_DIR ?? "./.data/pglite";
+// 로컬 개발 DB(PGlite). 위치는 환경변수로 받는다(PRD 14.4-13). 운영에서는 실제 PostgreSQL로 교체한다(PRD 14.1).
 
 export function createDb(dataDir?: string) {
   // dataDir가 없으면 메모리 DB(테스트용).
@@ -19,7 +19,7 @@ export type Db = ReturnType<typeof createDb>["db"];
 const globalForDb = globalThis as unknown as { appDb?: ReturnType<typeof createDb> };
 
 export function getDb() {
-  globalForDb.appDb ??= createDb(DATA_DIR);
+  globalForDb.appDb ??= createDb(loadEnv().pgliteDataDir);
   return globalForDb.appDb.db;
 }
 

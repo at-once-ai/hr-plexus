@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { isProduction } from "@/config/env";
 import { getDb } from "@/db/client";
 import { getSession, MAX_SESSION_HOURS, type Session } from "@/modules/auth";
 
@@ -10,7 +11,7 @@ export const SESSION_COOKIE = "hr_session";
 export function sessionCookieOptions() {
   return {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: isProduction(),
     sameSite: "lax" as const,
     path: "/",
     maxAge: MAX_SESSION_HOURS * 60 * 60,

@@ -1,7 +1,8 @@
 // 입력 길이 상한(PRD 14.4-13). 모든 외부 입력은 서버에서 이 상한으로 확인한다.
 export const LIMITS = {
   email: 254,
-  password: 128,
+  // bcrypt는 앞 72바이트만 쓴다(영문·숫자 72자, 한글 24자)
+  passwordBytes: 72,
   name: 100,
   // 사번, 코드, 조직 번호
   code: 50,

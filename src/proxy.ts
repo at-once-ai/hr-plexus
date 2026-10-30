@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { isProduction } from "@/config/env";
 
 // 모든 요청의 공통 보안 처리(PRD 14.4-13).
 // - 운영: HTTP로 들어온 요청은 HTTPS로 보내고 HSTS를 붙인다(개발 PC localhost는 HTTP 허용).
@@ -7,8 +8,6 @@ import { type NextRequest, NextResponse } from "next/server";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
-const isProduction = () => process.env.NODE_ENV === "production";
 
 function requestHost(request: NextRequest) {
   return request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "";

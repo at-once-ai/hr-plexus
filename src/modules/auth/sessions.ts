@@ -7,7 +7,10 @@ import { AuthError } from "./errors";
 import {
   hashPassword,
   hashToken,
+  needsRehash,
   newSessionToken,
+  PASSWORD_TOO_LONG,
+  passwordBytes,
   passwordProblem,
   verifyPassword,
 } from "./password";
@@ -51,10 +54,10 @@ export async function login(
 ): Promise<{ token: string; session: Session }> {
   const now = opts.now ?? new Date();
   // 너무 긴 입력은 계정 찾기·해시 계산 없이 거부한다(PRD 14.4-13)
-  if (tooLong(input.email, LIMITS.email) || tooLong(input.password, LIMITS.password)) {
+  if (tooLong(input.email, LIMITS.email) || passwordBytes(input.password) > LIMITS.passwordBytes) {
     throw new AuthError(
       "INPUT_TOO_LONG",
-      `이메일은 ${LIMITS.email}자, 비밀번호는 ${LIMITS.password}자까지 입력할 수 있습니다.`,
+      `이메일은 ${LIMITS.email}자까지 입력할 수 있습니다. ${PASSWORD_TOO_LONG}`,
     );
   }
   const found = await db.execute(sql`select * from auth_find_user(${input.email.trim()})`);
@@ -111,9 +114,13 @@ export async function login(
         };
       }
 
+      // 이전 방식(scrypt)으로 저장된 비밀번호는 맞게 입력한 지금 bcrypt로 바꿔 저장한다(PRD 14.4-13)
+      const rehash = needsRehash(user.passwordHash)
+        ? { passwordHash: await hashPassword(input.password) }
+        : {};
       await tx
         .update(users)
-        .set({ failedAttempts: 0, lockedUntil: null })
+        .set({ failedAttempts: 0, lockedUntil: null, ...rehash })
         .where(eq(users.id, user.id));
       const token = newSessionToken();
       const [row] = await tx
@@ -199,7 +206,7 @@ export async function changePassword(
   session: Session,
   input: { currentPassword: string; newPassword: string },
 ): Promise<Session> {
-  if (tooLong(input.currentPassword, LIMITS.password)) {
+  if (passwordBytes(input.currentPassword) > LIMITS.passwordBytes) {
     throw new AuthError("WRONG_PASSWORD", "지금 비밀번호가 맞지 않습니다.");
   }
   const problem = passwordProblem(input.newPassword);

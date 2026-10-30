@@ -4,4 +4,6 @@ next-env.d.ts
 *.tsbuildinfo
 # 로컬 개발 DB(PGlite) 데이터
 .data/
+# 값이 든 환경변수 파일은 올리지 않는다(PRD 14.4-13). 변수 목록(.env.example)만 올린다
 .env*
+!.env.example

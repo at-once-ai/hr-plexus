@@ -72,7 +72,7 @@ describe("가. 입력 검증", () => {
       expect(error.code).toBe("INPUT_TOO_LONG");
     }
     // 계정 찾기 전에 거부해 로그인 실패 횟수·기록도 남지 않는다
-    const failed = await c.as("admin", (tx) => listAuditLogs(tx, { action: "login.failed" }));
+    const failed = await c.as("admin", (tx) => listAuditLogs(tx, { action: "login.fail" }));
     expect(failed).toEqual([]);
   });
 
@@ -133,7 +133,7 @@ describe("나. 비밀번호", () => {
     expect(rows.length).toBeGreaterThan(5);
     for (const r of rows) {
       expect(r.hash).not.toContain(PASSWORD);
-      expect(r.hash).toMatch(/^scrypt\$/);
+      expect(r.hash).toMatch(/^\$2b\$/);
     }
     expect(new Set(rows.map((r) => r.hash)).size).toBe(rows.length);
   });

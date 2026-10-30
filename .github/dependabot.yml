@@ -1,0 +1,14 @@
+# 라이브러리 최신 유지(PRD 14.4-13): 매주 업데이트·보안 알림
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Seoul
+    open-pull-requests-limit: 5
+    groups:
+      # 메이저가 아닌 업데이트는 묶어서 한 번에
+      minor-and-patch:
+        update-types: [minor, patch]
