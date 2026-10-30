@@ -1,5 +1,5 @@
 import { getDb } from "@/db/client";
-import { myRoles, type RoleName, withSession } from "@/modules/auth";
+import { hasPermission, myRoles, type RoleName, withSession } from "@/modules/auth";
 import { logoutAction } from "./actions";
 import { requireSession } from "./session";
 
@@ -20,7 +20,10 @@ export default async function Home({
   searchParams: Promise<{ changed?: string }>;
 }) {
   const session = await requireSession();
-  const roles = await withSession(getDb(), session, myRoles);
+  const { roles, hrAll } = await withSession(getDb(), session, async (tx) => ({
+    roles: await myRoles(tx),
+    hrAll: await hasPermission(tx, "hr.all"),
+  }));
   const { changed } = await searchParams;
   return (
     <main className="card">
@@ -35,9 +38,11 @@ export default async function Home({
         <br />
         <span className="muted">역할: {roles.map((r) => ROLE_NAMES[r]).join(", ") || "없음"}</span>
       </p>
-      {roles.includes("sysadmin") && (
-        <p>
-          <a href="/migration">데이터 이관</a>
+      {(roles.includes("sysadmin") || hrAll) && (
+        <p className="row">
+          {roles.includes("sysadmin") && <a href="/migration">데이터 이관</a>}
+          {hrAll && <a href="/migration/history">과거 이력 이관</a>}
+          <a href="/migration/guide">이관 가이드</a>
         </p>
       )}
       <p className="muted">

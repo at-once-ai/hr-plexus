@@ -617,6 +617,11 @@ async function validateConfirmed(tx: Tx, changeId: string) {
       throw new CoreHrError("ORG_NOT_OPEN", "효력일에 없는 조직은 바꿀 수 없습니다.");
     }
   }
+  validateOrgTree(orgs);
+}
+
+// 그 날의 모든 조직은 상위 조직이 있어야 하고, 상하 관계가 돌면 안 된다.
+export function validateOrgTree(orgs: Map<string, OrgState>) {
   for (const org of orgs.values()) {
     if (org.isRoot) continue;
     const seen = new Set<string>([org.orgId]);

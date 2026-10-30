@@ -36,7 +36,7 @@ const GUIDE = [
   "오류가 하나라도 있으면 아무것도 반영하지 않습니다. 오류 표시 파일을 내려받아 고친 뒤 파일 전체를 다시 올리세요.",
 ];
 
-const columnLetter = (n: number) => {
+export const columnLetter = (n: number) => {
   let s = "";
   for (let i = n; i > 0; i = Math.floor((i - 1) / 26))
     s = String.fromCharCode(65 + ((i - 1) % 26)) + s;
@@ -44,27 +44,28 @@ const columnLetter = (n: number) => {
 };
 
 // 코드표에서 종류별 이름 열의 위치
-export function codeNameRange(kind: string) {
+// extra: 과거 이력 코드표처럼 묶음마다 뒤에 붙은 열 수
+export function codeNameRange(kind: string, extra = 0) {
   let col = 1;
   for (const block of CODE_BLOCKS) {
     if (block.kind === kind) {
       const letter = columnLetter(col + 1);
       return `'${SHEET.codes}'!$${letter}$${CODE_FIRST_ROW}:$${letter}$${CODE_MAX_ROWS}`;
     }
-    col += block.leader ? 3 : 2;
+    col += (block.leader ? 3 : 2) + extra;
   }
   throw new Error(`알 수 없는 코드 종류: ${kind}`);
 }
 
 // 범위 드롭다운(실행 시에는 있으나 exceljs 타입 정의에 빠져 있음)
-type RangeValidations = { add(range: string, validation: ExcelJS.DataValidation): void };
-const validations = (ws: ExcelJS.Worksheet) =>
+export type RangeValidations = { add(range: string, validation: ExcelJS.DataValidation): void };
+export const validations = (ws: ExcelJS.Worksheet) =>
   (ws as unknown as { dataValidations: RangeValidations }).dataValidations;
 
-const list = (values: readonly string[]) => [`"${values.join(",")}"`];
-const range = (formula: string) => [formula];
+export const list = (values: readonly string[]) => [`"${values.join(",")}"`];
+export const range = (formula: string) => [formula];
 
-function headerSheet(wb: ExcelJS.Workbook, name: string, columns: readonly string[]) {
+export function headerSheet(wb: ExcelJS.Workbook, name: string, columns: readonly string[]) {
   const ws = wb.addWorksheet(name, { views: [{ state: "frozen", ySplit: 1 }] });
   ws.getRow(1).values = [...columns];
   ws.getRow(1).font = { bold: true };
@@ -74,13 +75,20 @@ function headerSheet(wb: ExcelJS.Workbook, name: string, columns: readonly strin
   return ws;
 }
 
-function addList(ws: ExcelJS.Worksheet, column: number, lastRow: number, formulae: string[]) {
+// strict=false면 목록에 없는 값도 적을 수 있다(예: 직책 "해제")
+export function addList(
+  ws: ExcelJS.Worksheet,
+  column: number,
+  lastRow: number,
+  formulae: string[],
+  strict = true,
+) {
   const letter = columnLetter(column);
   validations(ws).add(`${letter}2:${letter}${lastRow}`, {
     type: "list",
     allowBlank: true,
     formulae,
-    showErrorMessage: true,
+    showErrorMessage: strict,
     errorTitle: "목록에 없는 값",
     error: "목록에서 고르세요.",
   });

@@ -13,10 +13,11 @@
 ## 현재 상태 (세션을 시작하면 먼저 확인)
 
 - 마지막 작업일: 2026-10-31
-- PRD: v1.13 확정
-- 진행 중: 0단계. 0-1~0-5, 0-S, 0-S2 완료(사용자 확인). 0-5b 결정 확정(PRD v1.13, `docs/phase0-5b-plan.md`), **0-5b 개발 중**
+- PRD: v1.13.1 확정
+- 진행 중: 0단계. 0-1~0-5, 0-S, 0-S2 완료(사용자 확인). 0-5b 개발 완료 보고함(테스트 180개 통과, 화면 직접 확인은 사용자), **사용자 확인 대기 중**
 - 다음 할 일:
-  1. 0-5b 개발(과거 이력 이관 기능·화면, 이관 가이드 문서 M21·M35 포함).
+  1. 0-5b 완료 확인을 받는다(과거 이력 화면 `/migration/history`, 가이드 화면 `/migration/guide` 직접 확인 포함).
+  2. `npm run deps:check` 후 0-6(구독 관리 최소) 결정 사항과 검증 시나리오 제시.
 - 개발 메모:
   - 실행: `npm run dev`, 테스트: `npm test`, 타입 검사: `npm run typecheck`, 코드 검사: `npm run check`
   - 개발 DB: `npm run db:migrate`, 샘플 회사: `npm run db:seed` (인원 지정: `npm run db:seed -- 1000`)
@@ -24,7 +25,7 @@
   - DB 작업은 모두 문맥 안에서 한다: 시스템 처리는 `withTenant`, 로그인 사용자는 `withSession`(테스트는 `withUser`). 문맥이 없으면 RLS가 아무것도 보여주지 않는다.
   - RLS 함수·정책은 `src/db/migrations/0003_auth_rls.sql`. 새 테이블에도 `tenant_isolation`, `actor_required` 정책을 넣고, 사원 정보면 `user_scope`도 넣는다.
   - 시험 계정 비밀번호는 `sample1234`(`npm run db:seed`가 계정 목록을 출력).
-  - 데이터 이관은 `src/modules/migration/`, 화면 `/migration`(시스템 관리자). 시연: `npm run db:seed -- empty` 후 `npm run migration:sample`로 `.data/이관샘플*.xlsx` 생성.
+  - 데이터 이관은 `src/modules/migration/`, 화면 `/migration`(시스템 관리자). 과거 이력 이관은 같은 모듈 `history*.ts`와 Core HR `history.ts`, 화면 `/migration/history`(전사 HR), 가이드 원본 `docs/migration-guide.md`(화면 `/migration/guide`). 가이드 오류 표는 테스트가 실제 오류 분류와 맞춰 봄. 시연: `npm run db:seed -- empty` 후 `npm run migration:sample`로 `.data/이관샘플*.xlsx` 생성.
   - 환경변수: `src/config/env.ts`에서만 읽음, 목록은 `.env.example`(개발 PC 값은 `.env.local`). 운영 모드 시작에는 `PGLITE_DATA_DIR` 필수. 라이브러리 점검 `npm run deps:check`.
   - 보안: 길이 상한 `src/lib/input.ts`, 공통 헤더·HTTPS·출처 확인 `src/proxy.ts`, 금지 코드 검사 `scripts/security-check.mts`(`npm run check`에 포함). 운영 모드 확인: `npm run build` 후 `PGLITE_DATA_DIR=./.data/pglite npm start`.
   - 이벤트는 `src/modules/events/`. Core HR 변경 이벤트는 `core-hr/change-events.ts`가 만든다. 매일 처리: `npm run events:daily`.

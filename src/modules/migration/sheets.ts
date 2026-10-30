@@ -67,3 +67,66 @@ export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_UNZIPPED_BYTES = 50 * 1024 * 1024;
 export const MAX_EMPLOYEES = 5000;
 export const MAX_ORGS = 5000;
+
+// ---- 과거 이력 이관 양식(PRD 14.4-12, 0-5b) ----
+
+export const HISTORY_SHEET = {
+  guide: "안내",
+  codes: "코드표",
+  currentOrgs: "현재 조직",
+  orgHistory: "조직 이력",
+  appointments: "발령 이력",
+  concurrents: "겸직 이력",
+  retirees: "퇴사자",
+} as const;
+
+// 코드표는 표준 이관과 같은 묶음 배치에 사용 기간 두 열을 더한다
+export const HISTORY_CODE_DATES = ["사용 시작일", "사용 종료일"] as const;
+
+export const CURRENT_ORG_COLUMNS = ["조직 번호", "조직 경로", "시스템 ID"] as const;
+export const CURRENT_ORG_PREFIX = "현-";
+
+export const ORG_HISTORY_COLUMNS = [
+  "효력일",
+  "조직 번호",
+  "구분",
+  "조직 이름",
+  "상위 조직 번호",
+  "조직 단위",
+] as const;
+export const ORG_ACTION = { 신설: "create", 변경: "update", 폐지: "close" } as const;
+
+export const APPOINTMENT_COLUMNS = [
+  "사번",
+  "효력일",
+  "구분",
+  "소속 조직 번호",
+  "직급",
+  "직위",
+  "직책",
+  "직무",
+  "고용형태",
+] as const;
+export const APPOINTMENT_KIND = {
+  입사: "hire",
+  발령: "change",
+  휴직: "leave",
+  복직: "return",
+  퇴사: "retire",
+} as const;
+// 소속은 그대로 두고 직책만 해제할 때 직책 칸에 적는 값
+export const DUTY_RELEASE = "해제";
+
+export const CONCURRENT_HISTORY_COLUMNS = [
+  "사번",
+  "겸직 조직 번호",
+  "직책",
+  "시작일",
+  "종료일",
+] as const;
+
+export const RETIREE_COLUMNS = ["사번", "이름", "입사일"] as const;
+
+export const MAX_RETIREES = 5000;
+export const MAX_APPOINTMENTS = 50000;
+export const MIN_HISTORY_DATE = "1950-01-01";

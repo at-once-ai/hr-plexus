@@ -16,7 +16,7 @@ export default async function MigrationPage() {
   return (
     <main className="card wide">
       <p className="muted">
-        <a href="/">← 처음으로</a>
+        <a href="/">← 처음으로</a> · <a href="/migration/guide">이관 가이드</a>
       </p>
       <h1>데이터 이관</h1>
       {!state && <p>시스템 관리자만 데이터 이관을 할 수 있습니다.</p>}

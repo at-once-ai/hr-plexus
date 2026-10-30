@@ -22,6 +22,18 @@ export { runDailyEvents } from "./daily";
 export { addDays, todayIn } from "./dates";
 export { CoreHrError } from "./errors";
 export {
+  addHistoryCode,
+  addHistoryEmployees,
+  addHistoryFacts,
+  addHistoryOrgs,
+  confirmHistory,
+  dataStartDate,
+  historyCorrectionCount,
+  historyInfo,
+  revertHistory,
+  startHistory,
+} from "./history";
+export {
   type EmployeeView,
   employeeAsOf,
   employeeHistory,

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   check,
   date,
@@ -38,12 +39,14 @@ export const codes = pgTable(
     isLeader: boolean("is_leader").notNull().default(false),
     validFrom: date("valid_from", { mode: "string" }).notNull(),
     validTo: date("valid_to", { mode: "string" }),
+    // 과거 이력 이관 건이 넣은 과거 코드. 건을 되돌리면 함께 지운다(PRD 14.4-12)
+    changeId: uuid("change_id").references((): AnyPgColumn => changes.id),
   },
   (t) => [uniqueIndex("codes_tenant_kind_code").on(t.tenantId, t.kind, t.code)],
 );
 
 // 승인 단위(건). 발령 한 건, 조직 변경 한 건, 조직개편 일괄 건 모두 여기에 묶인다(PRD 14.4-4, 14.4-9).
-// migration: 데이터 이관 일괄 건(PRD 14.4-12)
+// migration: 데이터 이관 일괄 건, history: 과거 이력 이관 건(PRD 14.4-12)
 export const changeKind = pgEnum("change_kind", [
   "system",
   "hire",
@@ -51,6 +54,7 @@ export const changeKind = pgEnum("change_kind", [
   "org",
   "batch",
   "migration",
+  "history",
 ]);
 export const changeStatus = pgEnum("change_status", [
   "pending",

@@ -7,9 +7,11 @@ import { MAX_FILE_BYTES } from "@/modules/migration";
 const FORM_OVERHEAD = 64 * 1024;
 
 export type Upload = { file: Uint8Array; baseDate: string };
+export type HistoryUpload = { file: Uint8Array; consent: boolean };
 export type UploadError = { error: string; status: number };
 
-export async function readUpload(request: Request): Promise<Upload | UploadError> {
+// 크기·형식을 확인하고 파일과 양식 값을 읽는다
+async function readForm(request: Request): Promise<{ file: File; form: FormData } | UploadError> {
   const length = Number(request.headers.get("content-length"));
   if (!request.headers.get("content-length") || !Number.isFinite(length)) {
     return { error: "요청 크기를 알 수 없습니다. 다시 올려 주세요.", status: 411 };
@@ -27,15 +29,31 @@ export async function readUpload(request: Request): Promise<Upload | UploadError
     return { error: "요청을 읽을 수 없습니다.", status: 400 };
   }
   const file = form.get("file");
-  const baseDate = form.get("baseDate");
   if (!(file instanceof File) || file.size === 0) {
     return { error: "파일을 고르세요.", status: 400 };
   }
   if (file.size > MAX_FILE_BYTES) {
     return { error: "크기 제한: 파일은 10MB까지 올릴 수 있습니다.", status: 413 };
   }
+  return { file, form };
+}
+
+export async function readUpload(request: Request): Promise<Upload | UploadError> {
+  const read = await readForm(request);
+  if ("error" in read) return read;
+  const baseDate = read.form.get("baseDate");
   if (typeof baseDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(baseDate)) {
     return { error: "날짜 형식: 이관 기준일을 2026-11-01처럼 고르세요.", status: 400 };
   }
-  return { file: new Uint8Array(await file.arrayBuffer()), baseDate };
+  return { file: new Uint8Array(await read.file.arrayBuffer()), baseDate };
+}
+
+// 과거 이력 이관(PRD 14.4-12): 기준일은 표준 이관 것을 쓰고, 반영할 때 책임 동의 값을 받는다
+export async function readHistoryUpload(request: Request): Promise<HistoryUpload | UploadError> {
+  const read = await readForm(request);
+  if ("error" in read) return read;
+  return {
+    file: new Uint8Array(await read.file.arrayBuffer()),
+    consent: read.form.get("consent") === "yes",
+  };
 }

@@ -1,12 +1,19 @@
 import ExcelJS from "exceljs";
 import {
+  APPOINTMENT_COLUMNS,
   CODE_BLOCKS,
   CODE_FIRST_ROW,
   CONCURRENT_COLUMNS,
+  CONCURRENT_HISTORY_COLUMNS,
   type CodeKind,
+  CURRENT_ORG_COLUMNS,
   EMPLOYEE_COLUMNS,
+  HISTORY_CODE_DATES,
+  HISTORY_SHEET,
   MAX_UNZIPPED_BYTES,
   ORG_COLUMNS,
+  ORG_HISTORY_COLUMNS,
+  RETIREE_COLUMNS,
   SHEET,
 } from "./sheets";
 
@@ -21,7 +28,16 @@ export type Issue = {
 };
 
 export type Row = { row: number; cells: Record<string, ExcelJS.CellValue> };
-export type CodeRow = { row: number; kind: CodeKind; code: string; name: string; leader: string };
+export type CodeRow = {
+  row: number;
+  kind: CodeKind;
+  code: string;
+  name: string;
+  leader: string;
+  // 과거 이력 코드표의 사용 시작일·종료일 셀
+  from?: ExcelJS.CellValue;
+  to?: ExcelJS.CellValue;
+};
 
 export type ParsedFile = {
   codes: CodeRow[];
@@ -69,7 +85,7 @@ export function dateValue(value: ExcelJS.CellValue): string | null | undefined {
   return isoDate(date);
 }
 
-function readTable(
+export function readTable(
   ws: ExcelJS.Worksheet,
   columns: readonly string[],
   errors: Issue[],
@@ -114,7 +130,12 @@ function readTable(
   return rows;
 }
 
-function readCodes(ws: ExcelJS.Worksheet, errors: Issue[], warnings: Issue[]): CodeRow[] {
+export function readCodes(
+  ws: ExcelJS.Worksheet,
+  errors: Issue[],
+  warnings: Issue[],
+  dates: readonly string[] = [],
+): CodeRow[] {
   const known = new Set<number>();
   const rows: CodeRow[] = [];
   const labels = new Map<string, number>();
@@ -124,7 +145,7 @@ function readCodes(ws: ExcelJS.Worksheet, errors: Issue[], warnings: Issue[]): C
   });
   for (const block of CODE_BLOCKS) {
     const col = labels.get(block.label);
-    const headers = block.leader ? ["코드", "이름", "조직장"] : ["코드", "이름"];
+    const headers = [...(block.leader ? ["코드", "이름", "조직장"] : ["코드", "이름"]), ...dates];
     if (!col || headers.some((h, i) => text(ws.getCell(2, col + i).value) !== h)) {
       errors.push({
         sheet: ws.name,
@@ -141,7 +162,11 @@ function readCodes(ws: ExcelJS.Worksheet, errors: Issue[], warnings: Issue[]): C
       const code = text(ws.getCell(r, col).value);
       const name = text(ws.getCell(r, col + 1).value);
       const leader = block.leader ? text(ws.getCell(r, col + 2).value) : "";
-      if (code || name || leader) rows.push({ row: r, kind: block.kind, code, name, leader });
+      const at = col + (block.leader ? 3 : 2);
+      const [from, to] = dates.length ? [ws.getCell(r, at).value, ws.getCell(r, at + 1).value] : [];
+      if (code || name || leader || text(from ?? null) || text(to ?? null)) {
+        rows.push({ row: r, kind: block.kind, code, name, leader, from, to });
+      }
     }
   }
   for (const r of [1, 2]) {
@@ -186,11 +211,8 @@ export function unzippedSize(file: Uint8Array): number | null {
   return null;
 }
 
-export async function readFile(
-  file: Uint8Array,
-): Promise<{ parsed: ParsedFile | null; errors: Issue[]; warnings: Issue[] }> {
-  const errors: Issue[] = [];
-  const warnings: Issue[] = [];
+// 압축을 푼 크기를 먼저 확인하고 엑셀을 읽는다. 문제가 있으면 오류를 더하고 null
+async function loadWorkbook(file: Uint8Array, errors: Issue[]) {
   const unzipped = unzippedSize(file);
   if (unzipped !== null && unzipped > MAX_UNZIPPED_BYTES) {
     errors.push({
@@ -199,7 +221,7 @@ export async function readFile(
       column: null,
       message: "크기 제한: 압축을 푼 크기가 50MB를 넘는 파일은 올릴 수 없습니다.",
     });
-    return { parsed: null, errors, warnings };
+    return null;
   }
   const wb = new ExcelJS.Workbook();
   try {
@@ -211,8 +233,18 @@ export async function readFile(
       column: null,
       message: "파일 형식: 엑셀(.xlsx) 파일을 읽을 수 없습니다. 템플릿으로 만든 파일을 올리세요.",
     });
-    return { parsed: null, errors, warnings };
+    return null;
   }
+  return wb;
+}
+
+export async function readFile(
+  file: Uint8Array,
+): Promise<{ parsed: ParsedFile | null; errors: Issue[]; warnings: Issue[] }> {
+  const errors: Issue[] = [];
+  const warnings: Issue[] = [];
+  const wb = await loadWorkbook(file, errors);
+  if (!wb) return { parsed: null, errors, warnings };
   const sheet = (name: string) => {
     const ws = wb.getWorksheet(name);
     if (!ws) {
@@ -236,6 +268,52 @@ export async function readFile(
     concurrents: concurrentsWs
       ? readTable(concurrentsWs, CONCURRENT_COLUMNS, errors, warnings)
       : [],
+  };
+  return { parsed, errors, warnings };
+}
+
+// ---- 과거 이력 이관 파일(PRD 14.4-12, 0-5b) ----
+
+export type ParsedHistory = {
+  codes: CodeRow[];
+  currentOrgs: Row[];
+  orgHistory: Row[];
+  appointments: Row[];
+  concurrents: Row[];
+  retirees: Row[];
+};
+
+export async function readHistoryFile(
+  file: Uint8Array,
+): Promise<{ parsed: ParsedHistory | null; errors: Issue[]; warnings: Issue[] }> {
+  const errors: Issue[] = [];
+  const warnings: Issue[] = [];
+  const wb = await loadWorkbook(file, errors);
+  if (!wb) return { parsed: null, errors, warnings };
+  const sheet = (name: string) => {
+    const ws = wb.getWorksheet(name);
+    if (!ws) {
+      errors.push({
+        sheet: name,
+        row: null,
+        column: null,
+        message: `시트 없음: "${name}" 시트가 없습니다.`,
+      });
+    }
+    return ws;
+  };
+  const table = (name: string, columns: readonly string[]) => {
+    const ws = sheet(name);
+    return ws ? readTable(ws, columns, errors, warnings) : [];
+  };
+  const codesWs = sheet(HISTORY_SHEET.codes);
+  const parsed: ParsedHistory = {
+    codes: codesWs ? readCodes(codesWs, errors, warnings, HISTORY_CODE_DATES) : [],
+    currentOrgs: table(HISTORY_SHEET.currentOrgs, CURRENT_ORG_COLUMNS),
+    orgHistory: table(HISTORY_SHEET.orgHistory, ORG_HISTORY_COLUMNS),
+    retirees: table(HISTORY_SHEET.retirees, RETIREE_COLUMNS),
+    appointments: table(HISTORY_SHEET.appointments, APPOINTMENT_COLUMNS),
+    concurrents: table(HISTORY_SHEET.concurrents, CONCURRENT_HISTORY_COLUMNS),
   };
   return { parsed, errors, warnings };
 }

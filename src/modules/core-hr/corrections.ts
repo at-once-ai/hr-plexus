@@ -4,6 +4,7 @@ import { asSystem, requireEmployeeInScope, requirePermission } from "@/modules/a
 import { recordCorrectionEvents } from "./change-events";
 import { DateCache, validateClosures } from "./changes";
 import { CoreHrError, checkLengths } from "./errors";
+import { historyFactGuard } from "./history";
 import { corrections, empFacts, employees, orgFacts } from "./schema";
 import type { Tx } from "./tenant";
 
@@ -85,6 +86,7 @@ export async function correctEmpFact(
   const [before] = await tx.select().from(empFacts).where(eq(empFacts.id, factId));
   if (!before) throw new CoreHrError("NOT_FOUND", "이력을 찾을 수 없습니다.");
   await requireEmployeeInScope(tx, before.employeeId, { action: "correction" });
+  const history = await historyFactGuard(tx, before.changeId, values);
   await record(tx, "emp_fact", factId, before, values, opts);
   await tx.transaction(async (sp) => {
     try {
@@ -97,7 +99,8 @@ export async function correctEmpFact(
     await asSystem(sp, async () => {
       await validateClosures(sp, orgIds, new DateCache(sp));
       const [after] = await sp.select().from(empFacts).where(eq(empFacts.id, factId));
-      await recordCorrectionEvents(sp, before, after);
+      // 과거 이력 건의 정정은 이벤트를 내지 않는다(PRD 14.4-11 예외)
+      if (!history) await recordCorrectionEvents(sp, before, after);
     });
   });
 }
@@ -118,6 +121,7 @@ export async function correctOrgFact(
   checkLengths([["조직 이름", values.textValue, LIMITS.name]]);
   const [before] = await tx.select().from(orgFacts).where(eq(orgFacts.id, factId));
   if (!before) throw new CoreHrError("NOT_FOUND", "이력을 찾을 수 없습니다.");
+  await historyFactGuard(tx, before.changeId, values);
   await record(tx, "org_fact", factId, before, values, opts);
   await tx.transaction(async (sp) => {
     try {

@@ -25,7 +25,7 @@ async function send(path: string, file: File, baseDate: string) {
   return body as { result: MigrationResult; errorFile?: string | null };
 }
 
-function download(base64: string, name: string) {
+export function download(base64: string, name: string) {
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
   const url = URL.createObjectURL(
     new Blob([bytes], {
