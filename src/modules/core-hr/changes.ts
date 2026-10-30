@@ -21,15 +21,22 @@ import type { Tx } from "./tenant";
 // 권한(PRD 14.4-10): 발령은 HR 담당자(지정 범위 HR은 범위 안 사원만), 조직 변경은 전사 범위 HR.
 
 type Change = typeof changes.$inferSelect;
-// 항목의 효력일은 항상 건의 효력일이다.
-type NewEmpFact = Omit<typeof empFacts.$inferInsert, "changeId" | "effectiveFrom">;
+// 항목의 효력일은 건의 효력일이다. 예외: 데이터 이관의 휴직자 복직(복직 예정일부터 재직, PRD 14.4-12)
+type NewEmpFact = Omit<typeof empFacts.$inferInsert, "changeId" | "effectiveFrom"> & {
+  effectiveFrom?: string;
+};
 type NewOrgFact = Omit<typeof orgFacts.$inferInsert, "changeId" | "effectiveFrom">;
 
 export async function createChange(
   tx: Tx,
-  input: { kind: "hire" | "personnel" | "org" | "batch"; effectiveDate: string; title?: string },
+  input: {
+    kind: "hire" | "personnel" | "org" | "batch" | "migration";
+    effectiveDate: string;
+    title?: string;
+  },
 ) {
-  await requirePermission(tx, input.kind === "org" ? "hr.all" : "hr", { action: "change.create" });
+  const all = input.kind === "org" || input.kind === "migration";
+  await requirePermission(tx, all ? "hr.all" : "hr", { action: "change.create" });
   const [row] = await tx.insert(changes).values(input).returning({ id: changes.id });
   return row.id;
 }
@@ -60,22 +67,28 @@ async function getRootOrgId(tx: Tx) {
 async function insertEmpFacts(tx: Tx, change: Change, facts: NewEmpFact[]) {
   if (facts.length === 0) return;
   const keys = new Set<string>();
+  const keyOf = (f: { employeeId: string; slot: string; effectiveFrom?: string }) =>
+    `${f.employeeId}|${f.slot}|${f.effectiveFrom ?? change.effectiveDate}`;
   for (const f of facts) {
-    const key = `${f.employeeId}|${f.slot}`;
+    const key = keyOf(f);
     if (keys.has(key)) throw duplicateInChange();
     keys.add(key);
   }
   const ids = [...new Set(facts.map((f) => f.employeeId))];
   const existing = await tx
-    .select({ employeeId: empFacts.employeeId, slot: empFacts.slot })
+    .select({
+      employeeId: empFacts.employeeId,
+      slot: empFacts.slot,
+      effectiveFrom: empFacts.effectiveFrom,
+    })
     .from(empFacts)
     .where(and(eq(empFacts.changeId, change.id), inArray(empFacts.employeeId, ids)));
-  if (existing.some((e) => keys.has(`${e.employeeId}|${e.slot}`))) throw duplicateInChange();
+  if (existing.some((e) => keys.has(keyOf(e)))) throw duplicateInChange();
 
   const rows = facts.map((f) => ({
     ...f,
     changeId: change.id,
-    effectiveFrom: change.effectiveDate,
+    effectiveFrom: f.effectiveFrom ?? change.effectiveDate,
   }));
   for (let i = 0; i < rows.length; i += 1000) {
     await tx.insert(empFacts).values(rows.slice(i, i + 1000));
@@ -113,6 +126,10 @@ export type HireInput = {
   dutyId?: string;
   employmentTypeId?: string;
   jobId?: string;
+  // 데이터 이관(PRD 14.4-12)에서만 쓴다: 실제 입사일(이력은 건의 효력일부터), 휴직 중인 사원과 휴직 마지막 날
+  hireDate?: string;
+  status?: "active" | "leave";
+  leaveEndDate?: string;
 };
 
 export async function addHires(tx: Tx, changeId: string, inputs: HireInput[]) {
@@ -124,14 +141,36 @@ export async function addHires(tx: Tx, changeId: string, inputs: HireInput[]) {
   if (inputs.length === 0) return [];
   const created = await tx
     .insert(employees)
-    .values(inputs.map((i) => ({ empNo: i.empNo, name: i.name, hireDate: change.effectiveDate })))
+    .values(
+      inputs.map((i) => ({
+        empNo: i.empNo,
+        name: i.name,
+        hireDate: i.hireDate ?? change.effectiveDate,
+      })),
+    )
     .returning({ id: employees.id });
 
   const facts: NewEmpFact[] = [];
   inputs.forEach((input, n) => {
     const employeeId = created[n].id;
     const base = { employeeId };
-    facts.push({ ...base, dimension: "status", slot: "status", textValue: "active" });
+    facts.push({
+      ...base,
+      dimension: "status",
+      slot: "status",
+      textValue: input.status ?? "active",
+      effectiveTo: input.leaveEndDate,
+    });
+    // 휴직 상태로 들어온 사원은 돌아갈 재직 이력이 없으므로 복직 예정일부터 재직을 함께 넣는다
+    if (input.status === "leave" && input.leaveEndDate) {
+      facts.push({
+        ...base,
+        dimension: "status",
+        slot: "status",
+        textValue: "active",
+        effectiveFrom: addDays(input.leaveEndDate, 1),
+      });
+    }
     facts.push({ ...base, dimension: "primary_org", slot: "primary_org", orgId: input.orgId });
     const coded = [
       ["duty", input.dutyId],

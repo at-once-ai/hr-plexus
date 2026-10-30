@@ -1,0 +1,542 @@
+import ExcelJS from "exceljs";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { listAuditLogs, withContext } from "@/modules/auth";
+import {
+  employeeAsOf,
+  employeesAsOf,
+  findEmployeeByEmpNo,
+  flattenOrgChart,
+  listCodes,
+  migrationInfo,
+  orgChartAsOf,
+} from "@/modules/core-hr";
+import { changes } from "@/modules/core-hr/schema";
+import { deliverEvents, type EventMessage, listEvents, registerSubscriber } from "@/modules/events";
+import { setupAuthCompany } from "@/test/auth-fixture";
+import { createTestDb } from "@/test/db";
+import {
+  BASE_DATE,
+  makeFile,
+  type SampleData,
+  sampleData,
+  setupEmptyCompany,
+  TODAY,
+} from "@/test/migration-fixture";
+import { applyMigration, errorFile, type Issue, migrationTemplate, validateMigration } from ".";
+
+// 검증 시나리오 (docs/phase0-5-plan.md)
+
+let testDb: Awaited<ReturnType<typeof createTestDb>>;
+beforeAll(async () => {
+  testDb = await createTestDb();
+});
+afterAll(() => testDb.client.close());
+
+const received: EventMessage[] = [];
+registerSubscriber("온보딩 시험", async (_tx, event) => {
+  received.push(event);
+});
+registerSubscriber("급여 시험", async (_tx, event) => {
+  received.push(event);
+});
+beforeEach(() => {
+  received.length = 0;
+});
+
+const setup = () => setupEmptyCompany(testDb.db);
+type Company = Awaited<ReturnType<typeof setup>>;
+
+const validate = (c: Company, file: Uint8Array, baseDate = BASE_DATE) =>
+  c.asAdmin((tx) => validateMigration(tx, { file, baseDate }));
+const apply = (c: Company, file: Uint8Array, baseDate = BASE_DATE) =>
+  c.asAdmin((tx) => applyMigration(tx, { file, baseDate }));
+
+// 샘플을 고친 파일
+async function fileWith(change: (d: SampleData) => void, n = 50) {
+  const data = sampleData(n);
+  change(data);
+  return makeFile(data);
+}
+
+const at = (errors: Issue[], sheet: string, row: number) =>
+  errors.filter((e) => e.sheet === sheet && e.row === row);
+
+// 아무것도 반영되지 않았는지(회사 최상위 조직만 있고 사원·코드·이관 건 없음)
+async function expectNothing(c: Company) {
+  const state = await c.run(async (tx) => ({
+    people: await employeesAsOf(tx, TODAY),
+    orgs: flattenOrgChart(await orgChartAsOf(tx, TODAY)).length,
+    codes: (await listCodes(tx)).length,
+    changes: (await tx.select().from(changes)).filter((ch) => ch.kind !== "system").length,
+  }));
+  expect(state).toEqual({ people: [], orgs: 1, codes: 0, changes: 0 });
+}
+
+describe("가. 템플릿", () => {
+  it("내려받은 템플릿에는 안내·코드표·조직·사원·겸직 시트가 있고, 사원 시트의 직급·직위·직책·직무·고용형태·재직 상태 열에 드롭다운이 있다", async () => {
+    const c = await setup();
+    const file = await c.asAdmin((tx) => migrationTemplate(tx));
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(file as unknown as ArrayBuffer);
+    expect(wb.worksheets.map((w) => w.name)).toEqual(["안내", "코드표", "조직", "사원", "겸직"]);
+
+    const ws = wb.getWorksheet("사원") as ExcelJS.Worksheet;
+    const header = (ws.getRow(1).values as string[]).slice(1);
+    for (const column of ["직급", "직위", "직책", "직무", "고용형태", "재직 상태"]) {
+      const cell = ws.getCell(2, header.indexOf(column) + 1);
+      expect(cell.dataValidation?.type, column).toBe("list");
+    }
+    // 직급 드롭다운은 코드표의 직급 이름 열을 가리킨다
+    const grade = ws.getCell(2, header.indexOf("직급") + 1).dataValidation;
+    expect(grade?.formulae?.[0]).toBe("'코드표'!$D$3:$D$1000");
+    expect(ws.getCell(2, header.indexOf("재직 상태") + 1).dataValidation?.formulae?.[0]).toBe(
+      '"재직,휴직"',
+    );
+  });
+
+  it("템플릿을 그대로 채운 샘플 파일(조직 8개, 50명)은 오류 없이 통과한다", async () => {
+    const c = await setup();
+    const result = await validate(c, await makeFile(sampleData(50)));
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([]);
+    expect(result).toMatchObject({
+      ok: true,
+      summary: { codes: 17, orgs: 8, employees: 50, onLeave: 1, concurrents: 1 },
+    });
+    // 검증만 하면 아무것도 반영되지 않는다
+    await expectNothing(c);
+  });
+});
+
+describe("나. 검증 (오류가 있으면 아무것도 반영되지 않는다)", () => {
+  it('사번·이름·입사일·소속이 빈 행은 시트·행 번호·열과 함께 "필수값 없음" 오류가 난다', async () => {
+    const c = await setup();
+    const file = await fileWith((d) => {
+      // 3번째 사원(엑셀 4행)의 사번·이름·입사일·소속을 비운다
+      d.employees[2].splice(0, 4, null, null, null, null);
+    });
+    const result = await validate(c, file);
+    expect(result.ok).toBe(false);
+    expect(at(result.errors, "사원", 4).map((e) => [e.column, e.message.split(":")[0]])).toEqual([
+      ["사번", "필수값 없음"],
+      ["이름", "필수값 없음"],
+      ["입사일", "필수값 없음"],
+      ["소속 조직 번호", "필수값 없음"],
+    ]);
+    await expectNothing(c);
+  });
+
+  it('파일 안에서 사번이 겹치면 겹친 행 모두에 "사번 중복" 오류가 난다', async () => {
+    const c = await setup();
+    const file = await fileWith((d) => {
+      d.employees[9][0] = "E0003";
+      d.employees[19][0] = "E0003";
+    });
+    const result = await validate(c, file);
+    const dup = result.errors.filter((e) => e.message.startsWith("사번 중복"));
+    expect(dup.map((e) => e.row)).toEqual([4, 11, 21]);
+    await expectNothing(c);
+  });
+
+  it('코드표에 없는 직급 이름, 조직 시트에 없는 조직 번호는 "코드 없음" 오류가 난다', async () => {
+    const c = await setup();
+    const file = await fileWith((d) => {
+      d.employees[0][4] = "이사";
+      d.employees[1][3] = "99";
+      d.orgs[1][2] = "77";
+    });
+    const result = await validate(c, file);
+    expect(result.errors.map((e) => [e.sheet, e.row, e.column, e.message])).toEqual([
+      ["조직", 3, "상위 조직 번호", '코드 없음: 조직 시트에 없는 조직 번호입니다("77").'],
+      ["사원", 2, "직급", '코드 없음: 코드표에 없는 직급입니다("이사").'],
+      ["사원", 3, "소속 조직 번호", '코드 없음: 조직 시트에 없는 조직 번호입니다("99").'],
+    ]);
+  });
+
+  it("같은 종류 안에서 코드 이름이 겹치면 오류가 난다", async () => {
+    const c = await setup();
+    const file = await fileWith((d) => {
+      d.codes.push(["직급", "G9", "대리"]);
+      // 다른 종류의 같은 이름은 괜찮다
+      d.codes.push(["직위", "P9", "사원"]);
+    });
+    const result = await validate(c, file);
+    expect(result.errors.map((e) => [e.sheet, e.row, e.column, e.message])).toEqual([
+      ["코드표", 4, "직급 이름", '코드 이름 중복: "대리"'],
+      ["코드표", 7, "직급 이름", '코드 이름 중복: "대리"'],
+    ]);
+  });
+
+  it('날짜는 엑셀 날짜와 2024-03-01, 2024.03.01, 2024/03/01을 받고, 2024-13-01이나 "작년 3월"은 "날짜 형식" 오류가 난다', async () => {
+    const c = await setup();
+    const hireDates = [
+      new Date(Date.UTC(2024, 2, 1)),
+      "2024-03-01",
+      "2024.03.01",
+      "2024/03/01",
+      "2024-13-01",
+      "작년 3월",
+    ];
+    const file = await fileWith((d) => {
+      hireDates.forEach((v, i) => {
+        d.employees[10 + i][2] = v;
+      });
+    });
+    const result = await validate(c, file);
+    expect(result.errors.map((e) => [e.row, e.column, e.message.split(":")[0]])).toEqual([
+      [16, "입사일", "날짜 형식"],
+      [17, "입사일", "날짜 형식"],
+    ]);
+  });
+
+  it("입사일이 이관 기준일보다 늦으면 오류가 난다", async () => {
+    const c = await setup();
+    const file = await fileWith((d) => {
+      d.employees[5][2] = "2026-10-02";
+      d.employees[6][2] = BASE_DATE; // 기준일 당일 입사는 괜찮다
+    });
+    const result = await validate(c, file);
+    expect(result.errors.map((e) => [e.row, e.column])).toEqual([[7, "입사일"]]);
+    expect(result.errors[0].message).toContain("이관 기준일(2026-10-01)보다 늦습니다");
+  });
+
+  it("휴직자의 복직 예정일이 기준일 이전이면 오류가 나고, 재직자에게 복직 예정일이 있으면 오류가 난다", async () => {
+    const c = await setup();
+    const file = await fileWith((d) => {
+      d.employees[49][10] = "2026-09-30"; // 휴직자, 기준일 이전
+      d.employees[3][10] = "2027-01-01"; // 재직자
+    });
+    const result = await validate(c, file);
+    expect(result.errors.map((e) => [e.row, e.column, e.message.split(":")[0]])).toEqual([
+      [5, "복직 예정일", "구조"],
+      [51, "복직 예정일", "날짜"],
+    ]);
+  });
+
+  it("상위 조직이 서로를 가리키는 순환이 있으면 오류가 난다", async () => {
+    const c = await setup();
+    const file = await fileWith((d) => {
+      d.orgs[0][2] = "2"; // 경영지원본부의 상위가 인사팀, 인사팀의 상위가 경영지원본부
+    });
+    const result = await validate(c, file);
+    expect(result.errors.map((e) => [e.sheet, e.row, e.message])).toEqual([
+      ["조직", 2, "구조: 상위 조직이 서로를 가리켜 순환합니다."],
+      ["조직", 3, "구조: 상위 조직이 서로를 가리켜 순환합니다."],
+    ]);
+  });
+
+  it("오류가 여러 개면 모두 한 번에 보여준다(첫 오류에서 멈추지 않음)", async () => {
+    const c = await setup();
+    const file = await fileWith((d) => {
+      d.codes.push(["직급", "G1", "주임"]); // 코드 중복
+      d.orgs[2][1] = null; // 조직 이름 없음
+      d.employees[0][2] = "2030-01-01"; // 입사일이 기준일 뒤
+      d.employees[1][9] = "퇴사"; // 표준 이관 대상 아님
+      d.concurrents.push(["X999", "5", null, null]); // 없는 사번
+    });
+    const result = await validate(c, file);
+    expect(result.errors.map((e) => [e.sheet, e.message.split(":")[0]])).toEqual([
+      ["코드표", "코드 중복"],
+      ["코드표", "코드 중복"],
+      ["조직", "필수값 없음"],
+      ["사원", "날짜"],
+      ["사원", "값 오류"],
+      ["겸직", "코드 없음"],
+    ]);
+  });
+
+  it("오류 표시 파일에는 원본 내용과 함께 각 행의 오류 사유 열이 붙는다", async () => {
+    const c = await setup();
+    const file = await fileWith((d) => {
+      d.employees[0][4] = "이사";
+      d.employees[0][2] = "작년 3월";
+    });
+    const result = await validate(c, file);
+    const annotated = await errorFile(file, result.errors);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(annotated as unknown as ArrayBuffer);
+    const ws = wb.getWorksheet("사원") as ExcelJS.Worksheet;
+    expect(ws.getCell(1, 12).value).toBe("오류");
+    expect(ws.getCell(2, 1).value).toBe("E0001"); // 원본 내용 그대로
+    expect(String(ws.getCell(2, 12).value).split("\n")).toEqual([
+      "[입사일] 날짜 형식: 2024-03-01처럼 실제 있는 날짜로 적으세요.",
+      '[직급] 코드 없음: 코드표에 없는 직급입니다("이사").',
+    ]);
+    expect(ws.getCell(3, 12).value).toBeNull();
+    const list = wb.getWorksheet("오류 목록") as ExcelJS.Worksheet;
+    expect(list.rowCount).toBe(3);
+
+    // 고친 오류 표시 파일을 다시 올리면 "오류" 열·시트는 무시하고 통과한다
+    ws.getCell(2, 3).value = "2020-03-01";
+    ws.getCell(2, 5).value = "과장";
+    const fixed = new Uint8Array(await wb.xlsx.writeBuffer());
+    const again = await validate(c, fixed);
+    expect(again.errors).toEqual([]);
+    expect(again.warnings).toEqual([]);
+  });
+
+  it("템플릿에 없는 열은 저장되지 않고 경고로 보여준다", async () => {
+    const c = await setup();
+    const file = await makeFile(sampleData(10), (wb) => {
+      const ws = wb.getWorksheet("사원") as ExcelJS.Worksheet;
+      ws.getCell(1, 12).value = "메모";
+      ws.getCell(2, 12).value = "비고 내용";
+    });
+    const result = await validate(c, file);
+    expect(result.ok).toBe(true);
+    expect(result.warnings).toEqual([
+      { sheet: "사원", row: 1, column: "메모", message: '저장하지 않은 열: "메모"' },
+    ]);
+    const applied = await apply(c, file);
+    expect(applied.ok).toBe(true);
+    const view = await c.run(async (tx) => {
+      const e = await findEmployeeByEmpNo(tx, "E0001");
+      return e && employeeAsOf(tx, e.id, TODAY);
+    });
+    expect(JSON.stringify(view)).not.toContain("비고 내용");
+  });
+});
+
+describe("다. 반영", () => {
+  it("검증을 통과한 파일을 반영하면 코드·조직·사원·겸직이 모두 들어가고, 이관 기준일의 조직도와 인원이 파일과 같다", async () => {
+    const c = await setup();
+    const result = await apply(c, await makeFile(sampleData(50)));
+    expect(result.ok).toBe(true);
+    expect(result.changeId).toBeTruthy();
+
+    await c.run(async (tx) => {
+      expect((await listCodes(tx)).length).toBe(17);
+      const chart = await orgChartAsOf(tx, BASE_DATE);
+      const byName = new Map(flattenOrgChart(chart).map((n) => [n.name, n]));
+      expect(byName.size).toBe(9); // 회사 + 8개
+      expect(chart.children.map((n) => n.name)).toEqual(
+        expect.arrayContaining(["경영지원본부", "영업본부", "개발실", "신사업TFT"]),
+      );
+      expect(byName.get("인사팀")?.parentId).toBe(byName.get("경영지원본부")?.id);
+      expect(byName.get("영업1팀")?.unit?.name).toBe("팀");
+      expect(byName.get("신사업TFT")?.kind).toBe("temporary");
+      // 사원 50명이 5개 팀에 10명씩, 휴직 1명(개발실)
+      for (const team of ["인사팀", "재무팀", "영업1팀", "영업2팀", "개발실"]) {
+        expect(byName.get(team)?.headcount, team).toBe(10);
+      }
+      expect(byName.get("개발실")?.leaveCount).toBe(1);
+      expect(chart.totalHeadcount).toBe(50);
+      // 팀장 직책과 겸직
+      expect(byName.get("영업1팀")?.leaders.map((l) => l.name)).toEqual(["박민준"]);
+      expect(byName.get("신사업TFT")?.leaders).toEqual([
+        expect.objectContaining({ name: "김민준", concurrent: true }),
+      ]);
+      const e = await findEmployeeByEmpNo(tx, "E0007");
+      const view = await employeeAsOf(tx, e?.id as string, BASE_DATE);
+      expect(view).toMatchObject({
+        org: { name: "재무팀" },
+        grade: { name: "사원" },
+        position: { name: "매니저" },
+        job: { name: "인사" },
+        employmentType: { name: "계약직" },
+        status: "active",
+      });
+    });
+  });
+
+  it("반영한 사원의 입사일은 파일의 입사일이고, 기준일 이전 날짜의 조직도는 비어 있다", async () => {
+    const c = await setup();
+    await apply(c, await makeFile(sampleData(50)));
+    await c.run(async (tx) => {
+      const e = await findEmployeeByEmpNo(tx, "E0001");
+      expect(e?.hireDate).toBe("2015-01-01");
+      const before = await orgChartAsOf(tx, "2026-09-30");
+      expect(before.children).toEqual([]);
+      expect(before.totalHeadcount).toBe(0);
+      expect(await migrationInfo(tx)).toMatchObject({ baseDate: BASE_DATE });
+    });
+  });
+
+  it("휴직자는 기준일에 휴직 상태이고, 복직 예정일 다음 날 재직으로 바뀐다", async () => {
+    const c = await setup();
+    await apply(c, await makeFile(sampleData(50)));
+    await c.run(async (tx) => {
+      const e = await findEmployeeByEmpNo(tx, "E0050");
+      const id = e?.id as string;
+      expect((await employeeAsOf(tx, id, BASE_DATE))?.status).toBe("leave");
+      expect((await employeeAsOf(tx, id, "2026-12-31"))?.status).toBe("leave");
+      // 복직 예정일(2027-01-01)부터 재직
+      expect((await employeeAsOf(tx, id, "2027-01-01"))?.status).toBe("active");
+    });
+  });
+
+  it('반영은 "데이터 이관" 일괄 건 1개로 확정되고 작성자와 확정자가 기록된다', async () => {
+    const c = await setup();
+    await apply(c, await makeFile(sampleData(50)));
+    const rows = await c.run(async (tx) =>
+      (await tx.select().from(changes)).filter((ch) => ch.kind !== "system"),
+    );
+    expect(rows).toEqual([
+      expect.objectContaining({
+        kind: "migration",
+        title: "데이터 이관",
+        status: "confirmed",
+        effectiveDate: BASE_DATE,
+        createdBy: c.adminId,
+        decidedBy: c.adminId,
+      }),
+    ]);
+  });
+
+  it("반영 중 규칙 위반이 생기면 전부 되돌려지고 아무것도 남지 않는다", async () => {
+    const c = await setup();
+    // 한시 조직(신사업TFT, 2027-06-30 종료)에 주 소속 사원을 둔다: 끝나는 날 인원이 남아 확정 규칙 위반
+    const file = await fileWith((d) => {
+      d.employees[20][3] = "8";
+    });
+    const result = await apply(c, file);
+    expect(result.ok).toBe(false);
+    expect(result.errors).toEqual([
+      expect.objectContaining({
+        message: expect.stringMatching(
+          /^반영 규칙: 조직이 끝나는 날\(2027-07-01\)에 주 소속 인원 1명/,
+        ),
+      }),
+    ]);
+    await expectNothing(c);
+    // 같은 위반은 검증 단계에서도 미리 알려 준다
+    expect((await validate(c, file)).errors[0].message).toMatch(/^반영 규칙/);
+  });
+
+  it("이미 사원이나 조직이 있는 고객사는 이관할 수 없다", async () => {
+    const c = await setup();
+    const file = await makeFile(sampleData(10));
+    expect((await apply(c, file)).ok).toBe(true);
+    const again = await apply(c, file);
+    expect(again.ok).toBe(false);
+    expect(again.errors[0].message).toMatch(/^이관 불가: 이미 사원이나 조직이 있는 고객사/);
+  });
+});
+
+describe("라. 이벤트", () => {
+  it('반영하면 사원별 입사 이벤트는 나가지 않고 "데이터 이관 완료" 이벤트 1건이 받는 모듈마다 한 번 전달된다', async () => {
+    const c = await setup();
+    const result = await apply(c, await makeFile(sampleData(50)));
+    await deliverEvents(testDb.db, { tenantId: c.tenantId });
+    await deliverEvents(testDb.db, { tenantId: c.tenantId });
+    expect(received.map((e) => [e.kind, e.phase, e.subjectType])).toEqual([
+      ["migration", "effective", "tenant"],
+      ["migration", "effective", "tenant"],
+    ]);
+    expect(received[0]).toMatchObject({
+      subjectId: c.tenantId,
+      changeId: result.changeId,
+      effectiveDate: BASE_DATE,
+      payload: { employees: 50, orgs: 8 },
+    });
+    // 이관 뒤에 일어날 자동 종료(휴직자 복직, 겸직 종료, 한시 조직 종료)는 예정으로 남는다
+    const scheduled = await c.run((tx) => listEvents(tx, { status: "scheduled" }));
+    expect(scheduled.map((e) => [e.kind, e.effectiveDate]).sort()).toEqual([
+      ["org", "2027-07-01"],
+      ["personnel", "2027-07-01"],
+      ["return", "2027-01-01"],
+    ]);
+  });
+});
+
+describe("마. 권한·보관", () => {
+  it("시스템 관리자만 업로드·반영할 수 있다. HR 담당자, 경영진, 구성원은 거부되고 감사 로그에 남는다", async () => {
+    const company = await setupAuthCompany(testDb.db);
+    const file = await makeFile(sampleData(10));
+    for (const user of ["hrAll", "hrSales", "exec", "a1"] as const) {
+      await expect(
+        company.as(user, (tx) => applyMigration(tx, { file, baseDate: BASE_DATE })),
+        user,
+      ).rejects.toThrow("시스템 관리자만 할 수 있습니다.");
+      await expect(company.as(user, (tx) => migrationTemplate(tx))).rejects.toThrow();
+    }
+    const denied = await company.as("admin", (tx) =>
+      listAuditLogs(tx, { action: "access.denied" }),
+    );
+    expect(
+      denied.filter((d) => (d.detail as { attempted: string }).attempted === "migration.apply"),
+    ).toHaveLength(4);
+    // 시스템 관리자도 이미 데이터가 있는 고객사에는 이관할 수 없다
+    const byAdmin = await company.as("admin", (tx) =>
+      applyMigration(tx, { file, baseDate: BASE_DATE }),
+    );
+    expect(byAdmin.errors[0].message).toMatch(/^이관 불가/);
+  });
+
+  it("업로드·검증·반영이 감사 로그에 남고, 원본 파일 내용은 DB에 남지 않는다", async () => {
+    const c = await setup();
+    const bad = await fileWith((d) => {
+      d.employees[0][4] = "이사";
+    });
+    await validate(c, bad);
+    await validate(c, await makeFile(sampleData(50)));
+    // 검증만 한 상태: 사원·조직·코드 모두 없음
+    await expectNothing(c);
+    const result = await apply(c, await makeFile(sampleData(50)));
+
+    const logs = await c.asAdmin((tx) => listAuditLogs(tx, {}));
+    const migration = logs.filter((l) => l.action.startsWith("migration.")).reverse();
+    expect(
+      migration.map((l) => [l.action, l.actorUserId, (l.detail as { errors: number }).errors]),
+    ).toEqual([
+      ["migration.validate", c.adminId, 1],
+      ["migration.validate", c.adminId, 0],
+      ["migration.apply", c.adminId, 0],
+    ]);
+    expect(migration[2].targetId).toBe(result.changeId);
+    // 감사 로그에는 건수만 있고 사원 이름·사번은 없다
+    const text = JSON.stringify(migration);
+    expect(text).not.toContain("김민준");
+    expect(text).not.toContain("E0001");
+  });
+
+  it("이관 데이터는 다른 고객사에서 보이지 않는다", async () => {
+    const c = await setup();
+    await apply(c, await makeFile(sampleData(10)));
+    const other = await setup();
+    await other.run(async (tx) => {
+      expect(await employeesAsOf(tx, TODAY)).toEqual([]);
+      expect(await listCodes(tx)).toEqual([]);
+      expect(await findEmployeeByEmpNo(tx, "E0001")).toBeNull();
+    });
+    // 다른 고객사 시스템 관리자로 지정해도 보이지 않는다
+    const cross = await withContext(
+      testDb.db,
+      other.tenantId,
+      { kind: "user", userId: c.adminId },
+      (tx) => tx.select().from(changes),
+    );
+    expect(cross).toEqual([]);
+  });
+
+  it("10MB를 넘거나 사원이 5,000명을 넘는 파일은 거부된다", async () => {
+    const c = await setup();
+    const huge = new Uint8Array(10 * 1024 * 1024 + 1);
+    const tooBig = await validate(c, huge);
+    expect(tooBig.errors.map((e) => e.message)).toEqual([
+      "크기 제한: 파일은 10MB까지 올릴 수 있습니다.",
+    ]);
+    const many = await validate(c, await makeFile(sampleData(5001)));
+    expect(many.ok).toBe(false);
+    expect(many.errors.map((e) => e.message)).toEqual([
+      "크기 제한: 사원은 5,000명까지 올릴 수 있습니다.",
+    ]);
+  });
+});
+
+describe("바. 성능 (참고 측정)", () => {
+  it("1,000명 파일의 검증 시간과 반영 시간을 측정한다", async () => {
+    const c = await setup();
+    const file = await makeFile(sampleData(1000));
+    let started = performance.now();
+    const checked = await validate(c, file);
+    const validateMs = performance.now() - started;
+    started = performance.now();
+    const applied = await apply(c, file);
+    const applyMs = performance.now() - started;
+    expect(checked.ok && applied.ok).toBe(true);
+    console.log(
+      `[참고] 1,000명 이관: 검증 ${(validateMs / 1000).toFixed(1)}초, 반영 ${(applyMs / 1000).toFixed(1)}초 (파일 ${Math.round(file.byteLength / 1024)}KB)`,
+    );
+  });
+});

@@ -43,7 +43,15 @@ export const codes = pgTable(
 );
 
 // 승인 단위(건). 발령 한 건, 조직 변경 한 건, 조직개편 일괄 건 모두 여기에 묶인다(PRD 14.4-4, 14.4-9).
-export const changeKind = pgEnum("change_kind", ["system", "hire", "personnel", "org", "batch"]);
+// migration: 데이터 이관 일괄 건(PRD 14.4-12)
+export const changeKind = pgEnum("change_kind", [
+  "system",
+  "hire",
+  "personnel",
+  "org",
+  "batch",
+  "migration",
+]);
 export const changeStatus = pgEnum("change_status", [
   "pending",
   "confirmed",

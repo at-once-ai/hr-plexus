@@ -118,6 +118,23 @@ async function changeEvents(tx: Tx, change: Change): Promise<NewEvent[]> {
   const list: NewEvent[] = [];
   const base = { changeId: change.id, effectiveDate: date };
   const batch = change.kind === "batch";
+  // 데이터 이관(PRD 14.4-12): 사원·조직별 확정·효력 발생 이벤트 대신 "데이터 이관 완료" 1건.
+  // 이관 뒤에 일어날 자동 종료(복직, 겸직 종료, 한시 조직 종료)는 그대로 낸다.
+  const migration = change.kind === "migration";
+  if (migration) {
+    list.push({
+      kind: "migration",
+      phase: "effective",
+      subjectType: "tenant",
+      subjectId: change.tenantId,
+      ...base,
+      payload: {
+        title: change.title,
+        employees: new Set(facts.map((f) => f.employeeId)).size,
+        orgs: new Set(oFacts.map((f) => f.orgId)).size,
+      },
+    });
+  }
 
   // 조직 이벤트를 먼저 낸다(구조가 바뀐 뒤 사람이 옮겨 간다)
   const byOrg = Map.groupBy(oFacts, (f) => f.orgId);
@@ -126,8 +143,10 @@ async function changeEvents(tx: Tx, change: Change): Promise<NewEvent[]> {
     const name = l.orgsNow.get(orgId)?.name ?? org?.name ?? "";
     const payload = { name, title: change.title, batch, items: orgItems(fs, org, l) };
     const subject = { kind: "org" as const, subjectType: "org" as const, subjectId: orgId };
-    list.push({ ...subject, ...base, phase: "confirmed", payload });
-    list.push({ ...subject, ...base, phase: "effective", payload });
+    if (!migration) {
+      list.push({ ...subject, ...base, phase: "confirmed", payload });
+      list.push({ ...subject, ...base, phase: "effective", payload });
+    }
     const open = fs.find((f) => f.dimension === "existence" && f.textValue === "open");
     if (open?.effectiveTo) {
       list.push({
@@ -151,7 +170,8 @@ async function changeEvents(tx: Tx, change: Change): Promise<NewEvent[]> {
   for (const person of people) {
     const fs = byEmployee.get(person.id) ?? [];
     const prior = before.get(person.id);
-    const statusFact = fs.find((f) => f.dimension === "status");
+    // 효력일의 상태 항목(데이터 이관 휴직자는 복직 예정일의 재직 항목이 따로 있음)
+    const statusFact = fs.find((f) => f.dimension === "status" && f.effectiveFrom === date);
     const kind = employeeKind(statusFact, prior);
     const subject = { subjectType: "employee" as const, subjectId: person.id };
     const who = { name: person.name, empNo: person.empNo };
@@ -164,11 +184,14 @@ async function changeEvents(tx: Tx, change: Change): Promise<NewEvent[]> {
         .map((f) => employeeItem(f, prior, l))
         .filter((i) => JSON.stringify(i.before) !== JSON.stringify(i.after)),
     };
+    const leaving = kind === "leave" || (migration && statusFact?.textValue === "leave");
     const returnDate =
-      kind === "leave" && statusFact?.effectiveTo ? addDays(statusFact.effectiveTo, 1) : null;
+      leaving && statusFact?.effectiveTo ? addDays(statusFact.effectiveTo, 1) : null;
     if (returnDate) payload.returnDate = returnDate;
-    list.push({ ...subject, kind, ...base, phase: "confirmed", payload });
-    list.push({ ...subject, kind, ...base, phase: "effective", payload });
+    if (!migration) {
+      list.push({ ...subject, kind, ...base, phase: "confirmed", payload });
+      list.push({ ...subject, kind, ...base, phase: "effective", payload });
+    }
 
     // 휴직 종료일 다음 날 복직, 겸직 종료일 다음 날 겸직 종료
     if (returnDate && statusFact) {

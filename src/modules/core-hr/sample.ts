@@ -176,3 +176,18 @@ export async function createSampleCompany(
     };
   });
 }
+
+// 데이터 이관 시연용 빈 회사(PRD 14.4-12). 표준 이관을 할 시스템 관리자 계정만 있다.
+export async function createEmptyCompany(db: Db, opts: { name?: string } = {}) {
+  const { tenantId } = await createTenant(db, { name: opts.name ?? "이관시연회사" });
+  return withTenant(db, tenantId, async (tx) => {
+    const email = `admin@${tenantId.slice(0, 8)}.example.com`;
+    const { userId } = await createUser(tx, {
+      email,
+      password: SAMPLE_PASSWORD,
+      mustChangePassword: false,
+    });
+    await assignRole(tx, userId, { role: "sysadmin" });
+    return { tenantId, accounts: [{ email, role: "시스템 관리자(데이터 이관용)" }] };
+  });
+}

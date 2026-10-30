@@ -15,7 +15,7 @@ export type EventRecord = typeof events.$inferSelect;
 export type NewEvent = {
   kind: EventKind;
   phase: EventPhase;
-  subjectType: "employee" | "org";
+  subjectType: "employee" | "org" | "tenant";
   subjectId: string;
   changeId?: string | null;
   effectiveDate: string;

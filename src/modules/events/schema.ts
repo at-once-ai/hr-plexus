@@ -19,7 +19,7 @@ import { tenantId } from "../../db/tenants";
 export const eventSeq = pgSequence("event_seq");
 export const eventEmitSeq = pgSequence("event_emit_seq");
 
-// 입사·발령·휴직·복직·퇴사(사원), 조직 변경(조직)
+// 입사·발령·휴직·복직·퇴사(사원), 조직 변경(조직), 데이터 이관 완료(고객사, PRD 14.4-12)
 export const eventKind = pgEnum("event_kind", [
   "hire",
   "personnel",
@@ -27,6 +27,7 @@ export const eventKind = pgEnum("event_kind", [
   "return",
   "terminate",
   "org",
+  "migration",
 ]);
 // 확정·효력 발생·취소·정정
 export const eventPhase = pgEnum("event_phase", [

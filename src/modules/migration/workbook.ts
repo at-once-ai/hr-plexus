@@ -1,0 +1,204 @@
+import ExcelJS from "exceljs";
+import {
+  CODE_BLOCKS,
+  CODE_FIRST_ROW,
+  CONCURRENT_COLUMNS,
+  type CodeKind,
+  EMPLOYEE_COLUMNS,
+  ORG_COLUMNS,
+  SHEET,
+} from "./sheets";
+
+// 올린 엑셀 파일을 읽어 시트별 행으로 바꾼다. 파일은 메모리에서만 읽고 저장하지 않는다(PRD 14.4-12).
+
+export type Issue = {
+  sheet: string;
+  // 엑셀 행 번호. 시트·파일 전체 문제는 null
+  row: number | null;
+  column: string | null;
+  message: string;
+};
+
+export type Row = { row: number; cells: Record<string, ExcelJS.CellValue> };
+export type CodeRow = { row: number; kind: CodeKind; code: string; name: string; leader: string };
+
+export type ParsedFile = {
+  codes: CodeRow[];
+  orgs: Row[];
+  employees: Row[];
+  concurrents: Row[];
+};
+
+// 셀 값을 글자로. 숫자로 적은 사번·코드도 글자로 다룬다.
+export function text(value: ExcelJS.CellValue): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "string") return value.trim();
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (value instanceof Date) return isoDate(value);
+  if ("richText" in value)
+    return value.richText
+      .map((t) => t.text)
+      .join("")
+      .trim();
+  if ("formula" in value || "sharedFormula" in value) {
+    return text((value as { result?: ExcelJS.CellValue }).result ?? null);
+  }
+  if ("text" in value) return text(value.text as ExcelJS.CellValue);
+  if ("error" in value) return String(value.error);
+  return "";
+}
+
+const isoDate = (d: Date) => d.toISOString().slice(0, 10);
+
+// 날짜 셀: 엑셀 날짜, 2024-03-01, 2024.03.01, 2024/03/01. 빈 값은 null, 잘못된 값은 undefined.
+export function dateValue(value: ExcelJS.CellValue): string | null | undefined {
+  if (value && typeof value === "object" && ("formula" in value || "sharedFormula" in value)) {
+    return dateValue((value as { result?: ExcelJS.CellValue }).result ?? null);
+  }
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? undefined : isoDate(value);
+  const s = text(value);
+  if (s === "") return null;
+  const m = /^(\d{4})([-./])(\d{1,2})\2(\d{1,2})\.?$/.exec(s);
+  if (!m) return undefined;
+  const [y, mo, d] = [Number(m[1]), Number(m[3]), Number(m[4])];
+  const date = new Date(Date.UTC(y, mo - 1, d));
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== mo - 1 || date.getUTCDate() !== d) {
+    return undefined;
+  }
+  return isoDate(date);
+}
+
+function readTable(
+  ws: ExcelJS.Worksheet,
+  columns: readonly string[],
+  errors: Issue[],
+  warnings: Issue[],
+): Row[] {
+  const positions = new Map<string, number>();
+  ws.getRow(1).eachCell((cell, col) => {
+    const name = text(cell.value);
+    // "오류" 열은 오류 표시 파일을 고쳐 다시 올린 경우라 조용히 넘어간다
+    if (!name || name === "오류") return;
+    if (columns.includes(name) && !positions.has(name)) positions.set(name, col);
+    else
+      warnings.push({
+        sheet: ws.name,
+        row: 1,
+        column: name,
+        message: `저장하지 않은 열: "${name}"`,
+      });
+  });
+  for (const name of columns) {
+    if (!positions.has(name)) {
+      errors.push({
+        sheet: ws.name,
+        row: null,
+        column: name,
+        message: `열 없음: "${name}" 열이 없습니다. 템플릿의 열 이름을 바꾸거나 지우지 마세요.`,
+      });
+    }
+  }
+  const rows: Row[] = [];
+  for (let r = 2; r <= ws.rowCount; r++) {
+    const excelRow = ws.getRow(r);
+    const cells: Record<string, ExcelJS.CellValue> = {};
+    let filled = false;
+    for (const [name, col] of positions) {
+      const value = excelRow.getCell(col).value;
+      cells[name] = value;
+      if (text(value) !== "") filled = true;
+    }
+    if (filled) rows.push({ row: r, cells });
+  }
+  return rows;
+}
+
+function readCodes(ws: ExcelJS.Worksheet, errors: Issue[], warnings: Issue[]): CodeRow[] {
+  const known = new Set<number>();
+  const rows: CodeRow[] = [];
+  const labels = new Map<string, number>();
+  ws.getRow(1).eachCell((cell, col) => {
+    const label = text(cell.value);
+    if (label && !labels.has(label)) labels.set(label, col);
+  });
+  for (const block of CODE_BLOCKS) {
+    const col = labels.get(block.label);
+    const headers = block.leader ? ["코드", "이름", "조직장"] : ["코드", "이름"];
+    if (!col || headers.some((h, i) => text(ws.getCell(2, col + i).value) !== h)) {
+      errors.push({
+        sheet: ws.name,
+        row: null,
+        column: block.label,
+        message: `열 없음: "${block.label}" 묶음(${headers.join("·")})이 템플릿과 다릅니다.`,
+      });
+      continue;
+    }
+    headers.forEach((_, i) => {
+      known.add(col + i);
+    });
+    for (let r = CODE_FIRST_ROW; r <= ws.rowCount; r++) {
+      const code = text(ws.getCell(r, col).value);
+      const name = text(ws.getCell(r, col + 1).value);
+      const leader = block.leader ? text(ws.getCell(r, col + 2).value) : "";
+      if (code || name || leader) rows.push({ row: r, kind: block.kind, code, name, leader });
+    }
+  }
+  for (const r of [1, 2]) {
+    ws.getRow(r).eachCell((cell, col) => {
+      const name = text(cell.value);
+      if (name && name !== "오류" && !known.has(col)) {
+        warnings.push({
+          sheet: ws.name,
+          row: r,
+          column: name,
+          message: `저장하지 않은 열: "${name}"`,
+        });
+      }
+    });
+  }
+  return rows;
+}
+
+export async function readFile(
+  file: Uint8Array,
+): Promise<{ parsed: ParsedFile | null; errors: Issue[]; warnings: Issue[] }> {
+  const errors: Issue[] = [];
+  const warnings: Issue[] = [];
+  const wb = new ExcelJS.Workbook();
+  try {
+    await wb.xlsx.load(Buffer.from(file) as unknown as ArrayBuffer);
+  } catch {
+    errors.push({
+      sheet: "",
+      row: null,
+      column: null,
+      message: "파일 형식: 엑셀(.xlsx) 파일을 읽을 수 없습니다. 템플릿으로 만든 파일을 올리세요.",
+    });
+    return { parsed: null, errors, warnings };
+  }
+  const sheet = (name: string) => {
+    const ws = wb.getWorksheet(name);
+    if (!ws) {
+      errors.push({
+        sheet: name,
+        row: null,
+        column: null,
+        message: `시트 없음: "${name}" 시트가 없습니다.`,
+      });
+    }
+    return ws;
+  };
+  const codesWs = sheet(SHEET.codes);
+  const orgsWs = sheet(SHEET.orgs);
+  const employeesWs = sheet(SHEET.employees);
+  const concurrentsWs = sheet(SHEET.concurrents);
+  const parsed: ParsedFile = {
+    codes: codesWs ? readCodes(codesWs, errors, warnings) : [],
+    orgs: orgsWs ? readTable(orgsWs, ORG_COLUMNS, errors, warnings) : [],
+    employees: employeesWs ? readTable(employeesWs, EMPLOYEE_COLUMNS, errors, warnings) : [],
+    concurrents: concurrentsWs
+      ? readTable(concurrentsWs, CONCURRENT_COLUMNS, errors, warnings)
+      : [],
+  };
+  return { parsed, errors, warnings };
+}

@@ -1,0 +1,150 @@
+import ExcelJS from "exceljs";
+import type { Db, Tx } from "@/db/client";
+import { assignRole, type ContextOptions, createUser, withUser } from "@/modules/auth";
+import { createTenant, withTenant } from "@/modules/core-hr";
+import { CODE_BLOCKS, CODE_FIRST_ROW, SHEET } from "@/modules/migration/sheets";
+import { buildTemplate } from "@/modules/migration/template";
+
+// 0-5 검증 시나리오용 샘플 이관 파일(docs/phase0-5-plan.md). 실제 개인정보는 쓰지 않는다.
+
+export const TODAY = "2026-10-30";
+export const BASE_DATE = "2026-10-01";
+
+type Cell = string | number | Date | null;
+export type SampleData = {
+  // [종류 이름, 코드, 이름, 조직장]
+  codes: [string, string, string, string?][];
+  orgs: Cell[][];
+  employees: Cell[][];
+  concurrents: Cell[][];
+};
+
+const SURNAMES = ["김", "이", "박", "최", "정", "강", "조", "윤", "장", "임"];
+const GIVEN = ["민준", "서연", "도윤", "지우", "하준", "서윤", "시우", "하은", "주원", "지민"];
+
+// 조직 8개(본부·팀·실·한시 조직)와 사원 n명. 휴직자 1명, 겸직 1건.
+export function sampleData(n = 50): SampleData {
+  const codes: SampleData["codes"] = [
+    ["조직 단위", "DIV", "본부"],
+    ["조직 단위", "OFC", "실"],
+    ["조직 단위", "TEAM", "팀"],
+    ["직급", "G1", "사원"],
+    ["직급", "G2", "대리"],
+    ["직급", "G3", "과장"],
+    ["직급", "G4", "부장"],
+    ["직위", "P1", "매니저"],
+    ["직위", "P2", "리드"],
+    ["직책", "D_DIV", "본부장", "예"],
+    ["직책", "D_TEAM", "팀장", "예"],
+    ["직책", "D_PART", "파트원", "아니오"],
+    ["직무", "J_HR", "인사"],
+    ["직무", "J_SALES", "영업"],
+    ["직무", "J_DEV", "소프트웨어 개발"],
+    ["고용형태", "REG", "정규직"],
+    ["고용형태", "CON", "계약직"],
+  ];
+  const orgs: Cell[][] = [
+    ["1", "경영지원본부", null, "본부", "정규", null],
+    ["2", "인사팀", "1", "팀", "정규", null],
+    ["3", "재무팀", "1", "팀", null, null],
+    ["4", "영업본부", null, "본부", "정규", null],
+    ["5", "영업1팀", "4", "팀", "정규", null],
+    ["6", "영업2팀", "4", "팀", "정규", null],
+    ["7", "개발실", null, "실", "정규", null],
+    ["8", "신사업TFT", null, null, "한시", "2027-06-30"],
+  ];
+  // 한시 조직(8)에는 주 소속을 두지 않는다(끝나는 날 인원이 남으면 반영 규칙 위반)
+  const homes = ["2", "3", "5", "6", "7"];
+  const jobs: Record<string, string> = {
+    "2": "인사",
+    "3": "인사",
+    "5": "영업",
+    "6": "영업",
+    "7": "소프트웨어 개발",
+  };
+  const employees: Cell[][] = [];
+  for (let i = 0; i < n; i++) {
+    const org = homes[i % homes.length];
+    const lead = i < homes.length;
+    const name = `${SURNAMES[i % 10]}${GIVEN[Math.floor(i / 10) % 10]}${i >= 100 ? i : ""}`;
+    const hire = new Date(Date.UTC(2015 + (i % 11), i % 12, 1 + (i % 28)));
+    employees.push([
+      `E${String(i + 1).padStart(4, "0")}`,
+      name,
+      hire,
+      org,
+      lead ? "과장" : ["사원", "대리"][i % 2],
+      "매니저",
+      lead ? "팀장" : null,
+      jobs[org],
+      i % 7 === 6 ? "계약직" : "정규직",
+      i === n - 1 ? "휴직" : "재직",
+      i === n - 1 ? "2027-01-01" : null,
+    ]);
+  }
+  // 첫 사원(인사팀장)이 신사업TFT 팀장을 겸직
+  const concurrents: Cell[][] = [["E0001", "8", "팀장", "2027-06-30"]];
+  return { codes, orgs, employees, concurrents };
+}
+
+const blockColumn = (label: string) => {
+  let col = 1;
+  for (const b of CODE_BLOCKS) {
+    if (b.label === label) return col;
+    col += b.leader ? 3 : 2;
+  }
+  throw new Error(label);
+};
+
+// 템플릿에 값을 채운 파일. edit으로 내려받은 템플릿에 손을 댄 경우(열 추가 등)를 흉내 낸다.
+export async function makeFile(
+  data: SampleData,
+  edit?: (wb: ExcelJS.Workbook) => void,
+): Promise<Uint8Array> {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load((await buildTemplate()) as unknown as ArrayBuffer);
+  const codes = wb.getWorksheet(SHEET.codes) as ExcelJS.Worksheet;
+  const next = new Map<string, number>();
+  for (const [label, code, name, leader] of data.codes) {
+    const col = blockColumn(label);
+    const row = next.get(label) ?? CODE_FIRST_ROW;
+    next.set(label, row + 1);
+    codes.getCell(row, col).value = code;
+    codes.getCell(row, col + 1).value = name;
+    if (leader) codes.getCell(row, col + 2).value = leader;
+  }
+  const fill = (sheet: string, rows: Cell[][]) => {
+    const ws = wb.getWorksheet(sheet) as ExcelJS.Worksheet;
+    rows.forEach((values, i) => {
+      values.forEach((v, j) => {
+        ws.getCell(i + 2, j + 1).value = v;
+      });
+    });
+  };
+  fill(SHEET.orgs, data.orgs);
+  fill(SHEET.employees, data.employees);
+  fill(SHEET.concurrents, data.concurrents);
+  edit?.(wb);
+  return new Uint8Array(await wb.xlsx.writeBuffer());
+}
+
+let seq = 0;
+
+// 비어 있는 고객사와 시스템 관리자 계정(PRD 14.4-12: 표준 이관은 시스템 관리자가 한다)
+export async function setupEmptyCompany(db: Db) {
+  const { tenantId, rootOrgId } = await createTenant(db, { name: "이관회사" });
+  seq += 1;
+  const adminId = await withTenant(db, tenantId, async (tx) => {
+    const { userId } = await createUser(tx, {
+      email: `admin@m${seq}-${tenantId.slice(0, 8)}.test`,
+      password: "test-pass-1234",
+      mustChangePassword: false,
+    });
+    await assignRole(tx, userId, { role: "sysadmin" });
+    return userId;
+  });
+  const asAdmin = <T>(fn: (tx: Tx) => Promise<T>, opts: ContextOptions = { today: TODAY }) =>
+    withUser(db, { tenantId, userId: adminId }, fn, opts);
+  const run = <T>(fn: (tx: Tx) => Promise<T>) => withTenant(db, tenantId, fn);
+  return { tenantId, rootOrgId, adminId, asAdmin, run };
+}

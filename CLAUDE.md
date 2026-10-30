@@ -12,11 +12,11 @@
 ## 현재 상태 (세션을 시작하면 먼저 확인)
 
 - 마지막 작업일: 2026-10-30
-- PRD: v1.10 확정
-- 진행 중: 0단계. 0-1~0-4 완료(사용자 확인). **0-5 표준 데이터 이관 개발 중** (PRD 14.4-12, 시나리오 `docs/phase0-5-plan.md` 26개)
+- PRD: v1.10.1 확정
+- 진행 중: 0단계. 0-1~0-4 완료(사용자 확인). 0-5 표준 데이터 이관 완료 보고함, **사용자 확인 대기 중**
 - 다음 할 일:
-  1. 0-5 개발 → 완료 보고.
-  2. 0-5b(과거 이력 이관) 검증 시나리오를 제시하고 확인받은 뒤 개발.
+  1. 0-5 완료 보고에 대한 확인을 받는다.
+  2. 0-5b(과거 이력 이관) 검증 시나리오를 제시하고 확인받은 뒤 개발. 이관 가이드 문서(M21, 표준·과거 이력 모두)도 0-5b에서 만든다.
 - 개발 메모:
   - 실행: `npm run dev`, 테스트: `npm test`, 타입 검사: `npm run typecheck`, 코드 검사: `npm run check`
   - 개발 DB: `npm run db:migrate`, 샘플 회사: `npm run db:seed` (인원 지정: `npm run db:seed -- 1000`)
@@ -24,6 +24,7 @@
   - DB 작업은 모두 문맥 안에서 한다: 시스템 처리는 `withTenant`, 로그인 사용자는 `withSession`(테스트는 `withUser`). 문맥이 없으면 RLS가 아무것도 보여주지 않는다.
   - RLS 함수·정책은 `src/db/migrations/0003_auth_rls.sql`. 새 테이블에도 `tenant_isolation`, `actor_required` 정책을 넣고, 사원 정보면 `user_scope`도 넣는다.
   - 시험 계정 비밀번호는 `sample1234`(`npm run db:seed`가 계정 목록을 출력).
+  - 데이터 이관은 `src/modules/migration/`, 화면 `/migration`(시스템 관리자). 시연: `npm run db:seed -- empty` 후 `npm run migration:sample`로 `.data/이관샘플*.xlsx` 생성.
   - 이벤트는 `src/modules/events/`. Core HR 변경 이벤트는 `core-hr/change-events.ts`가 만든다. 매일 처리: `npm run events:daily`.
   - DB 구조를 바꾸면 `npm run db:generate`로 마이그레이션을 만든다.
   - 이 PC에서 PGlite 새로 만들기가 6~40초로 느리다. 테스트는 `src/test/global-setup.ts`가 만든 저장본(.data/test-template.tar)을 불러와 쓴다(약 0.6초).

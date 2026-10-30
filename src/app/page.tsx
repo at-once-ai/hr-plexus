@@ -35,6 +35,11 @@ export default async function Home({
         <br />
         <span className="muted">역할: {roles.map((r) => ROLE_NAMES[r]).join(", ") || "없음"}</span>
       </p>
+      {roles.includes("sysadmin") && (
+        <p>
+          <a href="/migration">데이터 이관</a>
+        </p>
+      )}
       <p className="muted">
         0단계 개발 중입니다. 상태 확인: <a href="/api/health">/api/health</a>
       </p>

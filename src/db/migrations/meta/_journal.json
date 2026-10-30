@@ -50,6 +50,13 @@
       "when": 1793321639883,
       "tag": "0006_events_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1793337717727,
+      "tag": "0007_migration",
+      "breakpoints": true
     }
   ]
 }

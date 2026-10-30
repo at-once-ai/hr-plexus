@@ -28,9 +28,11 @@ export {
   employeesAsOf,
   findEmployeeByEmpNo,
   flattenOrgChart,
+  hasCoreHrData,
+  migrationInfo,
   type OrgNode,
   orgChartAsOf,
   orgPath,
 } from "./queries";
-export { createSampleCompany, SAMPLE_PASSWORD } from "./sample";
+export { createEmptyCompany, createSampleCompany, SAMPLE_PASSWORD } from "./sample";
 export { createTenant, getTenant, type Tx, withTenant } from "./tenant";

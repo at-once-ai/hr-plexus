@@ -531,3 +531,24 @@ export async function findEmployeeByEmpNo(tx: Tx, empNo: string) {
   }
   return row ?? null;
 }
+
+// 사원이나 조직(회사 최상위 조직 제외)이 하나라도 있는지. 승인대기 건으로 만든 것도 센다.
+// 데이터 이관은 비어 있는 고객사에만 할 수 있다(PRD 14.4-12).
+export async function hasCoreHrData(tx: Tx) {
+  const result = await asSystem(tx, () =>
+    tx.execute(sql`
+      select exists (select 1 from employees)
+        or exists (select 1 from organizations where not is_root) as has
+    `),
+  );
+  return (result.rows[0] as { has: boolean }).has;
+}
+
+// 데이터 이관 건(확정). 이관 기준일 이전 조회는 "이관 전 데이터 없음"으로 표시한다(PRD 14.4-12).
+export async function migrationInfo(tx: Tx) {
+  const [row] = await tx
+    .select({ changeId: changes.id, baseDate: changes.effectiveDate })
+    .from(changes)
+    .where(sql`${changes.kind} = 'migration' and ${changes.status} = 'confirmed'`);
+  return row ?? null;
+}

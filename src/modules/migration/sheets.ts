@@ -1,0 +1,67 @@
+// 표준 이관 엑셀 양식(PRD 14.4-12). 템플릿 만들기와 읽기가 같은 정의를 쓴다.
+
+export const SHEET = {
+  guide: "안내",
+  codes: "코드표",
+  orgs: "조직",
+  employees: "사원",
+  concurrents: "겸직",
+} as const;
+
+export type CodeKind = "org_unit" | "grade" | "position" | "duty" | "job" | "employment_type";
+
+// 코드표 시트는 종류마다 열 묶음(코드, 이름[, 조직장])을 옆으로 둔다.
+// 1행은 종류 이름, 2행은 열 이름, 3행부터 값. 다른 시트의 드롭다운이 종류별 이름 열을 가리킨다.
+export const CODE_BLOCKS: { kind: CodeKind; label: string; leader?: boolean }[] = [
+  { kind: "org_unit", label: "조직 단위" },
+  { kind: "grade", label: "직급" },
+  { kind: "position", label: "직위" },
+  { kind: "duty", label: "직책", leader: true },
+  { kind: "job", label: "직무" },
+  { kind: "employment_type", label: "고용형태" },
+];
+export const CODE_FIRST_ROW = 3;
+export const CODE_MAX_ROWS = 1000;
+
+export const ORG_COLUMNS = [
+  "조직 번호",
+  "조직 이름",
+  "상위 조직 번호",
+  "조직 단위",
+  "조직 유형",
+  "종료일",
+] as const;
+
+export const EMPLOYEE_COLUMNS = [
+  "사번",
+  "이름",
+  "입사일",
+  "소속 조직 번호",
+  "직급",
+  "직위",
+  "직책",
+  "직무",
+  "고용형태",
+  "재직 상태",
+  "복직 예정일",
+] as const;
+
+export const CONCURRENT_COLUMNS = ["사번", "겸직 조직 번호", "직책", "종료일"] as const;
+
+// 사원 시트 열 중 코드표 이름으로 적는 열
+export const EMPLOYEE_CODE_COLUMNS: Record<string, CodeKind> = {
+  직급: "grade",
+  직위: "position",
+  직책: "duty",
+  직무: "job",
+  고용형태: "employment_type",
+};
+
+export const STATUS = { 재직: "active", 휴직: "leave" } as const;
+export const ORG_KIND = { 정규: "regular", 한시: "temporary" } as const;
+export const YES_NO = ["예", "아니오"] as const;
+
+// 크기 제한(PRD 14.4-12)
+export const MAX_FILE_BYTES = 10 * 1024 * 1024;
+export const MAX_EMPLOYEES = 5000;
+export const MAX_ORGS = 5000;
