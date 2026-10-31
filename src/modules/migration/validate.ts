@@ -1,4 +1,5 @@
 import { LIMITS, tooLongMessage } from "@/lib/input";
+import { orgLabels } from "./org-labels";
 import {
   type CodeKind,
   EMPLOYEE_CODE_COLUMNS,
@@ -46,6 +47,9 @@ export type Summary = {
   onLeave: number;
   concurrents: number;
 };
+
+// 고르는 이름 길이 상한: "상위 조직 이름 > 조직 이름"
+const ORG_LABEL_MAX = LIMITS.name * 2 + 3;
 
 const LABEL: Record<CodeKind, string> = {
   org_unit: "조직 단위",
@@ -95,18 +99,17 @@ export function validatePlan(
   // ---- 길이 상한(PRD 14.4-13) ----
   const LENGTHS: Record<string, [string, number][]> = {
     [SHEET.orgs]: [
-      ["조직 번호", LIMITS.code],
       ["조직 이름", LIMITS.name],
-      ["상위 조직 번호", LIMITS.code],
+      ["상위 조직", ORG_LABEL_MAX],
     ],
     [SHEET.employees]: [
       ["사번", LIMITS.code],
       ["이름", LIMITS.name],
-      ["소속 조직 번호", LIMITS.code],
+      ["소속 조직", ORG_LABEL_MAX],
     ],
     [SHEET.concurrents]: [
       ["사번", LIMITS.code],
-      ["겸직 조직 번호", LIMITS.code],
+      ["겸직 조직", ORG_LABEL_MAX],
     ],
   };
   const sheets: [string, Row[]][] = [
@@ -210,28 +213,45 @@ export function validatePlan(
       `크기 제한: 조직은 ${MAX_ORGS.toLocaleString()}개까지 올릴 수 있습니다.`,
     );
   }
-  const orgNos = new Set(parsed.orgs.map((r) => text(r.cells["조직 번호"])).filter(Boolean));
+  // 조직은 고르는 이름으로 가리킨다(PRD 14.4-12 v1.14): 이름, 같은 이름이 둘 이상이면 "상위 > 이름"
+  const labels = orgLabels(
+    parsed.orgs.map((r) => ({
+      name: text(r.cells["조직 이름"]),
+      parent: text(r.cells["상위 조직"]),
+    })),
+  );
+  const orgNos = new Set(labels.filter(Boolean));
   duplicates(
-    parsed.orgs,
-    (r) => text(r.cells["조직 번호"]),
-    (r) => issue(SHEET.orgs, r.row, "조직 번호", `조직 번호 중복: "${text(r.cells["조직 번호"])}"`),
+    parsed.orgs.map((r, i) => ({ row: r.row, label: labels[i] })),
+    (o) => o.label,
+    (o) =>
+      issue(
+        SHEET.orgs,
+        o.row,
+        "조직 이름",
+        `조직 이름 중복: "${o.label}" 조직이 두 개 있습니다. 같은 상위 조직 아래에 같은 이름을 두지 마세요.`,
+      ),
   );
   const orgRef = (sheet: string, r: Row, column: string) => {
     const no = text(r.cells[column]);
     if (no && !orgNos.has(no)) {
-      issue(sheet, r.row, column, `코드 없음: 조직 시트에 없는 조직 번호입니다("${no}").`);
+      issue(
+        sheet,
+        r.row,
+        column,
+        `코드 없음: 조직 시트에 없는 조직입니다("${no}"). 드롭다운에서 고르세요.`,
+      );
     }
     return no;
   };
   const orgRows: Plan["orgs"] = [];
-  for (const r of parsed.orgs) {
-    const no = text(r.cells["조직 번호"]);
+  parsed.orgs.forEach((r, i) => {
+    const no = labels[i];
     const name = text(r.cells["조직 이름"]);
-    if (!no) issue(SHEET.orgs, r.row, "조직 번호", "필수값 없음: 조직 번호를 적으세요.");
     if (!name) issue(SHEET.orgs, r.row, "조직 이름", "필수값 없음: 조직 이름을 적으세요.");
-    const parentNo = orgRef(SHEET.orgs, r, "상위 조직 번호") || null;
+    const parentNo = orgRef(SHEET.orgs, r, "상위 조직") || null;
     if (parentNo && parentNo === no) {
-      issue(SHEET.orgs, r.row, "상위 조직 번호", "구조: 자기 자신을 상위 조직으로 둘 수 없습니다.");
+      issue(SHEET.orgs, r.row, "상위 조직", "구조: 자기 자신을 상위 조직으로 둘 수 없습니다.");
     }
     const unit = codeName(SHEET.orgs, r, "조직 단위", "org_unit");
     const kindText = text(r.cells["조직 유형"]);
@@ -251,10 +271,10 @@ export function validatePlan(
       );
     }
     orgRows.push({ no, name, parentNo, unit, kind: kind ?? "regular", endDate });
-  }
+  });
   // 상위 조직 순환: 상위를 따라 올라가다 자기에게 돌아오면 오류
   const parentOf = new Map(orgRows.map((o) => [o.no, o.parentNo]));
-  const rowOf = new Map(parsed.orgs.map((r) => [text(r.cells["조직 번호"]), r.row]));
+  const rowOf = new Map(parsed.orgs.map((r, i) => [labels[i], r.row]));
   for (const o of orgRows) {
     if (!o.no || o.parentNo === o.no) continue;
     const seen = new Set([o.no]);
@@ -265,7 +285,7 @@ export function validatePlan(
           issue(
             SHEET.orgs,
             rowOf.get(o.no) ?? null,
-            "상위 조직 번호",
+            "상위 조직",
             "구조: 상위 조직이 서로를 가리켜 순환합니다.",
           );
         }
@@ -302,7 +322,7 @@ export function validatePlan(
   );
   const empNos = new Set<string>();
   for (const r of parsed.employees) {
-    const required = ["사번", "이름", "입사일", "소속 조직 번호", "재직 상태"];
+    const required = ["사번", "이름", "입사일", "소속 조직", "재직 상태"];
     for (const column of required) {
       if (text(r.cells[column]) === "") {
         issue(SHEET.employees, r.row, column, `필수값 없음: ${column}을(를) 적으세요.`);
@@ -319,7 +339,7 @@ export function validatePlan(
         `날짜: 입사일이 이관 기준일(${baseDate})보다 늦습니다. 입사 예정자는 이관 뒤 입사 등록으로 넣으세요.`,
       );
     }
-    const orgNo = orgRef(SHEET.employees, r, "소속 조직 번호");
+    const orgNo = orgRef(SHEET.employees, r, "소속 조직");
     const codes: Partial<Record<CodeKind, string>> = {};
     for (const [column, kind] of Object.entries(EMPLOYEE_CODE_COLUMNS)) {
       const name = codeName(SHEET.employees, r, column, kind);
@@ -373,14 +393,14 @@ export function validatePlan(
   duplicates(
     parsed.concurrents,
     (r) =>
-      text(r.cells.사번) && text(r.cells["겸직 조직 번호"])
-        ? `${text(r.cells.사번)}|${text(r.cells["겸직 조직 번호"])}`
+      text(r.cells.사번) && text(r.cells["겸직 조직"])
+        ? `${text(r.cells.사번)}|${text(r.cells["겸직 조직"])}`
         : "",
     (r) =>
       issue(
         SHEET.concurrents,
         r.row,
-        "겸직 조직 번호",
+        "겸직 조직",
         "겸직 중복: 같은 사원이 같은 조직에 두 번 있습니다.",
       ),
   );
@@ -395,10 +415,10 @@ export function validatePlan(
         `코드 없음: 사원 시트에 없는 사번입니다("${empNo}").`,
       );
     }
-    if (!text(r.cells["겸직 조직 번호"])) {
-      issue(SHEET.concurrents, r.row, "겸직 조직 번호", "필수값 없음: 겸직 조직 번호를 적으세요.");
+    if (!text(r.cells["겸직 조직"])) {
+      issue(SHEET.concurrents, r.row, "겸직 조직", "필수값 없음: 겸직 조직을 고르세요.");
     }
-    const orgNo = orgRef(SHEET.concurrents, r, "겸직 조직 번호");
+    const orgNo = orgRef(SHEET.concurrents, r, "겸직 조직");
     const duty = codeName(SHEET.concurrents, r, "직책", "duty");
     const endDate = date(SHEET.concurrents, r, "종료일");
     if (endDate && endDate <= baseDate) {

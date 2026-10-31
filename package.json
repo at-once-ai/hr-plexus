@@ -15,6 +15,7 @@
     "db:seed": "tsx scripts/db-seed.mts",
     "events:daily": "tsx scripts/events-daily.mts",
     "migration:sample": "tsx scripts/migration-sample.mts",
+    "migration:demo": "tsx scripts/migration-demo.mts",
     "deps:check": "tsx scripts/deps-check.mts"
   },
   "dependencies": {

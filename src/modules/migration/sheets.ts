@@ -23,20 +23,15 @@ export const CODE_BLOCKS: { kind: CodeKind; label: string; leader?: boolean }[] 
 export const CODE_FIRST_ROW = 3;
 export const CODE_MAX_ROWS = 1000;
 
-export const ORG_COLUMNS = [
-  "조직 번호",
-  "조직 이름",
-  "상위 조직 번호",
-  "조직 단위",
-  "조직 유형",
-  "종료일",
-] as const;
+// 조직은 이름으로 고른다(PRD 14.4-12 v1.14). "고르는 이름"은 템플릿이 수식으로 채우는 숨긴 열이다
+export const ORG_COLUMNS = ["조직 이름", "상위 조직", "조직 단위", "조직 유형", "종료일"] as const;
+export const LABEL_COLUMN = "고르는 이름";
 
 export const EMPLOYEE_COLUMNS = [
   "사번",
   "이름",
   "입사일",
-  "소속 조직 번호",
+  "소속 조직",
   "직급",
   "직위",
   "직책",
@@ -46,7 +41,7 @@ export const EMPLOYEE_COLUMNS = [
   "복직 예정일",
 ] as const;
 
-export const CONCURRENT_COLUMNS = ["사번", "겸직 조직 번호", "직책", "종료일"] as const;
+export const CONCURRENT_COLUMNS = ["사번", "겸직 조직", "직책", "종료일"] as const;
 
 // 사원 시트 열 중 코드표 이름으로 적는 열
 export const EMPLOYEE_CODE_COLUMNS: Record<string, CodeKind> = {
@@ -70,37 +65,51 @@ export const MAX_ORGS = 5000;
 
 // ---- 과거 이력 이관 양식(PRD 14.4-12, 0-5b) ----
 
+// 순서는 템플릿 시트 순서이고, 오류 목록도 이 순서로 정렬한다
 export const HISTORY_SHEET = {
   guide: "안내",
   codes: "코드표",
   currentOrgs: "현재 조직",
+  pastOrgs: "과거 조직",
   orgHistory: "조직 이력",
+  retirees: "퇴사자",
   appointments: "발령 이력",
   concurrents: "겸직 이력",
-  retirees: "퇴사자",
+  // 드롭다운용 숨긴 시트: 현재 조직 이름 + 과거 조직 "[과거] 이름"
+  orgList: "조직 목록",
 } as const;
 
 // 코드표는 표준 이관과 같은 묶음 배치에 사용 기간 두 열을 더한다
 export const HISTORY_CODE_DATES = ["사용 시작일", "사용 종료일"] as const;
 
-export const CURRENT_ORG_COLUMNS = ["조직 번호", "조직 경로", "시스템 ID"] as const;
-export const CURRENT_ORG_PREFIX = "현-";
+// 조직은 이름으로 고른다(PRD 14.4-12 v1.14). 현재 조직은 기준일 이름(겹치면 "상위 > 이름"),
+// 과거 조직은 "[과거] 이름"(겹치면 연도)
+export const CURRENT_ORG_COLUMNS = ["조직", "조직 경로", "시스템 ID"] as const;
+export const PAST_ORG_COLUMNS = [
+  "조직 이름",
+  "신설일",
+  "폐지일",
+  "상위 조직",
+  "조직 단위",
+] as const;
+export const MAX_PAST_ORGS = 1000;
 
 export const ORG_HISTORY_COLUMNS = [
   "효력일",
-  "조직 번호",
+  "조직",
   "구분",
   "조직 이름",
-  "상위 조직 번호",
+  "상위 조직",
   "조직 단위",
 ] as const;
-export const ORG_ACTION = { 신설: "create", 변경: "update", 폐지: "close" } as const;
+// 과거 조직의 신설·폐지는 과거 조직 시트에 적는다. 조직 이력의 신설은 현재 조직의 과거 신설일
+export const ORG_ACTION = { 신설: "create", 변경: "update" } as const;
 
 export const APPOINTMENT_COLUMNS = [
   "사번",
   "효력일",
   "구분",
-  "소속 조직 번호",
+  "소속 조직",
   "직급",
   "직위",
   "직책",
@@ -119,7 +128,7 @@ export const DUTY_RELEASE = "해제";
 
 export const CONCURRENT_HISTORY_COLUMNS = [
   "사번",
-  "겸직 조직 번호",
+  "겸직 조직",
   "직책",
   "시작일",
   "종료일",

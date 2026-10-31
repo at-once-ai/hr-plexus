@@ -16,7 +16,7 @@ import {
 import { CODE_FIRST_ROW, type CodeKind, MAX_FILE_BYTES, SHEET } from "./sheets";
 import { buildTemplate } from "./template";
 import { type ExistingCode, type Plan, type Summary, validatePlan } from "./validate";
-import { type Issue, readFile } from "./workbook";
+import { type Issue, readFile, sortIssues } from "./workbook";
 
 // 표준 데이터 이관(PRD 14.4-12).
 // 검증: 파일을 읽고 규칙을 확인한 뒤, 오류가 없으면 실제 반영을 저장점 안에서 시험해 보고 되돌린다
@@ -86,6 +86,8 @@ async function run(tx: Tx, input: MigrationInput, mode: "validate" | "apply") {
     if (mode === "validate") result.changeId = undefined;
   }
   const { plan: _plan, ...out } = result;
+  out.errors = sortIssues(out.errors, Object.values(SHEET));
+  out.warnings = sortIssues(out.warnings, Object.values(SHEET));
   await recordAudit(tx, {
     action,
     targetType: out.changeId ? "change" : undefined,

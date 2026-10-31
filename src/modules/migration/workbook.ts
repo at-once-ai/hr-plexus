@@ -10,9 +10,11 @@ import {
   EMPLOYEE_COLUMNS,
   HISTORY_CODE_DATES,
   HISTORY_SHEET,
+  LABEL_COLUMN,
   MAX_UNZIPPED_BYTES,
   ORG_COLUMNS,
   ORG_HISTORY_COLUMNS,
+  PAST_ORG_COLUMNS,
   RETIREE_COLUMNS,
   SHEET,
 } from "./sheets";
@@ -28,6 +30,12 @@ export type Issue = {
 };
 
 export type Row = { row: number; cells: Record<string, ExcelJS.CellValue> };
+
+// 오류·경고를 파일 전체 → 시트 순서 → 행 순서로 정렬한다(화면과 오류 목록 시트가 읽기 쉽게)
+export function sortIssues(issues: Issue[], sheets: readonly string[]) {
+  const order = (sheet: string) => (sheet === "" ? -1 : sheets.indexOf(sheet));
+  return [...issues].sort((a, b) => order(a.sheet) - order(b.sheet) || (a.row ?? 0) - (b.row ?? 0));
+}
 export type CodeRow = {
   row: number;
   kind: CodeKind;
@@ -85,17 +93,19 @@ export function dateValue(value: ExcelJS.CellValue): string | null | undefined {
   return isoDate(date);
 }
 
+// ignore: 템플릿이 채우는 보조 열(예: 고르는 이름). 읽지 않고 경고도 하지 않는다
 export function readTable(
   ws: ExcelJS.Worksheet,
   columns: readonly string[],
   errors: Issue[],
   warnings: Issue[],
+  ignore: readonly string[] = [LABEL_COLUMN],
 ): Row[] {
   const positions = new Map<string, number>();
   ws.getRow(1).eachCell((cell, col) => {
     const name = text(cell.value);
     // "오류" 열은 오류 표시 파일을 고쳐 다시 올린 경우라 조용히 넘어간다
-    if (!name || name === "오류") return;
+    if (!name || name === "오류" || ignore.includes(name)) return;
     if (columns.includes(name) && !positions.has(name)) positions.set(name, col);
     else
       warnings.push({
@@ -277,6 +287,7 @@ export async function readFile(
 export type ParsedHistory = {
   codes: CodeRow[];
   currentOrgs: Row[];
+  pastOrgs: Row[];
   orgHistory: Row[];
   appointments: Row[];
   concurrents: Row[];
@@ -310,6 +321,7 @@ export async function readHistoryFile(
   const parsed: ParsedHistory = {
     codes: codesWs ? readCodes(codesWs, errors, warnings, HISTORY_CODE_DATES) : [],
     currentOrgs: table(HISTORY_SHEET.currentOrgs, CURRENT_ORG_COLUMNS),
+    pastOrgs: table(HISTORY_SHEET.pastOrgs, PAST_ORG_COLUMNS),
     orgHistory: table(HISTORY_SHEET.orgHistory, ORG_HISTORY_COLUMNS),
     retirees: table(HISTORY_SHEET.retirees, RETIREE_COLUMNS),
     appointments: table(HISTORY_SHEET.appointments, APPOINTMENT_COLUMNS),

@@ -88,7 +88,10 @@ describe("가. 템플릿", () => {
     }
     // 직급 드롭다운은 코드표의 직급 이름 열을 가리킨다
     const grade = ws.getCell(2, header.indexOf("직급") + 1).dataValidation;
-    expect(grade?.formulae?.[0]).toBe("'코드표'!$D$3:$D$1000");
+    // 값이 있는 칸까지만 가리켜 목록이 맨 위부터 열린다
+    expect(grade?.formulae?.[0]).toBe(
+      `OFFSET('코드표'!$D$3,0,0,MAX(1,COUNTIF('코드표'!$D$3:$D$1000,"?*")),1)`,
+    );
     expect(ws.getCell(2, header.indexOf("재직 상태") + 1).dataValidation?.formulae?.[0]).toBe(
       '"재직,휴직"',
     );
@@ -108,6 +111,70 @@ describe("가. 템플릿", () => {
   });
 });
 
+describe("가-2. 이름으로 고르기와 양식 편의 (PRD v1.14)", () => {
+  it("조직·사원·겸직 시트의 조직 칸은 조직 이름 드롭다운이고, 날짜 칸은 날짜 서식이다", async () => {
+    const c = await setup();
+    const file = await c.asAdmin((tx) => migrationTemplate(tx));
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(file as unknown as ArrayBuffer);
+    const orgList = `OFFSET('조직'!$F$2,0,0,MAX(1,COUNTIF('조직'!$F$2:$F$5001,"?*")),1)`;
+    const orgs = wb.getWorksheet("조직") as ExcelJS.Worksheet;
+    expect(orgs.getCell(1, 6).value).toBe("고르는 이름");
+    expect(orgs.getColumn(6).hidden).toBe(true);
+    expect(orgs.getCell(2, 2).dataValidation?.formulae?.[0]).toBe(orgList);
+    const employees = wb.getWorksheet("사원") as ExcelJS.Worksheet;
+    expect(employees.getCell(2, 4).dataValidation?.formulae?.[0]).toBe(orgList);
+    expect(employees.getColumn(3).numFmt).toBe("yyyy-mm-dd");
+    expect(employees.getColumn(11).numFmt).toBe("yyyy-mm-dd");
+    const concurrents = wb.getWorksheet("겸직") as ExcelJS.Worksheet;
+    expect(concurrents.getCell(2, 2).dataValidation?.formulae?.[0]).toBe(orgList);
+    expect(concurrents.getColumn(4).numFmt).toBe("yyyy-mm-dd");
+  });
+
+  it('이름이 같은 조직은 "상위 조직 > 이름"으로 골라 각각 맞는 조직에 들어간다', async () => {
+    const c = await setup();
+    const file = await fileWith((d) => {
+      d.orgs.push(["영업팀", "영업본부", "팀", "정규", null]);
+      d.orgs.push(["영업팀", "개발실", "팀", "정규", null]);
+      d.employees[10][3] = "영업본부 > 영업팀";
+      d.employees[11][3] = "개발실 > 영업팀";
+      d.concurrents.push(["E0013", "개발실 > 영업팀", null, null]);
+    });
+    const result = await apply(c, file);
+    expect(result.errors).toEqual([]);
+    await c.run(async (tx) => {
+      const root = await orgChartAsOf(tx, BASE_DATE);
+      const all = flattenOrgChart(root);
+      const parentOf = (name: string, member: string) => {
+        const org = all.find((o) => o.name === name && o.members.some((m) => m.name === member));
+        return all.find((o) => o.id === org?.parentId)?.name;
+      };
+      // 조회 순서는 정해져 있지 않으므로 사번으로 찾는다
+      const people = await employeesAsOf(tx, BASE_DATE);
+      const byNo = (empNo: string) => people.find((p) => p.empNo === empNo) as (typeof people)[0];
+      const [e11, e12] = [byNo("E0011"), byNo("E0012")];
+      expect(parentOf("영업팀", e11.name)).toBe("영업본부");
+      expect(parentOf("영업팀", e12.name)).toBe("개발실");
+      const dev = all.find(
+        (o) => o.name === "영업팀" && o.parentId === all.find((x) => x.name === "개발실")?.id,
+      );
+      expect(dev?.concurrentMembers).toHaveLength(1);
+    });
+  });
+
+  it("같은 상위 조직 아래 같은 이름 조직이 두 개면 오류가 난다", async () => {
+    const c = await setup();
+    const file = await fileWith((d) => {
+      d.orgs.push(["영업팀", "영업본부", "팀", null, null]);
+      d.orgs.push(["영업팀", "영업본부", "팀", null, null]);
+    });
+    const result = await validate(c, file);
+    expect(
+      result.errors.filter((e) => e.message.startsWith("조직 이름 중복")).map((e) => e.row),
+    ).toEqual([10, 11]);
+  });
+});
+
 describe("나. 검증 (오류가 있으면 아무것도 반영되지 않는다)", () => {
   it('사번·이름·입사일·소속이 빈 행은 시트·행 번호·열과 함께 "필수값 없음" 오류가 난다', async () => {
     const c = await setup();
@@ -121,7 +188,7 @@ describe("나. 검증 (오류가 있으면 아무것도 반영되지 않는다)"
       ["사번", "필수값 없음"],
       ["이름", "필수값 없음"],
       ["입사일", "필수값 없음"],
-      ["소속 조직 번호", "필수값 없음"],
+      ["소속 조직", "필수값 없음"],
     ]);
     await expectNothing(c);
   });
@@ -138,18 +205,28 @@ describe("나. 검증 (오류가 있으면 아무것도 반영되지 않는다)"
     await expectNothing(c);
   });
 
-  it('코드표에 없는 직급 이름, 조직 시트에 없는 조직 번호는 "코드 없음" 오류가 난다', async () => {
+  it('코드표에 없는 직급 이름, 조직 시트에 없는 조직은 "코드 없음" 오류가 난다', async () => {
     const c = await setup();
     const file = await fileWith((d) => {
       d.employees[0][4] = "이사";
-      d.employees[1][3] = "99";
-      d.orgs[1][2] = "77";
+      d.employees[1][3] = "없는팀";
+      d.orgs[1][1] = "없는본부";
     });
     const result = await validate(c, file);
     expect(result.errors.map((e) => [e.sheet, e.row, e.column, e.message])).toEqual([
-      ["조직", 3, "상위 조직 번호", '코드 없음: 조직 시트에 없는 조직 번호입니다("77").'],
+      [
+        "조직",
+        3,
+        "상위 조직",
+        '코드 없음: 조직 시트에 없는 조직입니다("없는본부"). 드롭다운에서 고르세요.',
+      ],
       ["사원", 2, "직급", '코드 없음: 코드표에 없는 직급입니다("이사").'],
-      ["사원", 3, "소속 조직 번호", '코드 없음: 조직 시트에 없는 조직 번호입니다("99").'],
+      [
+        "사원",
+        3,
+        "소속 조직",
+        '코드 없음: 조직 시트에 없는 조직입니다("없는팀"). 드롭다운에서 고르세요.',
+      ],
     ]);
   });
 
@@ -216,7 +293,7 @@ describe("나. 검증 (오류가 있으면 아무것도 반영되지 않는다)"
   it("상위 조직이 서로를 가리키는 순환이 있으면 오류가 난다", async () => {
     const c = await setup();
     const file = await fileWith((d) => {
-      d.orgs[0][2] = "2"; // 경영지원본부의 상위가 인사팀, 인사팀의 상위가 경영지원본부
+      d.orgs[0][1] = "인사팀"; // 경영지원본부의 상위가 인사팀, 인사팀의 상위가 경영지원본부
     });
     const result = await validate(c, file);
     expect(result.errors.map((e) => [e.sheet, e.row, e.message])).toEqual([
@@ -229,10 +306,10 @@ describe("나. 검증 (오류가 있으면 아무것도 반영되지 않는다)"
     const c = await setup();
     const file = await fileWith((d) => {
       d.codes.push(["직급", "G1", "주임"]); // 코드 중복
-      d.orgs[2][1] = null; // 조직 이름 없음
+      d.orgs.push([null, "영업본부", "팀", null, null]); // 조직 이름 없음
       d.employees[0][2] = "2030-01-01"; // 입사일이 기준일 뒤
       d.employees[1][9] = "퇴사"; // 표준 이관 대상 아님
-      d.concurrents.push(["X999", "5", null, null]); // 없는 사번
+      d.concurrents.push(["X999", "영업1팀", null, null]); // 없는 사번
     });
     const result = await validate(c, file);
     expect(result.errors.map((e) => [e.sheet, e.message.split(":")[0]])).toEqual([
@@ -387,7 +464,7 @@ describe("다. 반영", () => {
     const c = await setup();
     // 한시 조직(신사업TFT, 2027-06-30 종료)에 주 소속 사원을 둔다: 끝나는 날 인원이 남아 확정 규칙 위반
     const file = await fileWith((d) => {
-      d.employees[20][3] = "8";
+      d.employees[20][3] = "신사업TFT";
     });
     const result = await apply(c, file);
     expect(result.ok).toBe(false);

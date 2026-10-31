@@ -337,12 +337,15 @@ export async function historyCorrectionCount(tx: Tx, changeId: string) {
 }
 
 // 이 건이 만든 사원(모든 이력이 이 건에 있는 사원 = 퇴사자)과 조직(과거에만 있던 조직)
+// 대상별로 한 번에 묶어 계산한다(이력 한 줄마다 하위 조회를 돌리면 수천 행에서 수십 초 걸림)
 const createdEmployees = (changeId: string) => sql`
-  select distinct f.employee_id from emp_facts f where f.change_id = ${changeId}
-    and not exists (select 1 from emp_facts g where g.employee_id = f.employee_id and g.change_id <> ${changeId})`;
+  select employee_id from emp_facts
+  where employee_id in (select employee_id from emp_facts where change_id = ${changeId})
+  group by employee_id having bool_and(change_id = ${changeId})`;
 const createdOrgs = (changeId: string) => sql`
-  select distinct f.org_id from org_facts f where f.change_id = ${changeId}
-    and not exists (select 1 from org_facts g where g.org_id = f.org_id and g.change_id <> ${changeId})`;
+  select org_id from org_facts
+  where org_id in (select org_id from org_facts where change_id = ${changeId})
+  group by org_id having bool_and(change_id = ${changeId})`;
 
 // 건 전체 되돌리기(PRD 14.4-12): 이 건이 넣은 이력·퇴사자·과거 조직·과거 코드를 지운다.
 // 이 건의 데이터에 한 정정 이력은 지우지 않고 남는다(감사 로그에도 남음). 이벤트는 내지 않는다.

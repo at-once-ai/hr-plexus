@@ -25,8 +25,9 @@ import {
   type HistorySummary,
   validateHistory,
 } from "./history-validate";
-import { CURRENT_ORG_PREFIX, MAX_FILE_BYTES } from "./sheets";
-import { type Issue, readHistoryFile } from "./workbook";
+import { orgLabels, PATH_SEPARATOR } from "./org-labels";
+import { HISTORY_SHEET, MAX_FILE_BYTES } from "./sheets";
+import { type Issue, readHistoryFile, sortIssues } from "./workbook";
 
 // 과거 이력 이관(PRD 14.4-12, 0-5b). 전사 범위 HR 담당자가 한다.
 // 검증: 파일을 읽고 규칙을 확인한 뒤, 오류가 없으면 실제 반영을 저장점 안에서 시험해 보고 되돌린다.
@@ -117,10 +118,18 @@ async function loadContext(tx: Tx, baseDate: string) {
     })),
     takenEmpNos: new Set([...people, ...later].map((p) => p.empNo)),
   };
-  // 현재 조직 번호는 조직도 순서대로 매긴다
+  // 현재 조직은 기준일 이름으로 고른다(PRD 14.4-12 v1.14). 같은 이름이면 "상위 > 이름",
+  // 그래도 겹치면 회사 아래 전체 경로. 순서는 조직도 순서
+  const nameOf = new Map(orgs.map((o) => [o.id, o.name]));
+  const paths = orgs.map((o) => orgPath(root, o.id) ?? [root.name, o.name]);
+  const labels = orgLabels(
+    orgs.map((o) => ({ name: o.name, parent: nameOf.get(o.parentId ?? "") ?? "" })),
+  );
+  const count = new Map<string, number>();
+  for (const l of labels) count.set(l, (count.get(l) ?? 0) + 1);
   const numbered = orgs.map((o, i) => ({
-    no: `${CURRENT_ORG_PREFIX}${String(i + 1).padStart(3, "0")}`,
-    path: (orgPath(root, o.id) ?? [o.name]).join(" > "),
+    no: (count.get(labels[i]) ?? 0) > 1 ? paths[i].slice(1).join(PATH_SEPARATOR) : labels[i],
+    path: paths[i].join(PATH_SEPARATOR),
     id: o.id,
   }));
   return { ctx, numbered, codes };
@@ -204,6 +213,9 @@ async function run(tx: Tx, input: HistoryInput, mode: "validate" | "apply") {
     if (mode === "validate") result.changeId = undefined;
   }
   const { plan: _plan, ctx: _ctx, ...out } = result;
+  const sheets = Object.values(HISTORY_SHEET);
+  out.errors = sortIssues(out.errors, sheets);
+  out.warnings = sortIssues(out.warnings, sheets);
   await recordAudit(tx, {
     action,
     targetType: out.changeId ? "change" : undefined,

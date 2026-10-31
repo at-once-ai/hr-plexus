@@ -1,12 +1,13 @@
 import { LIMITS, tooLongMessage } from "@/lib/input";
+import { pastOrgLabels } from "./org-labels";
 import {
   APPOINTMENT_KIND,
   type CodeKind,
-  CURRENT_ORG_PREFIX,
   DUTY_RELEASE,
   EMPLOYEE_CODE_COLUMNS,
   HISTORY_SHEET,
   MAX_APPOINTMENTS,
+  MAX_PAST_ORGS,
   MAX_RETIREES,
   MIN_HISTORY_DATE,
   ORG_ACTION,
@@ -51,7 +52,7 @@ export type HistoryContext = {
   takenEmpNos: Set<string>;
 };
 
-// 반영할 내용. 조직은 번호(현재 조직은 현-001, 과거 조직은 파일 안 번호), 코드는 종류·이름으로 가리킨다.
+// 반영할 내용. 조직은 고르는 이름(현재 조직은 기준일 이름, 과거 조직은 "[과거] 이름"), 코드는 종류·이름으로 가리킨다.
 type CodeRef = { kind: CodeKind; name: string };
 export type HistoryPlan = {
   from: string;
@@ -105,6 +106,9 @@ export type HistorySummary = {
   appointments: number;
   concurrents: number;
 };
+
+// 고르는 이름 길이 상한: "[과거] 이름 (2016~2019)", "상위 조직 이름 > 조직 이름"
+const ORG_LABEL_MAX = LIMITS.name * 2 + 16;
 
 const LABEL: Record<CodeKind, string> = {
   org_unit: "조직 단위",
@@ -205,9 +209,9 @@ export function validateHistory(
       S.orgHistory,
       parsed.orgHistory,
       [
-        ["조직 번호", LIMITS.code],
+        ["조직", ORG_LABEL_MAX],
         ["조직 이름", LIMITS.name],
-        ["상위 조직 번호", LIMITS.code],
+        ["상위 조직", ORG_LABEL_MAX],
       ],
     ],
     [
@@ -223,7 +227,7 @@ export function validateHistory(
       parsed.appointments,
       [
         ["사번", LIMITS.code],
-        ["소속 조직 번호", LIMITS.code],
+        ["소속 조직", ORG_LABEL_MAX],
       ],
     ],
     [
@@ -231,7 +235,7 @@ export function validateHistory(
       parsed.concurrents,
       [
         ["사번", LIMITS.code],
-        ["겸직 조직 번호", LIMITS.code],
+        ["겸직 조직", ORG_LABEL_MAX],
       ],
     ],
   ];
@@ -403,12 +407,14 @@ export function validateHistory(
   };
 
   // ---- 현재 조직 ----
+  // 조직은 고르는 이름으로 가리킨다(PRD 14.4-12 v1.14): 현재 조직은 기준일 이름(겹치면 "상위 > 이름"),
+  // 과거 조직은 "[과거] 이름"(겹치면 연도). 이름과 시스템 ID의 연결은 현재 조직 시트의 숨긴 열이다
   const orgLabel = new Map<string, string>();
   for (const r of parsed.currentOrgs) {
-    const no = text(r.cells["조직 번호"]);
+    const no = text(r.cells.조직);
     const id = text(r.cells["시스템 ID"]);
     const org = ctx.orgs.get(id);
-    if (!no.startsWith(CURRENT_ORG_PREFIX) || !org) {
+    if (!no || !org) {
       issue(
         S.currentOrgs,
         r.row,
@@ -418,71 +424,141 @@ export function validateHistory(
       continue;
     }
     if (plan.currentOrgIds.has(no)) {
-      issue(S.currentOrgs, r.row, "조직 번호", `조직 번호 중복: "${no}"`);
+      issue(S.currentOrgs, r.row, "조직", `조직 이름 중복: "${no}"`);
       continue;
     }
     plan.currentOrgIds.set(no, id);
     orgLabel.set(no, org.name);
   }
 
-  // ---- 조직 이력 ----
+  // ---- 과거 조직 ----
+  if (parsed.pastOrgs.length > MAX_PAST_ORGS) {
+    issue(
+      S.pastOrgs,
+      null,
+      null,
+      `크기 제한: 과거 조직은 ${MAX_PAST_ORGS.toLocaleString()}개까지 올릴 수 있습니다.`,
+    );
+  }
+  const pastRows = parsed.pastOrgs.map((r) => ({
+    r,
+    name: text(r.cells["조직 이름"]),
+    from: dateValue(r.cells.신설일) ?? null,
+    to: dateValue(r.cells.폐지일) ?? null,
+  }));
+  const pastLabels = pastOrgLabels(pastRows);
+  const pastNos = new Set(pastLabels.filter((_, i) => pastRows[i].name));
+  duplicates(
+    pastRows.map((p, i) => ({ row: p.r.row, label: p.name ? pastLabels[i] : "" })),
+    (o) => o.label,
+    (o) =>
+      issue(
+        S.pastOrgs,
+        o.row,
+        "조직 이름",
+        `조직 이름 중복: "${o.label}" 조직이 두 개 있습니다. 같은 기간에 같은 이름이면 상위 조직 이름을 붙여 구분하세요.`,
+      ),
+  );
+  const knownOrg = (no: string) => plan.currentOrgIds.has(no) || pastNos.has(no);
+  const orgRef = (sheet: string, r: Row, column: string) => {
+    const no = text(r.cells[column]);
+    if (no && !knownOrg(no)) {
+      issue(
+        sheet,
+        r.row,
+        column,
+        `코드 없음: 조직 목록에 없는 조직입니다("${no}"). 현재 조직은 기준일 이름으로, 과거 조직은 [과거]가 붙은 이름으로 고르세요.`,
+      );
+      return "";
+    }
+    return no;
+  };
+
+  // 조직 이력과 과거 조직 시트를 한 줄씩 "신설·변경·폐지"로 모은다. 오류는 각 시트의 행에 단다
   type OrgRow = {
+    sheet: string;
     r: Row;
+    // 오류를 달 열: 조직 이력은 구분, 과거 조직은 신설일·폐지일
+    column: string;
     date: string;
     no: string;
-    action: (typeof ORG_ACTION)[keyof typeof ORG_ACTION];
+    action: "create" | "update" | "close";
     name: string;
     parentNo: string;
     unit: string | null;
   };
-  const created = new Set(
-    parsed.orgHistory
-      .filter((r) => text(r.cells.구분) === "신설")
-      .map((r) => text(r.cells["조직 번호"]))
-      .filter(Boolean),
-  );
-  const knownOrg = (no: string) => plan.currentOrgIds.has(no) || created.has(no);
   const orgRows: OrgRow[] = [];
+  pastRows.forEach((p, i) => {
+    const r = p.r;
+    const no = pastLabels[i];
+    if (!p.name) issue(S.pastOrgs, r.row, "조직 이름", "필수값 없음: 조직 이름을 적으세요.");
+    const from = pastDate(S.pastOrgs, r, "신설일", true);
+    const to = pastDate(S.pastOrgs, r, "폐지일", true);
+    if (from && to && to <= from) {
+      issue(S.pastOrgs, r.row, "폐지일", "날짜: 폐지일은 신설일보다 뒤여야 합니다.");
+      return;
+    }
+    const parentNo = orgRef(S.pastOrgs, r, "상위 조직");
+    if (parentNo && parentNo === no) {
+      issue(S.pastOrgs, r.row, "상위 조직", "구조: 자기 자신을 상위 조직으로 둘 수 없습니다.");
+    }
+    const unit = codeAt(S.pastOrgs, r, "조직 단위", "org_unit", from);
+    if (!p.name || !from || !to) return;
+    const base = { sheet: S.pastOrgs, r, no };
+    orgRows.push({
+      ...base,
+      column: "신설일",
+      date: from,
+      action: "create",
+      name: p.name,
+      parentNo,
+      unit,
+    });
+    orgRows.push({
+      ...base,
+      column: "폐지일",
+      date: to,
+      action: "close",
+      name: "",
+      parentNo: "",
+      unit: null,
+    });
+  });
+
+  // ---- 조직 이력 ----
   for (const r of parsed.orgHistory) {
-    for (const column of ["효력일", "조직 번호", "구분"]) {
+    for (const column of ["효력일", "조직", "구분"]) {
       if (text(r.cells[column]) === "") {
         issue(S.orgHistory, r.row, column, `필수값 없음: ${column}을(를) 적으세요.`);
       }
     }
     const date = pastDate(S.orgHistory, r, "효력일");
-    const no = text(r.cells["조직 번호"]);
+    const no = orgRef(S.orgHistory, r, "조직");
     const actionText = text(r.cells.구분);
     const action = ORG_ACTION[actionText as keyof typeof ORG_ACTION];
     if (actionText && !action) {
-      issue(S.orgHistory, r.row, "구분", "값 오류: 구분은 '신설', '변경', '폐지'로 적으세요.");
-    }
-    if (no && !knownOrg(no)) {
       issue(
         S.orgHistory,
         r.row,
-        "조직 번호",
-        `코드 없음: 현재 조직 시트에 없고 신설 행도 없는 조직 번호입니다("${no}").`,
+        "구분",
+        "값 오류: 구분은 신설 또는 변경으로 적으세요. 과거 조직의 폐지는 과거 조직 시트의 폐지일에 적습니다.",
       );
     }
     const name = text(r.cells["조직 이름"]);
-    const parentNo = text(r.cells["상위 조직 번호"]);
-    if (parentNo && !knownOrg(parentNo)) {
-      issue(
-        S.orgHistory,
-        r.row,
-        "상위 조직 번호",
-        `코드 없음: 현재 조직 시트에 없고 신설 행도 없는 조직 번호입니다("${parentNo}").`,
-      );
-    }
+    const parentNo = orgRef(S.orgHistory, r, "상위 조직");
     if (parentNo && parentNo === no) {
-      issue(
-        S.orgHistory,
-        r.row,
-        "상위 조직 번호",
-        "구조: 자기 자신을 상위 조직으로 둘 수 없습니다.",
-      );
+      issue(S.orgHistory, r.row, "상위 조직", "구조: 자기 자신을 상위 조직으로 둘 수 없습니다.");
     }
     const unit = codeAt(S.orgHistory, r, "조직 단위", "org_unit", date);
+    if (action === "create" && pastNos.has(no)) {
+      issue(
+        S.orgHistory,
+        r.row,
+        "구분",
+        "구조: 과거 조직의 신설·폐지는 과거 조직 시트에 적습니다. 조직 이력의 신설 행은 현재 조직의 과거 신설일입니다.",
+      );
+      continue;
+    }
     if (action === "create" && !name) {
       issue(S.orgHistory, r.row, "조직 이름", "필수값 없음: 신설 행에는 조직 이름을 적으세요.");
     }
@@ -491,26 +567,28 @@ export function validateHistory(
         S.orgHistory,
         r.row,
         "구분",
-        "값 오류: 변경 행에 바뀐 칸(조직 이름, 상위 조직 번호, 조직 단위)이 없습니다.",
+        "값 오류: 변경 행에 바뀐 칸(조직 이름, 상위 조직, 조직 단위)이 없습니다.",
       );
     }
-    if (action === "close" && plan.currentOrgIds.has(no)) {
-      issue(
-        S.orgHistory,
-        r.row,
-        "구분",
-        "구조: 기준일에 있는 조직(현재 조직)은 과거에 폐지할 수 없습니다.",
-      );
-    }
-    if (date && no && action && knownOrg(no)) {
-      orgRows.push({ r, date, no, action, name, parentNo, unit });
+    if (date && no && action) {
+      orgRows.push({
+        sheet: S.orgHistory,
+        r,
+        column: "구분",
+        date,
+        no,
+        action,
+        name,
+        parentNo,
+        unit,
+      });
     }
   }
   duplicates(
     parsed.orgHistory,
     (r) =>
-      text(r.cells["조직 번호"]) && dateValue(r.cells.효력일)
-        ? `${text(r.cells["조직 번호"])}|${dateValue(r.cells.효력일)}`
+      text(r.cells.조직) && dateValue(r.cells.효력일)
+        ? `${text(r.cells.조직)}|${dateValue(r.cells.효력일)}`
         : "",
     (r) =>
       issue(
@@ -521,36 +599,30 @@ export function validateHistory(
       ),
   );
 
-  // 조직마다 날짜순으로 따라가며 상태를 만든다
-  const orgTimeline = new Map<string, { date: string; state: OrgState; r: Row }[]>();
+  // 조직마다 날짜순으로 따라가며 상태를 만든다. 같은 날이면 신설 → 변경 → 폐지 순서
+  type Entry = { date: string; state: OrgState; o: OrgRow };
+  const ORDER = { create: 0, update: 1, close: 2 };
+  const orgTimeline = new Map<string, Entry[]>();
   const orgRowsByNo = Map.groupBy(
-    [...orgRows].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)),
+    [...orgRows].sort((a, b) =>
+      a.date < b.date ? -1 : a.date > b.date ? 1 : ORDER[a.action] - ORDER[b.action],
+    ),
     (o) => o.no,
   );
   for (const [no, rows] of orgRowsByNo) {
-    const timeline: { date: string; state: OrgState; r: Row }[] = [];
+    const timeline: Entry[] = [];
     let state: OrgState | null = null;
     for (const o of rows) {
       if (state === null && o.action !== "create") {
-        issue(
-          S.orgHistory,
-          o.r.row,
-          "구분",
-          "구조: 신설 행보다 먼저 조직을 바꾸거나 폐지할 수 없습니다.",
-        );
+        issue(o.sheet, o.r.row, o.column, "구조: 신설 전 조직은 바꾸거나 폐지할 수 없습니다.");
         continue;
       }
       if (state && o.action === "create") {
-        issue(S.orgHistory, o.r.row, "구분", "구조: 신설 행은 조직마다 한 번만 넣을 수 있습니다.");
+        issue(o.sheet, o.r.row, o.column, "구조: 신설 행은 조직마다 한 번만 넣을 수 있습니다.");
         continue;
       }
       if (state && !state.open) {
-        issue(
-          S.orgHistory,
-          o.r.row,
-          "구분",
-          "구조: 폐지한 조직은 바꾸거나 다시 폐지할 수 없습니다.",
-        );
+        issue(o.sheet, o.r.row, o.column, "구조: 폐지한 조직은 바꿀 수 없습니다.");
         continue;
       }
       const next: OrgState = state
@@ -561,7 +633,7 @@ export function validateHistory(
       if (o.parentNo || o.action === "create") next.parentNo = o.parentNo || null;
       if (o.unit) next.unit = o.unit;
       state = next;
-      timeline.push({ date: o.date, state: next, r: o.r });
+      timeline.push({ date: o.date, state: next, o });
 
       const base = { orgNo: no, effectiveFrom: o.date };
       if (o.action === "create") {
@@ -584,17 +656,7 @@ export function validateHistory(
       }
     }
     orgTimeline.set(no, timeline);
-    if (!plan.currentOrgIds.has(no)) {
-      plan.pastOrgNos.push(no);
-      if (state?.open) {
-        issue(
-          S.orgHistory,
-          rows[0].r.row,
-          "구분",
-          "구조: 과거에만 있던 조직은 기준일 전에 폐지해야 합니다. 기준일에 있는 조직이면 현재 조직 시트의 번호를 쓰세요.",
-        );
-      }
-    }
+    if (pastNos.has(no)) plan.pastOrgNos.push(no);
     orgLabel.set(no, state?.name ?? no);
   }
   const orgAt = (no: string, date: string) => {
@@ -605,29 +667,28 @@ export function validateHistory(
   const orgDates = [...new Set(orgRows.map((o) => o.date))].sort();
   for (const date of orgDates) {
     for (const [no, timeline] of orgTimeline) {
-      const entry = timeline.find((t) => t.date === date);
+      const entry = timeline.findLast((t) => t.date === date);
       const s = orgAt(no, date);
       if (!s) continue;
       if (s.parentNo && !orgAt(s.parentNo, date)) {
-        const where = entry ?? timeline.findLast((t) => t.date <= date);
-        // 상위 조직이 그 날 없음: 이 조직의 행에서 바꿨으면 그 행, 아니면 상위 조직 폐지 행에서 알린다
-        if (entry) {
+        // 상위 조직이 그 날 없음: 상위 조직이 그날 폐지되면 폐지 행에서, 아니면 이 조직의 행에서 알린다
+        const closing = orgTimeline
+          .get(s.parentNo)
+          ?.find((t) => t.date === date && t.o.action === "close");
+        if (closing) {
           issue(
-            S.orgHistory,
-            entry.r.row,
-            "상위 조직 번호",
+            closing.o.sheet,
+            closing.o.r.row,
+            closing.o.column,
+            `구조: 폐지하는 날(${date}) 하위 조직("${s.name}")이 남아 있습니다. 하위 조직을 먼저 옮기거나 폐지하세요.`,
+          );
+        } else if (entry) {
+          issue(
+            entry.o.sheet,
+            entry.o.r.row,
+            "상위 조직",
             `구조: 상위 조직("${orgLabel.get(s.parentNo) ?? s.parentNo}")이 ${date}에 없습니다.`,
           );
-        } else if (where) {
-          const closing = orgTimeline.get(s.parentNo)?.find((t) => t.date === date);
-          if (closing) {
-            issue(
-              S.orgHistory,
-              closing.r.row,
-              "구분",
-              `구조: 폐지하는 날(${date}) 하위 조직("${s.name}")이 남아 있습니다. 하위 조직을 먼저 옮기거나 폐지하세요.`,
-            );
-          }
         }
       }
       if (entry) {
@@ -637,9 +698,9 @@ export function validateHistory(
           if (seen.has(p)) {
             if (p === no) {
               issue(
-                S.orgHistory,
-                entry.r.row,
-                "상위 조직 번호",
+                entry.o.sheet,
+                entry.o.r.row,
+                "상위 조직",
                 "구조: 상위 조직이 서로를 가리켜 순환합니다.",
               );
             }
@@ -667,10 +728,12 @@ export function validateHistory(
     if (past.unit && !baseUnit) {
       plan.orgFacts.push({ orgNo: no, dimension: "unit", code: null, effectiveFrom: baseDate });
     }
-    if (diff.length > 0) {
-      const row = orgTimeline.get(no)?.at(-1)?.r.row ?? null;
+    // 오류가 있으면 그 오류 때문에 생긴 차이일 수 있어 경고하지 않는다(고친 뒤 다시 검증하면 나옴)
+    if (diff.length > 0 && errors.length === 0) {
+      const last = orgTimeline.get(no)?.at(-1)?.o;
+      const row = last?.r.row ?? null;
       warnings.push({
-        sheet: S.orgHistory,
+        sheet: last?.sheet ?? S.orgHistory,
         row,
         column: null,
         message: `기준일 비교: "${base.name}"의 기준일 전날 상태가 기준일 상태와 다릅니다(${diff.join(", ")}). 기준일에 바뀐 것으로 봅니다.`,
@@ -829,20 +892,20 @@ export function validateHistory(
         facts.push({ ...f, empNo, effectiveFrom: a.date });
       if (a.kind !== "change") fact({ dimension: "status", textValue: next.status });
 
-      const orgNo = text(a.r.cells["소속 조직 번호"]);
+      const orgNo = text(a.r.cells["소속 조직"]);
       if (orgNo) {
         if (!knownOrg(orgNo)) {
           issue(
             sheet,
             row,
-            "소속 조직 번호",
-            `코드 없음: 현재 조직 시트에 없고 신설 행도 없는 조직 번호입니다("${orgNo}").`,
+            "소속 조직",
+            `코드 없음: 조직 목록에 없는 조직입니다("${orgNo}"). 현재 조직은 기준일 이름으로, 과거 조직은 [과거]가 붙은 이름으로 고르세요.`,
           );
         } else if (!orgAt(orgNo, a.date)) {
           issue(
             sheet,
             row,
-            "소속 조직 번호",
+            "소속 조직",
             `구조: "${orgLabel.get(orgNo) ?? orgNo}"은(는) ${a.date}에 없는 조직입니다(신설 전이거나 폐지됨).`,
           );
         } else {
@@ -872,7 +935,7 @@ export function validateHistory(
       }
       if (a.kind === "hire") {
         if (!orgNo) {
-          issue(sheet, row, "소속 조직 번호", "필수값 없음: 입사 행에는 소속을 적으세요.");
+          issue(sheet, row, "소속 조직", "필수값 없음: 입사 행에는 소속을 적으세요.");
         }
         if (!text(a.r.cells.고용형태)) {
           issue(sheet, row, "고용형태", "필수값 없음: 입사 행에는 고용형태를 적으세요.");
@@ -906,13 +969,13 @@ export function validateHistory(
   // ---- 겸직 이력 ----
   const concurrentsBy = new Map<string, { start: string; end: string; row: number }[]>();
   for (const r of parsed.concurrents) {
-    for (const column of ["사번", "겸직 조직 번호", "시작일"]) {
+    for (const column of ["사번", "겸직 조직", "시작일"]) {
       if (text(r.cells[column]) === "") {
         issue(S.concurrents, r.row, column, `필수값 없음: ${column}을(를) 적으세요.`);
       }
     }
     const empNo = text(r.cells.사번);
-    const orgNo = text(r.cells["겸직 조직 번호"]);
+    const orgNo = text(r.cells["겸직 조직"]);
     const start = pastDate(S.concurrents, r, "시작일");
     const endCell = pastDate(S.concurrents, r, "종료일");
     if (empNo && !current.has(empNo) && !retirees.has(empNo)) {
@@ -928,8 +991,8 @@ export function validateHistory(
       issue(
         S.concurrents,
         r.row,
-        "겸직 조직 번호",
-        `코드 없음: 현재 조직 시트에 없고 신설 행도 없는 조직 번호입니다("${orgNo}").`,
+        "겸직 조직",
+        `코드 없음: 조직 목록에 없는 조직입니다("${orgNo}"). 현재 조직은 기준일 이름으로, 과거 조직은 [과거]가 붙은 이름으로 고르세요.`,
       );
       continue;
     }
@@ -949,7 +1012,7 @@ export function validateHistory(
       issue(
         S.concurrents,
         r.row,
-        "겸직 조직 번호",
+        "겸직 조직",
         `구조: "${orgLabel.get(orgNo) ?? orgNo}"은(는) ${start}에 없는 조직입니다(신설 전이거나 폐지됨).`,
       );
       continue;
@@ -1009,9 +1072,9 @@ export function validateHistory(
     });
     if (left.length > 0) {
       issue(
-        S.orgHistory,
-        closing.r.row,
-        "구분",
+        closing.o.sheet,
+        closing.o.r.row,
+        closing.o.column,
         `구조: 폐지하는 날(${closing.date}) 주 소속 인원 ${left.length}명이 남아 있습니다(${left.slice(0, 5).join(", ")}${left.length > 5 ? " 등" : ""}). 재배치 발령을 먼저 넣으세요.`,
       );
     }
@@ -1050,7 +1113,8 @@ export function validateHistory(
         });
       }
     }
-    if (diff.length > 0) {
+    // 오류가 있으면 그 오류 때문에 생긴 차이일 수 있어 경고하지 않는다(고친 뒤 다시 검증하면 나옴)
+    if (diff.length > 0 && errors.length === 0) {
       const last = byEmp.get(base.empNo)?.at(-1)?.r.row ?? null;
       warnings.push({
         sheet: S.appointments,

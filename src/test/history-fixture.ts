@@ -21,6 +21,9 @@ type Cell = string | number | Date | null;
 export type HistoryData = {
   // [종류 이름, 코드, 이름, 조직장, 사용 시작일, 사용 종료일]
   codes: [string, string, string, (string | null)?, Cell?, Cell?][];
+  // [조직 이름, 신설일, 폐지일, 상위 조직, 조직 단위]
+  pastOrgs: Cell[][];
+  // [효력일, 조직, 구분, 조직 이름, 상위 조직, 조직 단위]
   orgHistory: Cell[][];
   retirees: Cell[][];
   appointments: Cell[][];
@@ -76,7 +79,7 @@ function standardFile(n: number) {
   return standardFiles.get(n) as Promise<Uint8Array>;
 }
 
-// 내려받은 템플릿의 현재 조직 번호: 조직 이름 → 현-001
+// 내려받은 템플릿의 현재 조직 고르는 이름: 조직 이름 → 고르는 이름(이름이 하나뿐이면 같음)
 export async function currentOrgNumbers(template: Uint8Array) {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(Buffer.from(template) as unknown as ArrayBuffer);
@@ -93,7 +96,7 @@ export async function currentOrgNumbers(template: Uint8Array) {
 const SURNAMES = ["한", "오", "서", "신", "권"];
 
 // 과거 이력 샘플: 지금 조직 8개의 신설(영업1팀은 2022년까지 "국내영업팀"), 과거 조직 3개
-// (영업3팀 P1, 기획실 P2, 구 개발팀 P3), 퇴사자 10명, 재직자 n명 전원의 입사부터 기준일 전날까지 이력.
+// ([과거] 영업3팀, [과거] 기획실, [과거] 구 개발팀), 퇴사자 10명, 재직자 n명 전원의 입사부터 기준일 전날까지 이력.
 // 기준일 상태와 모두 맞아 경고가 없다(표준 이관 샘플 sampleData와 짝).
 export function historyData(no: Map<string, string>, n = 50, retireeCount = 10): HistoryData {
   const num = (name: string) => no.get(name) as string;
@@ -108,12 +111,11 @@ export function historyData(no: Map<string, string>, n = 50, retireeCount = 10):
     ["2010-01-01", num("영업2팀"), "신설", "영업2팀", num("영업본부"), "팀"],
     ["2010-01-01", num("개발실"), "신설", "개발실", null, "실"],
     ["2026-01-01", num("신사업TFT"), "신설", "신사업TFT", null, null],
-    ["2016-01-01", "P1", "신설", "영업3팀", num("영업본부"), "팀"],
-    ["2020-01-01", "P1", "폐지", null, null, null],
-    ["2014-01-01", "P2", "신설", "기획실", null, "실"],
-    ["2019-01-01", "P2", "폐지", null, null, null],
-    ["2014-01-01", "P3", "신설", "구 개발팀", "P2", "팀"],
-    ["2018-06-01", "P3", "폐지", null, null, null],
+  ];
+  const pastOrgs: Cell[][] = [
+    ["영업3팀", "2016-01-01", "2020-01-01", num("영업본부"), "팀"],
+    ["기획실", "2014-01-01", "2019-01-01", null, "실"],
+    ["구 개발팀", "2014-01-01", "2018-06-01", "[과거] 기획실", "팀"],
   ];
 
   // 퇴사자: 앞 절반은 영업3팀(2016 입사, 2019-12-31 퇴사), 뒤 절반은 구 개발팀 → 기획실(2018 퇴사)
@@ -129,7 +131,7 @@ export function historyData(no: Map<string, string>, n = 50, retireeCount = 10):
         empNo,
         "2016-03-01",
         "입사",
-        "P1",
+        "[과거] 영업3팀",
         "주임",
         "매니저",
         null,
@@ -143,14 +145,24 @@ export function historyData(no: Map<string, string>, n = 50, retireeCount = 10):
         empNo,
         "2014-05-01",
         "입사",
-        "P3",
+        "[과거] 구 개발팀",
         "사원",
         "매니저",
         null,
         "소프트웨어 개발",
         "계약직",
       ]);
-      appointments.push([empNo, "2018-05-01", "발령", "P2", null, null, null, null, null]);
+      appointments.push([
+        empNo,
+        "2018-05-01",
+        "발령",
+        "[과거] 기획실",
+        null,
+        null,
+        null,
+        null,
+        null,
+      ]);
       appointments.push([empNo, "2018-12-01", "퇴사", null, null, null, null, null, null]);
     }
   }
@@ -189,9 +201,9 @@ export function historyData(no: Map<string, string>, n = 50, retireeCount = 10):
   // 첫 사원은 신사업TFT 팀장 겸직이 기준일까지 이어지고, 둘째 사원은 기획실 겸직(끝남)
   const concurrents: Cell[][] = [
     ["E0001", num("신사업TFT"), "팀장", "2026-03-01", null],
-    ["E0002", "P2", "파트원", "2016-03-01", "2017-12-31"],
+    ["E0002", "[과거] 기획실", "파트원", "2016-03-01", "2017-12-31"],
   ];
-  return { codes, orgHistory, retirees, appointments, concurrents };
+  return { codes, pastOrgs, orgHistory, retirees, appointments, concurrents };
 }
 
 const blockColumn = (label: string) => {
@@ -232,6 +244,7 @@ export async function makeHistoryFile(
       });
     });
   };
+  fill(HISTORY_SHEET.pastOrgs, data.pastOrgs);
   fill(HISTORY_SHEET.orgHistory, data.orgHistory);
   fill(HISTORY_SHEET.retirees, data.retirees);
   fill(HISTORY_SHEET.appointments, data.appointments);

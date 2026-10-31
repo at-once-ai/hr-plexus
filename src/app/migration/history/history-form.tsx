@@ -147,7 +147,8 @@ export function HistoryForm({
     return (
       <section>
         <p className="notice" role="status">
-          반영했습니다. 기준일({baseDate}) 전 날짜의 조직도와 사원 이력을 조회할 수 있습니다.
+          반영했습니다. 기준일({baseDate}) 전 날짜의 조직·발령 이력과 퇴사자가 들어갔습니다. 날짜별
+          조직도 화면은 1단계에서 제공합니다.
         </p>
         <SummaryList result={step.result} />
       </section>

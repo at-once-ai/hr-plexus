@@ -102,13 +102,23 @@ async function expectNoHistory(c: Company) {
 }
 
 describe("가. 템플릿", () => {
-  it("과거 이력 템플릿에는 안내·코드표·현재 조직·조직 이력·발령 이력·겸직 이력·퇴사자 시트가 있고, 현재 조직 시트에 기준일의 조직이 경로와 번호로 채워져 있다", async () => {
+  it("과거 이력 템플릿에는 안내·코드표·현재 조직·과거 조직·조직 이력·퇴사자·발령 이력·겸직 이력 시트가 있고, 현재 조직 시트에 기준일의 조직이 고르는 이름과 경로로 채워져 있다", async () => {
     const c = await setup();
     const file = await c.asHr((tx) => historyTemplate(tx));
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(file as unknown as ArrayBuffer);
     expect(wb.worksheets.map((w) => w.name).sort()).toEqual(
-      ["안내", "코드표", "현재 조직", "조직 이력", "발령 이력", "겸직 이력", "퇴사자"].sort(),
+      [
+        "안내",
+        "코드표",
+        "현재 조직",
+        "과거 조직",
+        "조직 목록",
+        "조직 이력",
+        "퇴사자",
+        "발령 이력",
+        "겸직 이력",
+      ].sort(),
     );
     const ws = wb.getWorksheet(S.currentOrgs) as ExcelJS.Worksheet;
     const rows = [2, 3, 4, 5, 6, 7, 8, 9].map((r) => [
@@ -116,14 +126,14 @@ describe("가. 템플릿", () => {
       ws.getCell(r, 2).value,
     ]);
     expect(rows).toEqual([
-      ["현-001", "이관회사 > 개발실"],
-      ["현-002", "이관회사 > 경영지원본부"],
-      ["현-003", "이관회사 > 경영지원본부 > 인사팀"],
-      ["현-004", "이관회사 > 경영지원본부 > 재무팀"],
-      ["현-005", "이관회사 > 신사업TFT"],
-      ["현-006", "이관회사 > 영업본부"],
-      ["현-007", "이관회사 > 영업본부 > 영업1팀"],
-      ["현-008", "이관회사 > 영업본부 > 영업2팀"],
+      ["개발실", "이관회사 > 개발실"],
+      ["경영지원본부", "이관회사 > 경영지원본부"],
+      ["인사팀", "이관회사 > 경영지원본부 > 인사팀"],
+      ["재무팀", "이관회사 > 경영지원본부 > 재무팀"],
+      ["신사업TFT", "이관회사 > 신사업TFT"],
+      ["영업본부", "이관회사 > 영업본부"],
+      ["영업1팀", "이관회사 > 영업본부 > 영업1팀"],
+      ["영업2팀", "이관회사 > 영업본부 > 영업2팀"],
     ]);
     // 시스템 ID 열은 숨기고 시트는 보호한다
     expect(ws.getColumn(3).hidden).toBe(true);
@@ -134,6 +144,15 @@ describe("가. 템플릿", () => {
     // 발령 이력의 구분 열은 드롭다운
     const app = wb.getWorksheet(S.appointments) as ExcelJS.Worksheet;
     expect(app.getCell(2, 3).dataValidation?.formulae?.[0]).toBe('"입사,발령,휴직,복직,퇴사"');
+    // 조직 칸은 숨긴 "조직 목록"(현재 조직 + [과거] 조직)을 가리키는 드롭다운, 날짜 칸은 날짜 서식
+    expect(wb.getWorksheet("조직 목록")?.state).toBe("hidden");
+    expect(app.getCell(2, 4).dataValidation?.formulae?.[0]).toBe(
+      `OFFSET('조직 목록'!$A$2,0,0,MAX(1,COUNTIF('조직 목록'!$A$2:$A$1009,"?*")),1)`,
+    );
+    expect(app.getColumn(2).numFmt).toBe("yyyy-mm-dd");
+    const past = wb.getWorksheet("과거 조직") as ExcelJS.Worksheet;
+    expect(past.getColumn(2).numFmt).toBe("yyyy-mm-dd");
+    expect(past.getColumn(6).hidden).toBe(true);
   });
 
   it("템플릿을 그대로 채운 샘플 파일(과거 조직 3개, 퇴사자 10명, 재직자 50명의 5년 이력)은 오류 없이 통과한다", async () => {
@@ -178,15 +197,72 @@ describe("가. 템플릿", () => {
   });
 });
 
+describe("가-2. 이름으로 고르기 (PRD v1.14)", () => {
+  it('과거 조직끼리 이름이 겹치면 "[과거] 이름 (연도~연도)"로 고르고, 현재 조직과 이름이 같아도 [과거]로 구분된다', async () => {
+    const c = await setup();
+    const file = await fileWith(c, (d, no) => {
+      // 다른 기간의 영업3팀과, 지금 인사팀과 이름이 같은 과거 인사팀
+      d.pastOrgs.push(["영업3팀", "2010-01-01", "2013-01-01", no.get("영업본부") as string, "팀"]);
+      d.pastOrgs.push([
+        "인사팀",
+        "2011-01-01",
+        "2012-01-01",
+        no.get("경영지원본부") as string,
+        "팀",
+      ]);
+      const rename = (v: unknown) => (v === "[과거] 영업3팀" ? "[과거] 영업3팀 (2016~2020)" : v);
+      for (const rows of [d.appointments, d.concurrents, d.pastOrgs, d.orgHistory]) {
+        for (const r of rows)
+          r.forEach((v, i) => {
+            r[i] = rename(v) as never;
+          });
+      }
+      d.retirees.push(["R900", "과거인사", "2011-03-01"]);
+      d.appointments.push([
+        "R900",
+        "2011-03-01",
+        "입사",
+        "[과거] 인사팀",
+        "사원",
+        null,
+        null,
+        "인사",
+        "정규직",
+      ]);
+      d.appointments.push(["R900", "2011-12-31", "퇴사"]);
+    });
+    const result = await apply(c, file);
+    expect(result.errors).toEqual([]);
+    expect((await employee(c, "R001", "2017-01-01"))?.org?.name).toBe("영업3팀");
+    expect((await employee(c, "R900", "2011-06-01"))?.org?.name).toBe("인사팀");
+    // 2011-06-01 조직도에는 과거 인사팀과 지금 인사팀이 함께 있다
+    const orgs = await c.run(async (tx) => flattenOrgChart(await orgChartAsOf(tx, "2011-06-01")));
+    expect(orgs.filter((o) => o.name === "인사팀")).toHaveLength(2);
+  });
+
+  it("조직 목록에 없는 이름(옛 이름으로 고르거나 오타)은 고르는 방법과 함께 오류가 난다", async () => {
+    const c = await setup();
+    let row = 0;
+    const file = await fileWith(c, (d) => {
+      row = d.appointments.push(["E0002", "2017-01-01", "발령", "국내영업팀"]) + 1;
+    });
+    const result = await validate(c, file);
+    expect(at(result.errors, S.appointments, row)[0].message).toBe(
+      '코드 없음: 조직 목록에 없는 조직입니다("국내영업팀"). 현재 조직은 기준일 이름으로, 과거 조직은 [과거]가 붙은 이름으로 고르세요.',
+    );
+  });
+});
+
 describe("나. 기본 검증 (표준 이관과 같은 규칙, 오류가 있으면 아무것도 반영되지 않는다)", () => {
-  it("필수값이 빠진 행, 사번·조직 번호 중복, 없는 코드·조직은 시트·행 번호·열과 함께 오류가 난다", async () => {
+  it("필수값이 빠진 행, 사번 중복, 없는 코드·조직은 시트·행 번호·열과 함께 오류가 난다", async () => {
     const c = await setup();
     let dupRow = 0;
     let unknownRow = 0;
     const file = await fileWith(c, (d) => {
       d.retirees[0][1] = null;
       d.retirees[1][0] = "R001";
-      d.orgHistory.push(["2017-01-01", "P1", "신설", "중복 신설", null, null]);
+      // 과거 조직의 신설은 과거 조직 시트에만 적는다
+      d.orgHistory.push(["2017-01-01", "[과거] 영업3팀", "신설", "중복 신설", null, null]);
       unknownRow = d.appointments.push(["E0002", "2017-01-01", "발령", "X9", "이사"]) + 1;
       dupRow = d.orgHistory.length + 1;
     });
@@ -201,7 +277,7 @@ describe("나. 기본 검증 (표준 이관과 같은 규칙, 오류가 있으�
     expect(
       at(result.errors, S.appointments, unknownRow).map((e) => [e.column, prefixes([e])[0]]),
     ).toEqual([
-      ["소속 조직 번호", "코드 없음"],
+      ["소속 조직", "코드 없음"],
       ["직급", "코드 없음"],
     ]);
     await expectNoHistory(c);
@@ -273,7 +349,7 @@ describe("다. 시점 규칙", () => {
     let closed = 0;
     let ended = 0;
     const file = await fileWith(c, (d) => {
-      closed = d.appointments.push(["E0002", "2020-06-01", "발령", "P1"]) + 1;
+      closed = d.appointments.push(["E0002", "2020-06-01", "발령", "[과거] 영업3팀"]) + 1;
       ended = d.appointments.push(["E0003", "2020-06-01", "발령", null, "주임"]) + 1;
     });
     const result = await validate(c, file);
@@ -308,16 +384,15 @@ describe("다. 시점 규칙", () => {
       // 퇴사자 R001이 영업3팀 폐지(2020-01-01) 뒤에 퇴사, 구 개발팀이 기획실 폐지(2019-01-01) 뒤에 폐지
       d.appointments[rowOf(d.appointments, (r) => r[0] === "R001" && r[2] === "퇴사") - 2][1] =
         "2020-03-01";
-      d.orgHistory[rowOf(d.orgHistory, (r) => r[1] === "P3" && r[2] === "폐지") - 2][0] =
-        "2019-06-01";
-      members = rowOf(d.orgHistory, (r) => r[1] === "P1" && r[2] === "폐지");
-      children = rowOf(d.orgHistory, (r) => r[1] === "P2" && r[2] === "폐지");
+      d.pastOrgs[rowOf(d.pastOrgs, (r) => r[0] === "구 개발팀") - 2][2] = "2019-06-01";
+      members = rowOf(d.pastOrgs, (r) => r[0] === "영업3팀");
+      children = rowOf(d.pastOrgs, (r) => r[0] === "기획실");
     });
     const result = await validate(c, file);
-    expect(at(result.errors, S.orgHistory, members)[0].message).toBe(
+    expect(at(result.errors, S.pastOrgs, members)[0].message).toBe(
       "구조: 폐지하는 날(2020-01-01) 주 소속 인원 1명이 남아 있습니다(R001). 재배치 발령을 먼저 넣으세요.",
     );
-    expect(at(result.errors, S.orgHistory, children)[0].message).toBe(
+    expect(at(result.errors, S.pastOrgs, children)[0].message).toBe(
       '구조: 폐지하는 날(2019-01-01) 하위 조직("구 개발팀")이 남아 있습니다. 하위 조직을 먼저 옮기거나 폐지하세요.',
     );
   });
@@ -346,7 +421,7 @@ describe("다. 시점 규칙", () => {
     const result = await validate(c, file);
     expect(at(result.errors, S.appointments, row).map((e) => [e.column, prefixes([e])[0]])).toEqual(
       [
-        ["소속 조직 번호", "필수값 없음"],
+        ["소속 조직", "필수값 없음"],
         ["고용형태", "필수값 없음"],
       ],
     );
