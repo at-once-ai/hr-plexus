@@ -208,3 +208,17 @@ th {
   border-radius: 4px;
   background: var(--bg);
 }
+
+/* 이관 결과 확인: 조직도 */
+.org-tree {
+  list-style: none;
+  margin: 4px 0;
+  padding-left: 20px;
+  border-left: 1px solid var(--line);
+}
+
+.org-line code {
+  font-family: ui-monospace, monospace;
+  font-size: 0.85em;
+  color: var(--muted, #6b7280);
+}

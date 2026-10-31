@@ -4,12 +4,27 @@ import { assignRole, type ContextOptions, createUser, withUser } from "@/modules
 import { employeesAsOf, flattenOrgChart, orgChartAsOf } from "@/modules/core-hr";
 import { applyMigration, historyTemplate } from "@/modules/migration";
 import {
+  APPOINTMENT_COLUMNS,
   CODE_BLOCKS,
   CODE_FIRST_ROW,
+  CONCURRENT_HISTORY_COLUMNS,
   HISTORY_CODE_DATES,
   HISTORY_SHEET,
+  ORG_HISTORY_COLUMNS,
+  RETIREE_COLUMNS,
 } from "@/modules/migration/sheets";
-import { BASE_DATE, makeFile, sampleData, setupEmptyCompany, TODAY } from "./migration-fixture";
+import {
+  BASE_DATE,
+  fillSheet,
+  inputColumns,
+  makeFile,
+  sampleData,
+  setupEmptyCompany,
+  TODAY,
+} from "./migration-fixture";
+
+// 과거 조직 샘플의 열 순서. 조직 코드는 기본으로 비우므로(자동 부여) 맨 뒤에 둔다
+export const PAST_DATA = ["조직 이름", "신설일", "폐지일", "상위 조직", "조직 단위", "조직 코드"];
 
 // 0-5b 검증 시나리오용(docs/phase0-5b-plan.md): 표준 이관(기준일 2026-10-01)을 마친 회사와
 // 과거 이력 샘플 파일. 실제 개인정보는 쓰지 않는다.
@@ -79,16 +94,15 @@ function standardFile(n: number) {
   return standardFiles.get(n) as Promise<Uint8Array>;
 }
 
-// 내려받은 템플릿의 현재 조직 고르는 이름: 조직 이름 → 고르는 이름(이름이 하나뿐이면 같음)
+// 내려받은 템플릿의 현재 조직 고르는 이름: 조직 이름 → 기준일 전체 경로(예: 경영지원본부 > 인사팀)
 export async function currentOrgNumbers(template: Uint8Array) {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(Buffer.from(template) as unknown as ArrayBuffer);
   const ws = wb.getWorksheet(HISTORY_SHEET.currentOrgs) as ExcelJS.Worksheet;
   const numbers = new Map<string, string>();
   for (let r = 2; r <= ws.rowCount; r++) {
-    const no = String(ws.getCell(r, 1).value ?? "");
     const path = String(ws.getCell(r, 2).value ?? "");
-    if (no) numbers.set(path.split(" > ").at(-1) as string, no);
+    if (path) numbers.set(path.split(" > ").at(-1) as string, path);
   }
   return numbers;
 }
@@ -96,7 +110,7 @@ export async function currentOrgNumbers(template: Uint8Array) {
 const SURNAMES = ["한", "오", "서", "신", "권"];
 
 // 과거 이력 샘플: 지금 조직 8개의 신설(영업1팀은 2022년까지 "국내영업팀"), 과거 조직 3개
-// ([과거] 영업3팀, [과거] 기획실, [과거] 구 개발팀), 퇴사자 10명, 재직자 n명 전원의 입사부터 기준일 전날까지 이력.
+// ([과거] 영업본부 > 영업3팀, [과거] 기획실, [과거] 기획실 > 구 개발팀), 퇴사자 10명, 재직자 n명 전원의 입사부터 기준일 전날까지 이력.
 // 기준일 상태와 모두 맞아 경고가 없다(표준 이관 샘플 sampleData와 짝).
 export function historyData(no: Map<string, string>, n = 50, retireeCount = 10): HistoryData {
   const num = (name: string) => no.get(name) as string;
@@ -131,7 +145,7 @@ export function historyData(no: Map<string, string>, n = 50, retireeCount = 10):
         empNo,
         "2016-03-01",
         "입사",
-        "[과거] 영업3팀",
+        "[과거] 영업본부 > 영업3팀",
         "주임",
         "매니저",
         null,
@@ -145,7 +159,7 @@ export function historyData(no: Map<string, string>, n = 50, retireeCount = 10):
         empNo,
         "2014-05-01",
         "입사",
-        "[과거] 구 개발팀",
+        "[과거] 기획실 > 구 개발팀",
         "사원",
         "매니저",
         null,
@@ -236,19 +250,17 @@ export async function makeHistoryFile(
     codes.getCell(row, dateCol).value = from ?? null;
     codes.getCell(row, dateCol + 1).value = to ?? null;
   }
-  const fill = (sheet: string, rows: Cell[][]) => {
-    const ws = wb.getWorksheet(sheet) as ExcelJS.Worksheet;
-    rows.forEach((values, i) => {
-      values.forEach((v, j) => {
-        ws.getCell(i + 2, j + 1).value = v;
-      });
-    });
-  };
-  fill(HISTORY_SHEET.pastOrgs, data.pastOrgs);
-  fill(HISTORY_SHEET.orgHistory, data.orgHistory);
-  fill(HISTORY_SHEET.retirees, data.retirees);
-  fill(HISTORY_SHEET.appointments, data.appointments);
-  fill(HISTORY_SHEET.concurrents, data.concurrents);
+  // 시트에는 열 이름으로 찾아 넣는다(조직 코드·현재/과거 수식 칸은 건너뜀)
+  fillSheet(wb, HISTORY_SHEET.pastOrgs, PAST_DATA, data.pastOrgs);
+  fillSheet(wb, HISTORY_SHEET.orgHistory, inputColumns(ORG_HISTORY_COLUMNS), data.orgHistory);
+  fillSheet(wb, HISTORY_SHEET.retirees, RETIREE_COLUMNS, data.retirees);
+  fillSheet(wb, HISTORY_SHEET.appointments, inputColumns(APPOINTMENT_COLUMNS), data.appointments);
+  fillSheet(
+    wb,
+    HISTORY_SHEET.concurrents,
+    inputColumns(CONCURRENT_HISTORY_COLUMNS),
+    data.concurrents,
+  );
   edit?.(wb);
   return new Uint8Array(await wb.xlsx.writeBuffer());
 }

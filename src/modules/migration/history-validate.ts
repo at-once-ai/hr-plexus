@@ -1,5 +1,6 @@
 import { LIMITS, tooLongMessage } from "@/lib/input";
-import { pastOrgLabels } from "./org-labels";
+import { orgCodeProblem } from "@/modules/core-hr";
+import { AUTO_CODE, NOT_IN_LIST, pastOrgLabels } from "./org-labels";
 import {
   APPOINTMENT_KIND,
   type CodeKind,
@@ -31,7 +32,13 @@ export type BaseEmployee = {
   codes: Partial<Record<CodeKind, string | null>>;
   concurrentOrgIds: string[];
 };
-export type BaseOrg = { id: string; name: string; parentId: string | null; unitId: string | null };
+export type BaseOrg = {
+  id: string;
+  code: string;
+  name: string;
+  parentId: string | null;
+  unitId: string | null;
+};
 export type KnownCode = {
   id: string;
   kind: CodeKind;
@@ -50,9 +57,11 @@ export type HistoryContext = {
   employees: BaseEmployee[];
   // 고객사에서 이미 쓰는 사번(기준일 뒤 입사자 포함)
   takenEmpNos: Set<string>;
+  // 고객사에서 이미 쓰는 조직 코드(14.4-6)
+  orgCodes: Set<string>;
 };
 
-// 반영할 내용. 조직은 고르는 이름(현재 조직은 기준일 이름, 과거 조직은 "[과거] 이름"), 코드는 종류·이름으로 가리킨다.
+// 반영할 내용. 조직은 고르는 이름(현재 조직은 기준일 경로, 과거 조직은 "[과거] 경로"), 코드는 종류·이름으로 가리킨다.
 type CodeRef = { kind: CodeKind; name: string };
 export type HistoryPlan = {
   from: string;
@@ -66,6 +75,8 @@ export type HistoryPlan = {
   }[];
   currentOrgIds: Map<string, string>;
   pastOrgNos: string[];
+  // 과거 조직의 조직 코드. 없으면 자동 부여
+  pastOrgCodes: Map<string, string | null>;
   orgFacts: {
     orgNo: string;
     dimension: "existence" | "name" | "parent" | "unit" | "kind";
@@ -158,6 +169,7 @@ export function validateHistory(
     newCodes: [],
     currentOrgIds: new Map(),
     pastOrgNos: [],
+    pastOrgCodes: new Map(),
     orgFacts: [],
     retirees: [],
     empFacts: [],
@@ -443,6 +455,7 @@ export function validateHistory(
   const pastRows = parsed.pastOrgs.map((r) => ({
     r,
     name: text(r.cells["조직 이름"]),
+    parent: text(r.cells["상위 조직"]),
     from: dateValue(r.cells.신설일) ?? null,
     to: dateValue(r.cells.폐지일) ?? null,
   }));
@@ -456,8 +469,36 @@ export function validateHistory(
         S.pastOrgs,
         o.row,
         "조직 이름",
-        `조직 이름 중복: "${o.label}" 조직이 두 개 있습니다. 같은 기간에 같은 이름이면 상위 조직 이름을 붙여 구분하세요.`,
+        `조직 이름 중복: "${o.label}" 조직이 두 개 있습니다. 같은 상위 조직 아래 같은 기간에 같은 이름을 두지 마세요.`,
       ),
+  );
+  // 조직 코드: 기본은 비워 두고(자동 부여) 관리 코드가 있으면 적는다(14.4-6)
+  const codeOfLabel = new Map<string, string>();
+  for (const [no, id] of plan.currentOrgIds) {
+    const code = ctx.orgs.get(id)?.code;
+    if (code) codeOfLabel.set(no, code);
+  }
+  pastRows.forEach((p, i) => {
+    const code = text(p.r.cells["조직 코드"]);
+    if (!p.name) return;
+    plan.pastOrgCodes.set(pastLabels[i], code || null);
+    if (!code) return;
+    const problem = orgCodeProblem(code);
+    if (problem) issue(S.pastOrgs, p.r.row, "조직 코드", `값 오류: ${problem}`);
+    else if (ctx.orgCodes.has(code)) {
+      issue(
+        S.pastOrgs,
+        p.r.row,
+        "조직 코드",
+        `조직 코드 중복: "${code}"는 이미 쓰고 있는 코드입니다.`,
+      );
+    }
+    codeOfLabel.set(pastLabels[i], code);
+  });
+  duplicates(
+    parsed.pastOrgs,
+    (r) => text(r.cells["조직 코드"]),
+    (r) => issue(S.pastOrgs, r.row, "조직 코드", `조직 코드 중복: "${text(r.cells["조직 코드"])}"`),
   );
   const knownOrg = (no: string) => plan.currentOrgIds.has(no) || pastNos.has(no);
   const orgRef = (sheet: string, r: Row, column: string) => {
@@ -467,12 +508,28 @@ export function validateHistory(
         sheet,
         r.row,
         column,
-        `코드 없음: 조직 목록에 없는 조직입니다("${no}"). 현재 조직은 기준일 이름으로, 과거 조직은 [과거]가 붙은 이름으로 고르세요.`,
+        `코드 없음: 조직 목록에 없는 조직입니다("${no}"). 드롭다운에서 고르세요. 현재 조직은 기준일 경로로, 없어진 조직은 [과거]가 붙은 경로로 나옵니다.`,
       );
       return "";
     }
+    if (no) shownCode(sheet, r, column, no);
     return no;
   };
+  // 옆 칸(VLOOKUP 수식)에 보이는 조직 코드가 고른 조직의 코드와 같은지
+  function shownCode(sheet: string, r: Row, column: string, no: string) {
+    const codeColumn = column === "조직" ? "조직 코드" : `${column} 코드`;
+    const shown = text(r.cells[codeColumn]);
+    if (!shown || shown === NOT_IN_LIST) return;
+    const expected = codeOfLabel.get(no) ?? AUTO_CODE;
+    if (shown !== expected) {
+      issue(
+        sheet,
+        r.row,
+        codeColumn,
+        `코드 불일치: 고른 조직("${no}")의 조직 코드는 ${expected}인데 옆 칸에 "${shown}"가 있습니다. 옆 칸은 자동으로 채워지는 칸이니 고치지 마세요.`,
+      );
+    }
+  }
 
   // 조직 이력과 과거 조직 시트를 한 줄씩 "신설·변경·폐지"로 모은다. 오류는 각 시트의 행에 단다
   type OrgRow = {
@@ -899,7 +956,7 @@ export function validateHistory(
             sheet,
             row,
             "소속 조직",
-            `코드 없음: 조직 목록에 없는 조직입니다("${orgNo}"). 현재 조직은 기준일 이름으로, 과거 조직은 [과거]가 붙은 이름으로 고르세요.`,
+            `코드 없음: 조직 목록에 없는 조직입니다("${orgNo}"). 드롭다운에서 고르세요. 현재 조직은 기준일 경로로, 없어진 조직은 [과거]가 붙은 경로로 나옵니다.`,
           );
         } else if (!orgAt(orgNo, a.date)) {
           issue(
@@ -909,6 +966,7 @@ export function validateHistory(
             `구조: "${orgLabel.get(orgNo) ?? orgNo}"은(는) ${a.date}에 없는 조직입니다(신설 전이거나 폐지됨).`,
           );
         } else {
+          shownCode(sheet, a.r, "소속 조직", orgNo);
           next.orgNo = orgNo;
           fact({ dimension: "primary_org", orgNo });
         }
@@ -992,11 +1050,12 @@ export function validateHistory(
         S.concurrents,
         r.row,
         "겸직 조직",
-        `코드 없음: 조직 목록에 없는 조직입니다("${orgNo}"). 현재 조직은 기준일 이름으로, 과거 조직은 [과거]가 붙은 이름으로 고르세요.`,
+        `코드 없음: 조직 목록에 없는 조직입니다("${orgNo}"). 드롭다운에서 고르세요. 현재 조직은 기준일 경로로, 없어진 조직은 [과거]가 붙은 경로로 나옵니다.`,
       );
       continue;
     }
     if (!empNo || !orgNo || !start) continue;
+    shownCode(S.concurrents, r, "겸직 조직", orgNo);
     const duty = codeAt(S.concurrents, r, "직책", "duty", start);
     const s = empAt(empNo, start);
     if (!s || s.status === "terminated") {

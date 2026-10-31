@@ -8,6 +8,7 @@ import {
   CoreHrError,
   confirmHistory,
   employeesAsOf,
+  existingOrgCodes,
   flattenOrgChart,
   historyCorrectionCount,
   historyInfo,
@@ -25,7 +26,7 @@ import {
   type HistorySummary,
   validateHistory,
 } from "./history-validate";
-import { orgLabels, PATH_SEPARATOR } from "./org-labels";
+import { PATH_SEPARATOR } from "./org-labels";
 import { HISTORY_SHEET, MAX_FILE_BYTES } from "./sheets";
 import { type Issue, readHistoryFile, sortIssues } from "./workbook";
 
@@ -94,6 +95,7 @@ async function loadContext(tx: Tx, baseDate: string) {
         o.id,
         {
           id: o.id,
+          code: o.code,
           name: o.name,
           parentId: o.parentId === root.id ? null : o.parentId,
           unitId: o.unit?.id ?? null,
@@ -117,19 +119,12 @@ async function loadContext(tx: Tx, baseDate: string) {
       concurrentOrgIds: p.concurrents.map((c) => c.orgId),
     })),
     takenEmpNos: new Set([...people, ...later].map((p) => p.empNo)),
+    orgCodes: await existingOrgCodes(tx),
   };
-  // 현재 조직은 기준일 이름으로 고른다(PRD 14.4-12 v1.14). 같은 이름이면 "상위 > 이름",
-  // 그래도 겹치면 회사 아래 전체 경로. 순서는 조직도 순서
-  const nameOf = new Map(orgs.map((o) => [o.id, o.name]));
-  const paths = orgs.map((o) => orgPath(root, o.id) ?? [root.name, o.name]);
-  const labels = orgLabels(
-    orgs.map((o) => ({ name: o.name, parent: nameOf.get(o.parentId ?? "") ?? "" })),
-  );
-  const count = new Map<string, number>();
-  for (const l of labels) count.set(l, (count.get(l) ?? 0) + 1);
-  const numbered = orgs.map((o, i) => ({
-    no: (count.get(labels[i]) ?? 0) > 1 ? paths[i].slice(1).join(PATH_SEPARATOR) : labels[i],
-    path: paths[i].join(PATH_SEPARATOR),
+  // 현재 조직은 기준일의 회사 아래 전체 경로로 고른다(PRD 14.4-12 v1.15). 순서는 조직도 순서
+  const numbered = orgs.map((o) => ({
+    no: (orgPath(root, o.id) ?? [root.name, o.name]).slice(1).join(PATH_SEPARATOR),
+    code: o.code,
     id: o.id,
   }));
   return { ctx, numbered, codes };
@@ -274,7 +269,11 @@ async function load(tx: Tx, plan: HistoryPlan, ctx: HistoryContext) {
     const codeId = (ref: { kind: string; name: string } | null | undefined) =>
       ref === undefined ? undefined : ref === null ? null : codeIds.get(`${ref.kind}|${ref.name}`);
 
-    const pastIds = await addHistoryOrgs(tx, changeId, plan.pastOrgNos.length);
+    const pastIds = await addHistoryOrgs(
+      tx,
+      changeId,
+      plan.pastOrgNos.map((no) => plan.pastOrgCodes.get(no) ?? null),
+    );
     const orgIds = new Map(plan.currentOrgIds);
     plan.pastOrgNos.forEach((no, i) => {
       orgIds.set(no, pastIds[i]);

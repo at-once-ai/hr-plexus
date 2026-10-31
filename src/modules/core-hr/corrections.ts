@@ -5,7 +5,8 @@ import { recordCorrectionEvents } from "./change-events";
 import { DateCache, validateClosures } from "./changes";
 import { CoreHrError, checkLengths } from "./errors";
 import { historyFactGuard } from "./history";
-import { corrections, empFacts, employees, orgFacts } from "./schema";
+import { orgCodeProblem } from "./org-codes";
+import { corrections, empFacts, employees, organizations, orgFacts } from "./schema";
 import type { Tx } from "./tenant";
 
 // 정정(PRD 14.4-3): 입력 실수를 바로잡는다. 새 이력을 만들지 않고 값을 고치며,
@@ -103,6 +104,26 @@ export async function correctEmpFact(
       if (!history) await recordCorrectionEvents(sp, before, after);
     });
   });
+}
+
+// 조직 코드 정정(PRD 14.4-6 v1.15): 전사 범위 HR만, 사유 필수. 시스템 안의 연결은 조직 ID라 이력은 그대로다.
+export async function correctOrgCode(tx: Tx, orgId: string, code: string, opts: Options) {
+  await requirePermission(tx, "hr.all", { action: "correction" });
+  requireReason(opts.reason);
+  const problem = orgCodeProblem(code);
+  if (problem) throw new CoreHrError("INVALID_ORG_CODE", problem);
+  const [before] = await tx.select().from(organizations).where(eq(organizations.id, orgId));
+  if (!before) throw new CoreHrError("NOT_FOUND", "조직을 찾을 수 없습니다.");
+  await record(tx, "organization", orgId, before, { code }, opts);
+  try {
+    await tx.update(organizations).set({ code }).where(eq(organizations.id, orgId));
+  } catch (error) {
+    const text = String((error as { cause?: unknown })?.cause ?? error);
+    if (text.includes("duplicate key") || text.includes("23505")) {
+      throw new CoreHrError("ORG_CODE_TAKEN", `이미 사용 중인 조직 코드입니다("${code}").`);
+    }
+    throw error;
+  }
 }
 
 export async function correctOrgFact(

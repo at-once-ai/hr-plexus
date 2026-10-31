@@ -13,10 +13,10 @@
 ## 현재 상태 (세션을 시작하면 먼저 확인)
 
 - 마지막 작업일: 2026-10-31
-- PRD: v1.14.1 확정
-- 진행 중: 0단계. 0-1~0-5, 0-S, 0-S2 완료(사용자 확인). 0-5b 완료 보고함. 사용자 시험 후 v1.14(조직 이름 선택, 날짜 서식, 드롭다운 위치) 반영, 대량 시연으로 문제점 확인·수정(테스트 185개 통과), **사용자 확인 대기 중**
+- PRD: v1.15.1 확정
+- 진행 중: 0단계. 0-1~0-5, 0-S, 0-S2 완료(사용자 확인). 0-5b 완료 보고함. 사용자 시험 후 v1.14(날짜 서식, 드롭다운 위치), v1.15(조직 코드 자동 부여, 조직은 전체 경로로 고르고 옆 칸에 VLOOKUP 코드, 이관 결과 확인 화면) 반영, **v1.15 대량 시연 결과 보고 후 사용자 확인 대기 중**
 - 다음 할 일:
-  1. v1.14와 대량 시연 결과 확인을 받는다. 남은 결정: 0단계에 반영 결과를 볼 화면이 없는 문제(아래 보고), 엑셀에서 드롭다운·날짜 서식 직접 확인은 사용자.
+  1. v1.15 결과 확인을 받는다(엑셀에서 조직 코드 VLOOKUP·전체 경로 드롭다운 확인은 사용자). 취약점 예외: minimatch(PRD 14.6), exceljs 새 판이 나오면 올림.
   2. `npm run deps:check` 후 0-6(구독 관리 최소) 결정 사항과 검증 시나리오 제시.
 - 개발 메모:
   - 실행: `npm run dev`, 테스트: `npm test`, 타입 검사: `npm run typecheck`, 코드 검사: `npm run check`
@@ -25,6 +25,7 @@
   - DB 작업은 모두 문맥 안에서 한다: 시스템 처리는 `withTenant`, 로그인 사용자는 `withSession`(테스트는 `withUser`). 문맥이 없으면 RLS가 아무것도 보여주지 않는다.
   - RLS 함수·정책은 `src/db/migrations/0003_auth_rls.sql`. 새 테이블에도 `tenant_isolation`, `actor_required` 정책을 넣고, 사원 정보면 `user_scope`도 넣는다.
   - 시험 계정 비밀번호는 `sample1234`(`npm run db:seed`가 계정 목록을 출력).
+  - 조직 코드: `core-hr/org-codes.ts`(자동 부여 ORG0001~, 회사 ORG0000), 정정은 `correctOrgCode`. 이관 결과 확인 화면 `/migration/result`(`migration/result.ts`).
   - 데이터 이관은 `src/modules/migration/`, 화면 `/migration`(시스템 관리자). 과거 이력 이관은 같은 모듈 `history*.ts`와 Core HR `history.ts`, 화면 `/migration/history`(전사 HR), 가이드 원본 `docs/migration-guide.md`(화면 `/migration/guide`). 가이드 오류 표는 테스트가 실제 오류 분류와 맞춰 봄. 대량 시연: `npm run migration:demo -- standard 1000` → 화면에서 표준 이관 → `-- history <고객사 ID>` → 화면에서 과거 이력, 결과 확인 `-- check <고객사 ID> <날짜...>`. 개발 서버가 켜져 있으면 `PGLITE_DATA_DIR=./.data/pglite-demo`로 따로 띄운다(한 DB를 두 프로그램이 같이 열면 안 됨). 시연: `npm run db:seed -- empty` 후 `npm run migration:sample`로 `.data/이관샘플*.xlsx` 생성.
   - 환경변수: `src/config/env.ts`에서만 읽음, 목록은 `.env.example`(개발 PC 값은 `.env.local`). 운영 모드 시작에는 `PGLITE_DATA_DIR` 필수. 라이브러리 점검 `npm run deps:check`.
   - 보안: 길이 상한 `src/lib/input.ts`, 공통 헤더·HTTPS·출처 확인 `src/proxy.ts`, 금지 코드 검사 `scripts/security-check.mts`(`npm run check`에 포함). 운영 모드 확인: `npm run build` 후 `PGLITE_DATA_DIR=./.data/pglite npm start`.

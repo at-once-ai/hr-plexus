@@ -1,5 +1,6 @@
 import { LIMITS, tooLongMessage } from "@/lib/input";
-import { orgLabels } from "./org-labels";
+import { orgCodeProblem } from "@/modules/core-hr";
+import { AUTO_CODE, NOT_IN_LIST, orgPath } from "./org-labels";
 import {
   type CodeKind,
   EMPLOYEE_CODE_COLUMNS,
@@ -20,7 +21,10 @@ export type Plan = {
   codes: { kind: CodeKind; code: string; name: string; isLeader: boolean }[];
   // 상위 조직이 먼저 오도록 정렬
   orgs: {
+    // 고르는 이름(회사 아래 전체 경로)
     no: string;
+    // 조직 코드. null이면 자동 부여
+    code: string | null;
     name: string;
     parentNo: string | null;
     unit: string | null;
@@ -68,7 +72,7 @@ const dayBefore = (date: string) => {
 
 export function validatePlan(
   parsed: ParsedFile,
-  opts: { baseDate: string; existingCodes: ExistingCode[] },
+  opts: { baseDate: string; existingCodes: ExistingCode[]; orgCodes?: Set<string> },
 ): { errors: Issue[]; plan: Plan; summary: Summary } {
   const { baseDate } = opts;
   const errors: Issue[] = [];
@@ -213,14 +217,11 @@ export function validatePlan(
       `크기 제한: 조직은 ${MAX_ORGS.toLocaleString()}개까지 올릴 수 있습니다.`,
     );
   }
-  // 조직은 고르는 이름으로 가리킨다(PRD 14.4-12 v1.14): 이름, 같은 이름이 둘 이상이면 "상위 > 이름"
-  const labels = orgLabels(
-    parsed.orgs.map((r) => ({
-      name: text(r.cells["조직 이름"]),
-      parent: text(r.cells["상위 조직"]),
-    })),
+  // 조직은 회사 아래 전체 경로로 고른다(PRD 14.4-12 v1.15): "개발본부", "개발본부 > 기획팀"
+  const labels = parsed.orgs.map((r) =>
+    orgPath(text(r.cells["조직 이름"]), text(r.cells["상위 조직"])),
   );
-  const orgNos = new Set(labels.filter(Boolean));
+  const orgNos = new Set(labels.filter((_, i) => text(parsed.orgs[i].cells["조직 이름"])));
   duplicates(
     parsed.orgs.map((r, i) => ({ row: r.row, label: labels[i] })),
     (o) => o.label,
@@ -232,6 +233,28 @@ export function validatePlan(
         `조직 이름 중복: "${o.label}" 조직이 두 개 있습니다. 같은 상위 조직 아래에 같은 이름을 두지 마세요.`,
       ),
   );
+  // 조직 코드: 기본은 비워 두고(자동 부여) 관리 코드가 있으면 적는다(14.4-6)
+  const codeOfLabel = new Map<string, string>();
+  parsed.orgs.forEach((r, i) => {
+    const code = text(r.cells["조직 코드"]);
+    if (!code) return;
+    const problem = orgCodeProblem(code);
+    if (problem) issue(SHEET.orgs, r.row, "조직 코드", `값 오류: ${problem}`);
+    else if (opts.orgCodes?.has(code)) {
+      issue(
+        SHEET.orgs,
+        r.row,
+        "조직 코드",
+        `조직 코드 중복: "${code}"는 이미 쓰고 있는 코드입니다.`,
+      );
+    }
+    codeOfLabel.set(labels[i], code);
+  });
+  duplicates(
+    parsed.orgs,
+    (r) => text(r.cells["조직 코드"]),
+    (r) => issue(SHEET.orgs, r.row, "조직 코드", `조직 코드 중복: "${text(r.cells["조직 코드"])}"`),
+  );
   const orgRef = (sheet: string, r: Row, column: string) => {
     const no = text(r.cells[column]);
     if (no && !orgNos.has(no)) {
@@ -241,6 +264,20 @@ export function validatePlan(
         column,
         `코드 없음: 조직 시트에 없는 조직입니다("${no}"). 드롭다운에서 고르세요.`,
       );
+    }
+    // 옆 칸(VLOOKUP 수식)에 보이는 조직 코드가 고른 조직의 코드와 같은지
+    const codeColumn = `${column} 코드`;
+    const shown = text(r.cells[codeColumn]);
+    if (no && orgNos.has(no) && shown && shown !== NOT_IN_LIST) {
+      const expected = codeOfLabel.get(no) ?? AUTO_CODE;
+      if (shown !== expected) {
+        issue(
+          sheet,
+          r.row,
+          codeColumn,
+          `코드 불일치: 고른 조직("${no}")의 조직 코드는 ${expected}인데 옆 칸에 "${shown}"가 있습니다. 옆 칸은 자동으로 채워지는 칸이니 고치지 마세요.`,
+        );
+      }
     }
     return no;
   };
@@ -270,7 +307,8 @@ export function validatePlan(
         `날짜: 한시 조직 종료일은 이관 기준일(${baseDate})보다 뒤여야 합니다.`,
       );
     }
-    orgRows.push({ no, name, parentNo, unit, kind: kind ?? "regular", endDate });
+    const code = text(r.cells["조직 코드"]) || null;
+    orgRows.push({ no, code, name, parentNo, unit, kind: kind ?? "regular", endDate });
   });
   // 상위 조직 순환: 상위를 따라 올라가다 자기에게 돌아오면 오류
   const parentOf = new Map(orgRows.map((o) => [o.no, o.parentNo]));

@@ -23,15 +23,37 @@ export const CODE_BLOCKS: { kind: CodeKind; label: string; leader?: boolean }[] 
 export const CODE_FIRST_ROW = 3;
 export const CODE_MAX_ROWS = 1000;
 
-// 조직은 이름으로 고른다(PRD 14.4-12 v1.14). "고르는 이름"은 템플릿이 수식으로 채우는 숨긴 열이다
-export const ORG_COLUMNS = ["조직 이름", "상위 조직", "조직 단위", "조직 유형", "종료일"] as const;
+// 조직은 코드로 관리하고 사람은 전체 경로로 고른다(PRD 14.4-12 v1.15). 조직 코드는 기본은 비워 두고
+// (자동 부여) 따로 쓰는 관리 코드가 있을 때만 적는다. "…코드" 칸은 VLOOKUP 수식이 채운다.
+export const ORG_COLUMNS = [
+  "조직 코드",
+  "조직 이름",
+  "상위 조직",
+  "상위 조직 코드",
+  "조직 단위",
+  "조직 유형",
+  "종료일",
+] as const;
+// 템플릿이 수식으로 채우는 숨긴 열: 경로(과거 조직), 고르는 이름, 코드 표시(VLOOKUP 대상). 읽지 않는다
+export const PATH_COLUMN = "경로";
 export const LABEL_COLUMN = "고르는 이름";
+export const CODE_SHOW_COLUMN = "코드 표시";
+export const HIDDEN_COLUMNS = [PATH_COLUMN, LABEL_COLUMN, CODE_SHOW_COLUMN] as const;
+// 고른 조직 옆에 수식으로 보이는 칸: 열 이름 → 고른 조직 칸
+export const ORG_CODE_OF: Record<string, string> = {
+  "상위 조직 코드": "상위 조직",
+  "소속 조직 코드": "소속 조직",
+  "겸직 조직 코드": "겸직 조직",
+  "조직 코드": "조직",
+};
+export const ORG_SIDE = "현재/과거";
 
 export const EMPLOYEE_COLUMNS = [
   "사번",
   "이름",
   "입사일",
   "소속 조직",
+  "소속 조직 코드",
   "직급",
   "직위",
   "직책",
@@ -41,7 +63,13 @@ export const EMPLOYEE_COLUMNS = [
   "복직 예정일",
 ] as const;
 
-export const CONCURRENT_COLUMNS = ["사번", "겸직 조직", "직책", "종료일"] as const;
+export const CONCURRENT_COLUMNS = [
+  "사번",
+  "겸직 조직",
+  "겸직 조직 코드",
+  "직책",
+  "종료일",
+] as const;
 
 // 사원 시트 열 중 코드표 이름으로 적는 열
 export const EMPLOYEE_CODE_COLUMNS: Record<string, CodeKind> = {
@@ -75,21 +103,23 @@ export const HISTORY_SHEET = {
   retirees: "퇴사자",
   appointments: "발령 이력",
   concurrents: "겸직 이력",
-  // 드롭다운용 숨긴 시트: 현재 조직 이름 + 과거 조직 "[과거] 이름"
+  // 드롭다운·VLOOKUP용 숨긴 시트: 고르는 이름, 조직 코드, 현재/과거
   orgList: "조직 목록",
 } as const;
 
 // 코드표는 표준 이관과 같은 묶음 배치에 사용 기간 두 열을 더한다
 export const HISTORY_CODE_DATES = ["사용 시작일", "사용 종료일"] as const;
 
-// 조직은 이름으로 고른다(PRD 14.4-12 v1.14). 현재 조직은 기준일 이름(겹치면 "상위 > 이름"),
-// 과거 조직은 "[과거] 이름"(겹치면 연도)
-export const CURRENT_ORG_COLUMNS = ["조직", "조직 경로", "시스템 ID"] as const;
+// 조직은 전체 경로로 고른다(PRD 14.4-12 v1.15). 현재 조직은 기준일 경로, 과거 조직은 "[과거] 경로"
+// (같은 경로가 둘이면 연도). 고른 조직 옆에 조직 코드와 현재/과거가 수식으로 보인다
+export const CURRENT_ORG_COLUMNS = ["조직 코드", "조직", "시스템 ID"] as const;
 export const PAST_ORG_COLUMNS = [
+  "조직 코드",
   "조직 이름",
   "신설일",
   "폐지일",
   "상위 조직",
+  "상위 조직 코드",
   "조직 단위",
 ] as const;
 export const MAX_PAST_ORGS = 1000;
@@ -97,9 +127,12 @@ export const MAX_PAST_ORGS = 1000;
 export const ORG_HISTORY_COLUMNS = [
   "효력일",
   "조직",
+  "조직 코드",
+  ORG_SIDE,
   "구분",
   "조직 이름",
   "상위 조직",
+  "상위 조직 코드",
   "조직 단위",
 ] as const;
 // 과거 조직의 신설·폐지는 과거 조직 시트에 적는다. 조직 이력의 신설은 현재 조직의 과거 신설일
@@ -110,6 +143,8 @@ export const APPOINTMENT_COLUMNS = [
   "효력일",
   "구분",
   "소속 조직",
+  "소속 조직 코드",
+  ORG_SIDE,
   "직급",
   "직위",
   "직책",
@@ -129,6 +164,8 @@ export const DUTY_RELEASE = "해제";
 export const CONCURRENT_HISTORY_COLUMNS = [
   "사번",
   "겸직 조직",
+  "겸직 조직 코드",
+  ORG_SIDE,
   "직책",
   "시작일",
   "종료일",

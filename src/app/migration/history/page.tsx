@@ -16,7 +16,8 @@ export default async function HistoryPage() {
   return (
     <main className="card wide">
       <p className="muted">
-        <a href="/">← 처음으로</a> · <a href="/migration/guide">이관 가이드</a>
+        <a href="/">← 처음으로</a> · <a href="/migration/guide">이관 가이드</a> ·{" "}
+        <a href="/migration/result">이관 결과 확인</a>
       </p>
       <h1>과거 이력 이관</h1>
       {!state && <p>전사 범위 HR 담당자만 과거 이력을 올릴 수 있습니다.</p>}

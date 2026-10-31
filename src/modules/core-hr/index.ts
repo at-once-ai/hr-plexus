@@ -17,7 +17,13 @@ export {
   rejectChange,
 } from "./changes";
 export { type CodeKind, closeCode, createCode, listCodes } from "./codes";
-export { correctEmpFact, correctEmployee, correctOrgFact, listCorrections } from "./corrections";
+export {
+  correctEmpFact,
+  correctEmployee,
+  correctOrgCode,
+  correctOrgFact,
+  listCorrections,
+} from "./corrections";
 export { runDailyEvents } from "./daily";
 export { addDays, todayIn } from "./dates";
 export { CoreHrError } from "./errors";
@@ -33,6 +39,13 @@ export {
   revertHistory,
   startHistory,
 } from "./history";
+export {
+  autoCodes,
+  existingOrgCodes,
+  ORG_CODE_PATTERN,
+  orgCodeProblem,
+  ROOT_ORG_CODE,
+} from "./org-codes";
 export {
   type EmployeeView,
   employeeAsOf,

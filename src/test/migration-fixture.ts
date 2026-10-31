@@ -2,7 +2,15 @@ import ExcelJS from "exceljs";
 import type { Db, Tx } from "@/db/client";
 import { assignRole, type ContextOptions, createUser, withUser } from "@/modules/auth";
 import { createTenant, withTenant } from "@/modules/core-hr";
-import { CODE_BLOCKS, CODE_FIRST_ROW, SHEET } from "@/modules/migration/sheets";
+import {
+  CODE_BLOCKS,
+  CODE_FIRST_ROW,
+  CONCURRENT_COLUMNS,
+  EMPLOYEE_COLUMNS,
+  ORG_CODE_OF,
+  ORG_SIDE,
+  SHEET,
+} from "@/modules/migration/sheets";
 import { buildTemplate } from "@/modules/migration/template";
 
 // 0-5 검증 시나리오용 샘플 이관 파일(docs/phase0-5-plan.md). 실제 개인정보는 쓰지 않는다.
@@ -10,7 +18,7 @@ import { buildTemplate } from "@/modules/migration/template";
 export const TODAY = "2026-10-30";
 export const BASE_DATE = "2026-10-01";
 
-type Cell = string | number | Date | null;
+export type Cell = string | number | Date | null;
 export type SampleData = {
   // [종류 이름, 코드, 이름, 조직장]
   codes: [string, string, string, string?][];
@@ -43,10 +51,11 @@ export function sampleData(n = 50): SampleData {
     ["고용형태", "REG", "정규직"],
     ["고용형태", "CON", "계약직"],
   ];
-  // [조직 이름, 상위 조직, 조직 단위, 조직 유형, 종료일]. 조직은 이름으로 고른다(PRD 14.4-12 v1.14)
+  // [조직 이름, 상위 조직, 조직 단위, 조직 유형, 종료일, 조직 코드]. 상위 조직은 전체 경로로 고르고(PRD 14.4-12 v1.15),
+  // 조직 코드는 비워 자동 부여(인사팀만 관리 코드 HR01을 직접 적은 예)
   const orgs: Cell[][] = [
     ["경영지원본부", null, "본부", "정규", null],
-    ["인사팀", "경영지원본부", "팀", "정규", null],
+    ["인사팀", "경영지원본부", "팀", "정규", null, "HR01"],
     ["재무팀", "경영지원본부", "팀", null, null],
     ["영업본부", null, "본부", "정규", null],
     ["영업1팀", "영업본부", "팀", "정규", null],
@@ -55,12 +64,19 @@ export function sampleData(n = 50): SampleData {
     ["신사업TFT", null, null, "한시", "2027-06-30"],
   ];
   // 한시 조직(신사업TFT)에는 주 소속을 두지 않는다(끝나는 날 인원이 남으면 반영 규칙 위반)
-  const homes = ["인사팀", "재무팀", "영업1팀", "영업2팀", "개발실"];
+  // 소속은 회사 아래 전체 경로로 고른다
+  const homes = [
+    "경영지원본부 > 인사팀",
+    "경영지원본부 > 재무팀",
+    "영업본부 > 영업1팀",
+    "영업본부 > 영업2팀",
+    "개발실",
+  ];
   const jobs: Record<string, string> = {
-    인사팀: "인사",
-    재무팀: "인사",
-    영업1팀: "영업",
-    영업2팀: "영업",
+    "경영지원본부 > 인사팀": "인사",
+    "경영지원본부 > 재무팀": "인사",
+    "영업본부 > 영업1팀": "영업",
+    "영업본부 > 영업2팀": "영업",
     개발실: "소프트웨어 개발",
   };
   const employees: Cell[][] = [];
@@ -114,19 +130,37 @@ export async function makeFile(
     codes.getCell(row, col + 1).value = name;
     if (leader) codes.getCell(row, col + 2).value = leader;
   }
-  const fill = (sheet: string, rows: Cell[][]) => {
-    const ws = wb.getWorksheet(sheet) as ExcelJS.Worksheet;
-    rows.forEach((values, i) => {
-      values.forEach((v, j) => {
-        ws.getCell(i + 2, j + 1).value = v;
-      });
-    });
-  };
-  fill(SHEET.orgs, data.orgs);
-  fill(SHEET.employees, data.employees);
-  fill(SHEET.concurrents, data.concurrents);
+  fillSheet(wb, SHEET.orgs, ORG_DATA, data.orgs);
+  fillSheet(wb, SHEET.employees, inputColumns(EMPLOYEE_COLUMNS), data.employees);
+  fillSheet(wb, SHEET.concurrents, inputColumns(CONCURRENT_COLUMNS), data.concurrents);
   edit?.(wb);
   return new Uint8Array(await wb.xlsx.writeBuffer());
+}
+
+// 샘플 데이터의 열 순서. 시트에는 열 이름으로 찾아 넣는다(수식 칸은 건너뜀).
+// 조직 코드는 기본으로 비우므로(자동 부여) 조직 행의 맨 뒤에 둔다
+export const ORG_DATA = ["조직 이름", "상위 조직", "조직 단위", "조직 유형", "종료일", "조직 코드"];
+export const inputColumns = (columns: readonly string[]) =>
+  columns.filter((c) => !(c in ORG_CODE_OF) && c !== ORG_SIDE);
+
+export function fillSheet(
+  wb: ExcelJS.Workbook,
+  sheet: string,
+  columns: readonly string[],
+  rows: Cell[][],
+) {
+  const ws = wb.getWorksheet(sheet) as ExcelJS.Worksheet;
+  const position = new Map<string, number>();
+  ws.getRow(1).eachCell((cell, col) => {
+    position.set(String(cell.value), col);
+  });
+  rows.forEach((values, i) => {
+    values.forEach((v, j) => {
+      const col = position.get(columns[j]);
+      if (!col) throw new Error(`${sheet} 시트에 "${columns[j]}" 열이 없습니다.`);
+      ws.getCell(i + 2, col).value = v;
+    });
+  });
 }
 
 let seq = 0;

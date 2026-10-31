@@ -41,6 +41,7 @@ export type EmployeeState = {
 
 export type OrgState = {
   orgId: string;
+  code: string;
   isRoot: boolean;
   name: string;
   parentId: string | null;
@@ -58,7 +59,7 @@ function idList(ids: string[]) {
 export async function loadOrgStates(tx: Tx, date: string): Promise<Map<string, OrgState>> {
   const result = await tx.execute(sql`
     select distinct on (f.org_id, f.dimension)
-      f.org_id, f.dimension, f.text_value, f.ref_org_id, f.code_id, o.is_root
+      f.org_id, f.dimension, f.text_value, f.ref_org_id, f.code_id, o.is_root, o.code as org_code
     from org_facts f
     join organizations o on o.id = f.org_id
     where f.active
@@ -77,6 +78,7 @@ export async function loadOrgStates(tx: Tx, date: string): Promise<Map<string, O
     if (get("existence")?.text_value !== "open") continue;
     states.set(orgId, {
       orgId,
+      code: rows[0].org_code as string,
       isRoot: rows[0].is_root as boolean,
       name: (get("name")?.text_value as string) ?? "",
       parentId: (get("parent")?.ref_org_id as string) ?? null,
@@ -243,6 +245,8 @@ export type OrgMember = {
 
 export type OrgNode = {
   id: string;
+  // 조직 코드(PRD 14.4-6)
+  code: string;
   name: string;
   isRoot: boolean;
   unit: Named | null;
@@ -326,6 +330,7 @@ export async function orgChartAsOf(tx: Tx, date: string): Promise<OrgNode> {
       const limited = !inScope(org.orgId);
       nodes.set(org.orgId, {
         id: org.orgId,
+        code: org.code,
         name: org.name,
         isRoot: org.isRoot,
         unit: codes.named(org.unitId),

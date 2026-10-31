@@ -8,9 +8,9 @@ import {
   type CodeKind,
   CURRENT_ORG_COLUMNS,
   EMPLOYEE_COLUMNS,
+  HIDDEN_COLUMNS,
   HISTORY_CODE_DATES,
   HISTORY_SHEET,
-  LABEL_COLUMN,
   MAX_UNZIPPED_BYTES,
   ORG_COLUMNS,
   ORG_HISTORY_COLUMNS,
@@ -99,7 +99,7 @@ export function readTable(
   columns: readonly string[],
   errors: Issue[],
   warnings: Issue[],
-  ignore: readonly string[] = [LABEL_COLUMN],
+  ignore: readonly string[] = HIDDEN_COLUMNS,
 ): Row[] {
   const positions = new Map<string, number>();
   ws.getRow(1).eachCell((cell, col) => {

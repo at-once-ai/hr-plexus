@@ -36,6 +36,12 @@ export default async function GuidePage() {
             · <a href="/migration/history">과거 이력 이관</a>
           </>
         )}
+        {(can.admin || can.hrAll) && (
+          <>
+            {" "}
+            · <a href="/migration/result">이관 결과 확인</a>
+          </>
+        )}
       </p>
       {source ? (
         <Markdown source={source} />

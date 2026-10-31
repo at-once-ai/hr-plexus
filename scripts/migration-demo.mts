@@ -169,8 +169,10 @@ writeFileSync("./.data/과거이력샘플_대량.xlsx", await makeHistoryFile(te
 
 // 오류 파일: 옛 이름으로 조직을 고름, 폐지 뒤 퇴사, 날짜 형식, 없는 직급
 const broken = demoHistoryData(base, retireeCount);
-const hireRow = broken.appointments.findIndex((r) => r[2] === "입사" && r[3] === "국내영업팀");
-if (hireRow >= 0) broken.appointments[hireRow][3] = "영업1팀";
+const hireRow = broken.appointments.findIndex(
+  (r) => r[2] === "입사" && r[3] === "영업본부 > 국내영업팀",
+);
+if (hireRow >= 0) broken.appointments[hireRow][3] = "영업본부 > 영업1팀";
 const retire = broken.appointments.findIndex((r) => r[0] === "X0002" && r[2] === "퇴사");
 broken.appointments[retire][1] = "2020-06-01";
 broken.retirees[2][2] = "작년 3월";

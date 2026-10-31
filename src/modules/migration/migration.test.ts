@@ -2,11 +2,13 @@ import ExcelJS from "exceljs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { listAuditLogs, withContext } from "@/modules/auth";
 import {
+  correctOrgCode,
   employeeAsOf,
   employeesAsOf,
   findEmployeeByEmpNo,
   flattenOrgChart,
   listCodes,
+  listCorrections,
   migrationInfo,
   orgChartAsOf,
 } from "@/modules/core-hr";
@@ -111,24 +113,126 @@ describe("가. 템플릿", () => {
   });
 });
 
-describe("가-2. 이름으로 고르기와 양식 편의 (PRD v1.14)", () => {
-  it("조직·사원·겸직 시트의 조직 칸은 조직 이름 드롭다운이고, 날짜 칸은 날짜 서식이다", async () => {
+describe("가-2. 조직 코드와 이름으로 고르기, 양식 편의 (PRD v1.14·v1.15)", () => {
+  it("조직 칸은 전체 경로 드롭다운이고 옆 칸에 VLOOKUP으로 조직 코드가 나타나며, 날짜 칸은 날짜 서식이다", async () => {
     const c = await setup();
     const file = await c.asAdmin((tx) => migrationTemplate(tx));
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(file as unknown as ArrayBuffer);
-    const orgList = `OFFSET('조직'!$F$2,0,0,MAX(1,COUNTIF('조직'!$F$2:$F$5001,"?*")),1)`;
+    const orgList = `OFFSET('조직'!$H$2,0,0,MAX(1,COUNTIF('조직'!$H$2:$H$5001,"?*")),1)`;
     const orgs = wb.getWorksheet("조직") as ExcelJS.Worksheet;
-    expect(orgs.getCell(1, 6).value).toBe("고르는 이름");
-    expect(orgs.getColumn(6).hidden).toBe(true);
-    expect(orgs.getCell(2, 2).dataValidation?.formulae?.[0]).toBe(orgList);
+    expect((orgs.getRow(1).values as string[]).slice(1)).toEqual([
+      "조직 코드",
+      "조직 이름",
+      "상위 조직",
+      "상위 조직 코드",
+      "조직 단위",
+      "조직 유형",
+      "종료일",
+      "고르는 이름",
+      "코드 표시",
+    ]);
+    // 조직 코드 머리말에 "기본은 비워 두세요" 안내
+    expect(JSON.stringify(orgs.getCell(1, 1).note)).toContain("비워 두세요");
+    // 고르는 이름은 전체 경로, 코드 표시는 비우면 "자동 부여"
+    expect(orgs.getColumn(8).hidden).toBe(true);
+    expect((orgs.getCell(2, 8).value as { formula: string }).formula).toBe(
+      'IF(B2="","",IF(C2="",B2,C2&" > "&B2))',
+    );
+    expect((orgs.getCell(2, 9).value as { formula: string }).formula).toBe(
+      'IF(H2="","",IF(A2="","자동 부여",A2))',
+    );
+    expect(orgs.getCell(2, 3).dataValidation?.formulae?.[0]).toBe(orgList);
+    const lookup = (ref: string) =>
+      `IF(${ref}="","",IFERROR(VLOOKUP(${ref},'조직'!$H$2:$I$5001,2,FALSE),"목록에 없음"))`;
+    expect((orgs.getCell(2, 4).value as { formula: string }).formula).toBe(lookup("C2"));
     const employees = wb.getWorksheet("사원") as ExcelJS.Worksheet;
+    expect(employees.getCell(1, 5).value).toBe("소속 조직 코드");
     expect(employees.getCell(2, 4).dataValidation?.formulae?.[0]).toBe(orgList);
+    expect((employees.getCell(2, 5).value as { formula: string }).formula).toBe(lookup("D2"));
     expect(employees.getColumn(3).numFmt).toBe("yyyy-mm-dd");
-    expect(employees.getColumn(11).numFmt).toBe("yyyy-mm-dd");
+    expect(employees.getColumn(12).numFmt).toBe("yyyy-mm-dd");
     const concurrents = wb.getWorksheet("겸직") as ExcelJS.Worksheet;
     expect(concurrents.getCell(2, 2).dataValidation?.formulae?.[0]).toBe(orgList);
-    expect(concurrents.getColumn(4).numFmt).toBe("yyyy-mm-dd");
+    expect((concurrents.getCell(2, 3).value as { formula: string }).formula).toBe(lookup("B2"));
+    expect(concurrents.getColumn(5).numFmt).toBe("yyyy-mm-dd");
+  });
+
+  it("조직 코드를 적은 조직은 그 코드로, 비운 조직은 ORG0001부터 자동 코드로 들어간다", async () => {
+    const c = await setup();
+    const result = await apply(c, await makeFile(sampleData(10)));
+    expect(result.errors).toEqual([]);
+    const codes = await c.run(async (tx) =>
+      Object.fromEntries(
+        flattenOrgChart(await orgChartAsOf(tx, BASE_DATE)).map((o) => [o.name, o.code]),
+      ),
+    );
+    // 회사는 ORG0000, 인사팀은 직접 적은 HR01, 나머지는 위에서부터 차례로
+    expect(codes).toEqual({
+      이관회사: "ORG0000",
+      경영지원본부: "ORG0001",
+      인사팀: "HR01",
+      재무팀: "ORG0002",
+      영업본부: "ORG0003",
+      영업1팀: "ORG0004",
+      영업2팀: "ORG0005",
+      개발실: "ORG0006",
+      신사업TFT: "ORG0007",
+    });
+  });
+
+  it("조직 코드가 겹치거나 형식이 맞지 않으면 오류가 난다", async () => {
+    const c = await setup();
+    const file = await fileWith((d) => {
+      d.orgs[0][5] = "HR01"; // 인사팀과 같은 코드
+      d.orgs[2][5] = "ORG0000"; // 회사 최상위 조직 코드
+      d.orgs[3][5] = "영업 본부"; // 한글·공백
+    });
+    const result = await validate(c, file);
+    expect(result.errors.map((e) => [e.row, e.column, e.message.split(":")[0]])).toEqual([
+      [2, "조직 코드", "조직 코드 중복"],
+      [3, "조직 코드", "조직 코드 중복"],
+      [4, "조직 코드", "조직 코드 중복"],
+      [5, "조직 코드", "값 오류"],
+    ]);
+  });
+
+  it("고른 조직과 옆 칸의 조직 코드가 맞지 않으면 오류가 난다", async () => {
+    const c = await setup();
+    const file = await makeFile(sampleData(10), (wb) => {
+      const ws = wb.getWorksheet("사원") as ExcelJS.Worksheet;
+      ws.getCell(2, 5).value = "ORG0099"; // 수식 칸을 손으로 덮어씀
+      ws.getCell(3, 5).value = "자동 부여"; // 재무팀(코드 비움) = 맞음
+      ws.getCell(4, 5).value = "목록에 없음"; // 소속 오류는 소속 칸에서 따로 알림
+    });
+    const result = await validate(c, file);
+    expect(result.errors.map((e) => [e.row, e.column, e.message.split(":")[0]])).toEqual([
+      [2, "소속 조직 코드", "코드 불일치"],
+    ]);
+    expect(result.errors[0].message).toContain("HR01");
+  });
+
+  it("조직 이름을 바꾸거나 코드를 정정해도 과거 이력은 그대로 이어진다", async () => {
+    const c = await setup();
+    await apply(c, await makeFile(sampleData(10)));
+    const hr = await c.run(async (tx) => {
+      const orgs = flattenOrgChart(await orgChartAsOf(tx, BASE_DATE));
+      return orgs.find((o) => o.name === "인사팀") as (typeof orgs)[0];
+    });
+    await c.run((tx) => correctOrgCode(tx, hr.id, "HR-100", { reason: "관리 코드 변경" }));
+    const after = await c.run(async (tx) => {
+      const orgs = flattenOrgChart(await orgChartAsOf(tx, BASE_DATE));
+      return orgs.find((o) => o.id === hr.id);
+    });
+    expect(after).toMatchObject({ code: "HR-100", name: "인사팀", headcount: hr.headcount });
+    const corrections = await c.run((tx) => listCorrections(tx, hr.id));
+    expect(corrections).toMatchObject([
+      { field: "code", beforeValue: "HR01", afterValue: "HR-100" },
+    ]);
+    // 이미 쓰는 코드로는 바꿀 수 없다
+    await expect(
+      c.run((tx) => correctOrgCode(tx, hr.id, "ORG0001", { reason: "시험" })),
+    ).rejects.toThrow("이미 사용 중인 조직 코드입니다");
   });
 
   it('이름이 같은 조직은 "상위 조직 > 이름"으로 골라 각각 맞는 조직에 들어간다', async () => {
@@ -210,13 +314,13 @@ describe("나. 검증 (오류가 있으면 아무것도 반영되지 않는다)"
     const file = await fileWith((d) => {
       d.employees[0][4] = "이사";
       d.employees[1][3] = "없는팀";
-      d.orgs[1][1] = "없는본부";
+      d.orgs.push(["신규팀", "없는본부", "팀", null, null]);
     });
     const result = await validate(c, file);
     expect(result.errors.map((e) => [e.sheet, e.row, e.column, e.message])).toEqual([
       [
         "조직",
-        3,
+        10,
         "상위 조직",
         '코드 없음: 조직 시트에 없는 조직입니다("없는본부"). 드롭다운에서 고르세요.',
       ],
@@ -293,12 +397,17 @@ describe("나. 검증 (오류가 있으면 아무것도 반영되지 않는다)"
   it("상위 조직이 서로를 가리키는 순환이 있으면 오류가 난다", async () => {
     const c = await setup();
     const file = await fileWith((d) => {
-      d.orgs[0][1] = "인사팀"; // 경영지원본부의 상위가 인사팀, 인사팀의 상위가 경영지원본부
+      // 경영지원본부의 상위가 인사팀, 인사팀의 상위가 경영지원본부. 상위 조직을 전체 경로로 고르므로
+      // 서로를 가리키면 경로가 맞지 않아 인사팀·재무팀 행의 상위 조직이 "목록에 없는 조직"이 된다
+      d.orgs[0][1] = "경영지원본부 > 인사팀";
     });
     const result = await validate(c, file);
-    expect(result.errors.map((e) => [e.sheet, e.row, e.message])).toEqual([
-      ["조직", 2, "구조: 상위 조직이 서로를 가리켜 순환합니다."],
-      ["조직", 3, "구조: 상위 조직이 서로를 가리켜 순환합니다."],
+    expect(result.ok).toBe(false);
+    expect(
+      result.errors.filter((e) => e.sheet === "조직").map((e) => [e.row, e.message.split(":")[0]]),
+    ).toEqual([
+      [3, "코드 없음"],
+      [4, "코드 없음"],
     ]);
   });
 
@@ -309,7 +418,7 @@ describe("나. 검증 (오류가 있으면 아무것도 반영되지 않는다)"
       d.orgs.push([null, "영업본부", "팀", null, null]); // 조직 이름 없음
       d.employees[0][2] = "2030-01-01"; // 입사일이 기준일 뒤
       d.employees[1][9] = "퇴사"; // 표준 이관 대상 아님
-      d.concurrents.push(["X999", "영업1팀", null, null]); // 없는 사번
+      d.concurrents.push(["X999", "영업본부 > 영업1팀", null, null]); // 없는 사번
     });
     const result = await validate(c, file);
     expect(result.errors.map((e) => [e.sheet, e.message.split(":")[0]])).toEqual([
@@ -333,19 +442,19 @@ describe("나. 검증 (오류가 있으면 아무것도 반영되지 않는다)"
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(annotated as unknown as ArrayBuffer);
     const ws = wb.getWorksheet("사원") as ExcelJS.Worksheet;
-    expect(ws.getCell(1, 12).value).toBe("오류");
+    expect(ws.getCell(1, 13).value).toBe("오류");
     expect(ws.getCell(2, 1).value).toBe("E0001"); // 원본 내용 그대로
-    expect(String(ws.getCell(2, 12).value).split("\n")).toEqual([
+    expect(String(ws.getCell(2, 13).value).split("\n")).toEqual([
       "[입사일] 날짜 형식: 2024-03-01처럼 실제 있는 날짜로 적으세요.",
       '[직급] 코드 없음: 코드표에 없는 직급입니다("이사").',
     ]);
-    expect(ws.getCell(3, 12).value).toBeNull();
+    expect(ws.getCell(3, 13).value).toBeNull();
     const list = wb.getWorksheet("오류 목록") as ExcelJS.Worksheet;
     expect(list.rowCount).toBe(3);
 
     // 고친 오류 표시 파일을 다시 올리면 "오류" 열·시트는 무시하고 통과한다
     ws.getCell(2, 3).value = "2020-03-01";
-    ws.getCell(2, 5).value = "과장";
+    ws.getCell(2, 6).value = "과장";
     const fixed = new Uint8Array(await wb.xlsx.writeBuffer());
     const again = await validate(c, fixed);
     expect(again.errors).toEqual([]);
@@ -356,8 +465,8 @@ describe("나. 검증 (오류가 있으면 아무것도 반영되지 않는다)"
     const c = await setup();
     const file = await makeFile(sampleData(10), (wb) => {
       const ws = wb.getWorksheet("사원") as ExcelJS.Worksheet;
-      ws.getCell(1, 12).value = "메모";
-      ws.getCell(2, 12).value = "비고 내용";
+      ws.getCell(1, 13).value = "메모";
+      ws.getCell(2, 13).value = "비고 내용";
     });
     const result = await validate(c, file);
     expect(result.ok).toBe(true);

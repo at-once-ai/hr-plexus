@@ -13,6 +13,7 @@ import { recordCancelEvents, recordConfirmEvents } from "./change-events";
 import { listCodes } from "./codes";
 import { addDays } from "./dates";
 import { CoreHrError, checkLengths } from "./errors";
+import { assignOrgCodes } from "./org-codes";
 import { type EmployeeState, loadEmployeeStates, loadOrgStates, type OrgState } from "./queries";
 import { changes, empFacts, employees, organizations, orgFacts } from "./schema";
 import type { Tx } from "./tenant";
@@ -310,6 +311,8 @@ export async function addOrgCreate(
   changeId: string,
   input: {
     name: string;
+    // 조직 코드. 비우면 자동 부여(PRD 14.4-6)
+    code?: string;
     // 비우면 회사 직속(PRD 14.4-9)
     parentId?: string;
     unitId?: string;
@@ -325,7 +328,8 @@ export async function addOrgCreate(
   if (input.endDate && kind !== "temporary") {
     throw new CoreHrError("INVALID_ORG", "종료일은 한시 조직에만 넣을 수 있습니다.");
   }
-  const [org] = await tx.insert(organizations).values({}).returning({ id: organizations.id });
+  const [code] = await assignOrgCodes(tx, [input.code]);
+  const [org] = await tx.insert(organizations).values({ code }).returning({ id: organizations.id });
   const parentId = input.parentId ?? (await getRootOrgId(tx));
   const facts: NewOrgFact[] = [
     { orgId: org.id, dimension: "existence", textValue: "open", effectiveTo: input.endDate },

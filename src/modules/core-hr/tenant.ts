@@ -1,5 +1,6 @@
 import type { Db, Tx } from "@/db/client";
 import { withContext } from "@/modules/auth";
+import { ROOT_ORG_CODE } from "./org-codes";
 import { changes, organizations, orgFacts, tenants } from "./schema";
 
 export type { Tx };
@@ -30,7 +31,7 @@ export async function createTenant(
       .returning({ id: changes.id });
     const [root] = await tx
       .insert(organizations)
-      .values({ isRoot: true })
+      .values({ isRoot: true, code: ROOT_ORG_CODE })
       .returning({ id: organizations.id });
     const base = { orgId: root.id, changeId: change.id, effectiveFrom: BEGINNING, active: true };
     await tx.insert(orgFacts).values([

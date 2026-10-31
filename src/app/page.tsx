@@ -42,6 +42,7 @@ export default async function Home({
         <p className="row">
           {roles.includes("sysadmin") && <a href="/migration">데이터 이관</a>}
           {hrAll && <a href="/migration/history">과거 이력 이관</a>}
+          <a href="/migration/result">이관 결과 확인</a>
           <a href="/migration/guide">이관 가이드</a>
         </p>
       )}

@@ -62,9 +62,8 @@ const GIVEN = [
   "수아",
 ];
 
-// 팀의 고르는 이름: 기획팀은 본부마다 있어 "본부 > 기획팀"
-const teamLabel = (division: string, team: string) =>
-  team === "기획팀" ? `${division} > ${team}` : team;
+// 팀의 고르는 이름: 회사 아래 전체 경로(PRD 14.4-12 v1.15)
+const teamLabel = (division: string, team: string) => `${division} > ${team}`;
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const addDays = (date: string, n: number) => {
@@ -172,7 +171,7 @@ export function demoHistoryData(base: DemoBase, retireeCount = 200): HistoryData
     o.parent,
     o.unit,
   ]);
-  orgHistory.push(["2020-01-01", "국내영업팀", "변경", "국내영업팀", null, null]);
+  orgHistory.push(["2020-01-01", "영업본부 > 국내영업팀", "변경", "국내영업팀", null, null]);
 
   // 없어진 조직: 모바일팀은 두 번 있었고, 기획팀은 지금 조직과 이름이 같다
   const pastOrgs: Cell[][] = [
@@ -186,9 +185,13 @@ export function demoHistoryData(base: DemoBase, retireeCount = 200): HistoryData
     ["생산3팀", "2012-01-01", "2021-01-01", "생산본부", "팀"],
   ];
   const pastLabels = pastOrgLabels(
-    pastOrgs.map((p) => ({ name: p[0] as string, from: p[1] as string, to: p[2] as string })),
+    pastOrgs.map((p) => ({
+      name: p[0] as string,
+      parent: (p[3] as string | null) ?? "",
+      from: p[1] as string,
+      to: p[2] as string,
+    })),
   );
-  // 전략기획팀의 상위 조직("[과거] 전략실")은 이름이 하나뿐이라 그대로 쓴다
 
   // 퇴사자: 없어진 조직에서 일하다 그 조직이 없어지기 전에 퇴사(절반은 지금 조직으로 옮긴 뒤 퇴사)
   const retirees: Cell[][] = [];
@@ -223,7 +226,7 @@ export function demoHistoryData(base: DemoBase, retireeCount = 200): HistoryData
         empNo,
         addDays(close, -60),
         "발령",
-        "품질팀",
+        "개발본부 > 품질팀",
         null,
         null,
         null,
@@ -245,9 +248,9 @@ export function demoHistoryData(base: DemoBase, retireeCount = 200): HistoryData
   for (const [i, e] of base.employees.entries()) {
     const promote = e.grade && lower[e.grade] && addDays(e.hireDate, 3 * 365) < lastDay;
     const dutyLater = e.duty && addDays(e.hireDate, 2 * 365) < lastDay;
-    // 서비스개발팀 일부는 [과거] 모바일팀(2019~2023)에서 옮겨 왔다
+    // 서비스개발팀 일부는 [과거] 개발본부 > 모바일팀(2019~2023)에서 옮겨 왔다
     const fromMobile =
-      e.org === "서비스개발팀" &&
+      e.org === "개발본부 > 서비스개발팀" &&
       e.hireDate > "2019-01-31" &&
       e.hireDate < "2022-06-01" &&
       i % 2 === 0;
@@ -255,7 +258,7 @@ export function demoHistoryData(base: DemoBase, retireeCount = 200): HistoryData
       e.empNo,
       e.hireDate,
       "입사",
-      fromMobile ? "[과거] 모바일팀 (2019~2023)" : e.org,
+      fromMobile ? "[과거] 개발본부 > 모바일팀 (2019~2023)" : e.org,
       promote ? lower[e.grade as string] : e.grade,
       e.position,
       dutyLater ? null : e.duty,

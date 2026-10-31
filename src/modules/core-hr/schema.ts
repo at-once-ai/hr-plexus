@@ -83,9 +83,15 @@ export const organizations = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     tenantId: tenantId(),
     isRoot: boolean("is_root").notNull().default(false),
+    // 사람이 보는 조직 코드(PRD 14.4-6 v1.15). 비우면 ORG0001부터 자동 부여, 회사 최상위 조직은 ORG0000.
+    // 시스템 안의 연결은 id로 하므로 코드를 바꿔도 이력은 그대로다
+    code: text("code").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("organizations_one_root").on(t.tenantId).where(sql`${t.isRoot}`)],
+  (t) => [
+    uniqueIndex("organizations_one_root").on(t.tenantId).where(sql`${t.isRoot}`),
+    uniqueIndex("organizations_code").on(t.tenantId, t.code),
+  ],
 );
 
 // 조직 이력. 항목별로 바뀐 것만 기록한다(PRD 14.4-6, 14.4-9).

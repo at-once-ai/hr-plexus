@@ -1,9 +1,10 @@
 import ExcelJS from "exceljs";
-import { filledRange, labelFormula } from "./org-labels";
+import { codeShowFormula, filledRange, lookupFormula, pathFormula } from "./org-labels";
 import {
   CODE_BLOCKS,
   CODE_FIRST_ROW,
   CODE_MAX_ROWS,
+  CODE_SHOW_COLUMN,
   CONCURRENT_COLUMNS,
   EMPLOYEE_CODE_COLUMNS,
   EMPLOYEE_COLUMNS,
@@ -17,7 +18,8 @@ import {
   YES_NO,
 } from "./sheets";
 
-// 표준 이관 템플릿(PRD 14.4-12): 안내·코드표·조직·사원·겸직 시트. 코드와 조직은 이름을 드롭다운으로 고른다.
+// 표준 이관 템플릿(PRD 14.4-12): 안내·코드표·조직·사원·겸직 시트. 코드는 이름을, 조직은 전체 경로를
+// 드롭다운으로 고르고, 고른 조직 옆 칸에 VLOOKUP으로 조직 코드가 나타난다(v1.15).
 
 const GUIDE = [
   "표준 데이터 이관 템플릿",
@@ -27,10 +29,12 @@ const GUIDE = [
   "",
   "작성 순서",
   "1. 코드표: 종류별로 코드와 이름을 적습니다. 같은 종류 안에서 코드와 이름이 겹치면 안 됩니다. 직책은 조직장(팀장 등)이면 '예'.",
-  "2. 조직: 조직 이름을 적고, 상위 조직은 드롭다운에서 고릅니다(비우면 회사 바로 아래). 상위 조직부터 위쪽 행에 적으면 고르기 쉽습니다.",
-  "   같은 이름 조직이 둘 이상이면(본부마다 '영업팀') 드롭다운에 '영업본부 > 영업팀'처럼 상위 조직 이름이 붙어 나옵니다.",
+  "2. 조직: 조직 코드는 기본적으로 비워 두세요(올릴 때 ORG0001부터 자동으로 붙습니다). 따로 쓰는 관리 코드가 있을 때만 적습니다.",
+  "   조직 이름을 적고, 상위 조직은 드롭다운에서 고릅니다(비우면 회사 바로 아래). 상위 조직부터 위쪽 행에 적으면 고르기 쉽습니다.",
+  "   드롭다운에는 모든 조직이 회사 아래 전체 경로로 나옵니다(예: 개발본부, 개발본부 > 기획팀).",
   "   조직 유형은 정규 또는 한시. 종료일(마지막 날)은 한시 조직에만 넣습니다.",
-  "3. 사원: 소속 조직, 직급·직위·직책·직무·고용형태는 드롭다운에서 이름을 고릅니다.",
+  "3. 사원: 소속 조직, 직급·직위·직책·직무·고용형태는 드롭다운에서 고릅니다.",
+  "   회색 '…조직 코드' 칸은 고른 조직의 코드가 자동으로 보이는 칸입니다(수식, 고치지 마세요). 코드를 비운 조직은 '자동 부여'로 보입니다.",
   "   재직 상태는 재직 또는 휴직. 복직 예정일은 휴직자에게만 넣습니다(선택).",
   "4. 겸직: 겸직하는 사원의 사번, 겸직 조직, 겸직 조직에서의 직책(선택), 종료일(마지막 날, 선택).",
   "",
@@ -75,6 +79,23 @@ export function dateColumns(ws: ExcelJS.Worksheet, columns: readonly string[], n
     const col = ws.getColumn(columns.indexOf(name) + 1);
     col.numFmt = DATE_FORMAT;
     col.width = 13;
+  }
+}
+
+// 수식으로 채우는 칸(고른 조직의 코드 등): 회색 글씨, 머리말에 설명 메모
+export function formulaColumn(
+  ws: ExcelJS.Worksheet,
+  columns: readonly string[],
+  name: string,
+  lastRow: number,
+  formula: (row: number) => string,
+) {
+  const col = columns.indexOf(name) + 1;
+  ws.getCell(1, col).note = "자동으로 채워지는 칸입니다(수식). 고치지 마세요.";
+  for (let r = 2; r <= lastRow; r++) {
+    const cell = ws.getCell(r, col);
+    cell.value = { formula: formula(r) };
+    cell.font = { color: { argb: "FF6B7280" } };
   }
 }
 
@@ -142,16 +163,28 @@ export async function buildTemplate(): Promise<Buffer> {
     col += headers.length;
   }
 
-  // 조직: 숨긴 "고르는 이름" 열이 수식으로 이름(겹치면 "상위 > 이름")을 만들고, 드롭다운이 이 열을 가리킨다
+  // 조직: 숨긴 "고르는 이름"(전체 경로)과 "코드 표시" 열을 수식으로 만들고, 드롭다운과 VLOOKUP이 가리킨다
   const orgLast = MAX_ORGS + 1;
-  const orgs = headerSheet(wb, SHEET.orgs, [...ORG_COLUMNS, LABEL_COLUMN]);
-  const labelCol = columnLetter(ORG_COLUMNS.length + 1);
+  const orgColumns = [...ORG_COLUMNS, LABEL_COLUMN, CODE_SHOW_COLUMN];
+  const orgs = headerSheet(wb, SHEET.orgs, orgColumns);
+  const letter = (name: string) => columnLetter(orgColumns.indexOf(name) + 1);
+  const [codeCol, nameCol, parentCol] = ["조직 코드", "조직 이름", "상위 조직"].map(letter);
+  const labelCol = letter(LABEL_COLUMN);
+  const showCol = letter(CODE_SHOW_COLUMN);
   for (let r = 2; r <= orgLast; r++) {
-    orgs.getCell(`${labelCol}${r}`).value = { formula: labelFormula("A", "B", r, orgLast) };
+    orgs.getCell(`${labelCol}${r}`).value = { formula: pathFormula(nameCol, parentCol, r) };
+    orgs.getCell(`${showCol}${r}`).value = { formula: codeShowFormula(codeCol, labelCol, r) };
   }
   orgs.getColumn(labelCol).hidden = true;
+  orgs.getColumn(showCol).hidden = true;
+  orgs.getColumn(codeCol).numFmt = "@";
+  orgs.getCell(`${codeCol}1`).note =
+    "기본적으로 비워 두세요. 올릴 때 ORG0001부터 자동으로 붙습니다. 따로 쓰는 관리 코드가 있을 때만 적습니다(영문·숫자·하이픈 50자).";
   const orgNames = range(filledRange(SHEET.orgs, labelCol, 2, orgLast));
+  const codeTable = `'${SHEET.orgs}'!$${labelCol}$2:$${showCol}$${orgLast}`;
+  const codeOf = (ref: string) => (r: number) => lookupFormula(`${ref}${r}`, codeTable, 2);
   addList(orgs, ORG_COLUMNS.indexOf("상위 조직") + 1, orgLast, orgNames);
+  formulaColumn(orgs, ORG_COLUMNS, "상위 조직 코드", orgLast, codeOf(parentCol));
   addList(orgs, ORG_COLUMNS.indexOf("조직 단위") + 1, orgLast, range(codeNameRange("org_unit")));
   addList(orgs, ORG_COLUMNS.indexOf("조직 유형") + 1, orgLast, list(Object.keys(ORG_KIND)));
   dateColumns(orgs, ORG_COLUMNS, ["종료일"]);
@@ -163,14 +196,28 @@ export async function buildTemplate(): Promise<Buffer> {
     const kind = EMPLOYEE_CODE_COLUMNS[name];
     if (kind) addList(employees, i + 1, empLast, range(codeNameRange(kind)));
   });
-  addList(employees, EMPLOYEE_COLUMNS.indexOf("소속 조직") + 1, empLast, orgNames);
+  const homeCol = EMPLOYEE_COLUMNS.indexOf("소속 조직") + 1;
+  addList(employees, homeCol, empLast, orgNames);
+  formulaColumn(
+    employees,
+    EMPLOYEE_COLUMNS,
+    "소속 조직 코드",
+    empLast,
+    codeOf(columnLetter(homeCol)),
+  );
   addList(employees, EMPLOYEE_COLUMNS.indexOf("재직 상태") + 1, empLast, list(Object.keys(STATUS)));
   dateColumns(employees, EMPLOYEE_COLUMNS, ["입사일", "복직 예정일"]);
 
   const concurrents = headerSheet(wb, SHEET.concurrents, CONCURRENT_COLUMNS);
   concurrents.getColumn(1).numFmt = "@";
   addList(concurrents, 2, empLast, orgNames);
-  addList(concurrents, 3, empLast, range(codeNameRange("duty")));
+  formulaColumn(concurrents, CONCURRENT_COLUMNS, "겸직 조직 코드", empLast, codeOf("B"));
+  addList(
+    concurrents,
+    CONCURRENT_COLUMNS.indexOf("직책") + 1,
+    empLast,
+    range(codeNameRange("duty")),
+  );
   dateColumns(concurrents, CONCURRENT_COLUMNS, ["종료일"]);
 
   // 수식(고르는 이름)을 파일을 열 때 계산한다

@@ -1,11 +1,20 @@
 import ExcelJS from "exceljs";
-import { filledRange, pastLabelFormula } from "./org-labels";
+import {
+  CURRENT,
+  codeShowFormula,
+  filledRange,
+  lookupFormula,
+  PAST,
+  pastLabelFormula,
+  pastPathFormula,
+} from "./org-labels";
 import {
   APPOINTMENT_COLUMNS,
   APPOINTMENT_KIND,
   CODE_BLOCKS,
   CODE_FIRST_ROW,
   CODE_MAX_ROWS,
+  CODE_SHOW_COLUMN,
   CONCURRENT_HISTORY_COLUMNS,
   type CodeKind,
   CURRENT_ORG_COLUMNS,
@@ -19,7 +28,9 @@ import {
   MAX_RETIREES,
   ORG_ACTION,
   ORG_HISTORY_COLUMNS,
+  ORG_SIDE,
   PAST_ORG_COLUMNS,
+  PATH_COLUMN,
   RETIREE_COLUMNS,
   YES_NO,
 } from "./sheets";
@@ -29,6 +40,7 @@ import {
   columnLetter,
   DATE_FORMAT,
   dateColumns,
+  formulaColumn,
   headerSheet,
   list,
   range,
@@ -36,8 +48,11 @@ import {
 } from "./template";
 
 // 과거 이력 이관 템플릿(PRD 14.4-12, 0-5b). 고객사마다 만든다: 지금 코드표와 기준일의 조직을 미리 채운다.
-// 조직은 이름으로 고른다(v1.14): 현재 조직은 기준일 이름, 과거 조직은 "[과거] 이름". 두 목록을 숨긴
-// "조직 목록" 시트에 모아 드롭다운이 가리킨다.
+// 조직은 회사 아래 전체 경로로 고른다(v1.15): 현재 조직은 기준일 경로, 과거 조직은 "[과거] 경로".
+// 두 목록을 숨긴 "조직 목록" 시트(고르는 이름, 조직 코드, 현재/과거)에 모아 드롭다운과 VLOOKUP이 가리킨다.
+
+// 수식 칸(조직 코드·현재/과거)을 미리 채워 두는 행 수. 더 필요하면 위 칸을 아래로 복사한다(파일 크기 때문)
+const FORMULA_ROWS = { past: 1000, orgHistory: 2000, appointments: 10000, concurrents: 5000 };
 
 export type TemplateCode = {
   kind: CodeKind;
@@ -47,8 +62,8 @@ export type TemplateCode = {
   validFrom: string | null;
   validTo: string | null;
 };
-// no: 고르는 이름(기준일 이름, 겹치면 "상위 > 이름")
-export type TemplateOrg = { no: string; path: string; id: string };
+// no: 고르는 이름(기준일의 회사 아래 전체 경로), code: 조직 코드
+export type TemplateOrg = { no: string; code: string; id: string };
 
 const GUIDE = (baseDate: string) => [
   "과거 이력 이관 템플릿",
@@ -58,14 +73,17 @@ const GUIDE = (baseDate: string) => [
   "자세한 설명과 자주 나는 오류는 이관 화면의 '이관 가이드'를 보세요.",
   "",
   "조직 고르기",
-  "- 조직 칸은 드롭다운에서 이름을 고릅니다. 지금 있는 조직은 기준일 이름(예: 인사팀), 없어진 조직은 '[과거] 이름'으로 나옵니다.",
-  "- 지금 조직의 이름이 예전과 달랐어도 지금 이름으로 고릅니다. 예전 이름은 조직 이력의 신설·변경 행에 적으면 그 날 조직도에 예전 이름으로 나옵니다.",
+  "- 조직 칸은 드롭다운에서 고릅니다. 지금 있는 조직은 기준일의 전체 경로(예: 개발본부 > 기획팀), 없어진 조직은 '[과거] 경로'(예: [과거] 개발본부 > 모바일팀)로 나옵니다.",
+  "- 고른 조직 옆 회색 칸에 조직 코드와 현재/과거가 자동으로 보입니다(수식, 고치지 마세요). 코드를 비운 과거 조직은 '자동 부여'로 보입니다.",
+  "- 지금 조직의 이름이 예전과 달랐어도 지금 경로로 고릅니다. 예전 이름은 조직 이력의 신설·변경 행에 적으면 그 날 조직도에 예전 이름으로 나옵니다.",
+  "- 회색 칸 수식은 발령 이력 10,000행, 겸직 이력 5,000행, 조직 이력 2,000행까지 들어 있습니다. 더 필요하면 위 칸을 아래로 복사하세요.",
   "",
   "작성 순서",
   "1. 코드표: 지금 코드가 채워져 있습니다(고치지 마세요). 과거에만 쓰던 코드를 아래에 더하고 사용 종료일(마지막 날)을 꼭 적습니다.",
   "   과거 코드 이름은 지금 코드 이름과 달라야 합니다(예: 대리(구)). 사용 시작일을 비우면 처음부터 쓴 것으로 봅니다.",
-  "2. 현재 조직: 기준일의 조직 목록입니다. 고치지 마세요.",
+  "2. 현재 조직: 기준일의 조직 코드와 경로입니다. 고치지 마세요.",
   "3. 과거 조직: 기준일 전에 없어진 조직의 이름, 신설일, 폐지일, 상위 조직, 조직 단위를 적습니다. 상위 조직부터 위쪽 행에 적으면 고르기 쉽습니다.",
+  "   조직 코드는 기본적으로 비워 두세요(자동으로 붙습니다). 따로 쓰던 관리 코드가 있을 때만 적습니다.",
   "   폐지일은 조직이 없어진 날입니다. 그날 그 조직에 주 소속 인원이나 하위 조직이 남아 있으면 안 됩니다.",
   "4. 조직 이력: 지금 조직을 과거에도 쓰려면 '신설' 행에 생긴 날과 그때 이름을 적습니다. 이름·상위 조직·조직 단위가 바뀐 날은 '변경' 행에 바뀐 칸만 적습니다.",
   "5. 퇴사자: 기준일 전에 퇴사한 사람의 사번, 이름, 입사일. 퇴사 후 다시 입사한 사람의 이전 재직 기간은 다른 사번으로 적습니다.",
@@ -140,48 +158,95 @@ export async function buildHistoryTemplate(input: {
 
   // 현재 조직: 고치지 못하게 보호하고, 시스템 ID 열은 숨긴다
   const current = headerSheet(wb, HISTORY_SHEET.currentOrgs, CURRENT_ORG_COLUMNS);
-  current.getColumn(1).width = 30;
-  current.getColumn(2).width = 60;
+  current.getColumn(2).width = 50;
   current.getColumn(3).hidden = true;
   input.orgs.forEach((o, i) => {
-    current.getRow(i + 2).values = [o.no, o.path, o.id];
+    current.getRow(i + 2).values = [o.code, o.no, o.id];
   });
   await current.protect("", { selectLockedCells: true, selectUnlockedCells: true });
 
-  // 과거 조직: 숨긴 "고르는 이름" 열이 "[과거] 이름"(겹치면 연도)을 만든다
+  // 과거 조직: 숨긴 열이 경로, "[과거] 경로"(같은 경로가 둘이면 연도), 코드 표시를 수식으로 만든다
   const pastLast = MAX_PAST_ORGS + 1;
-  const past = headerSheet(wb, HISTORY_SHEET.pastOrgs, [...PAST_ORG_COLUMNS, LABEL_COLUMN]);
-  const pastLabel = columnLetter(PAST_ORG_COLUMNS.length + 1);
+  const pastColumns = [...PAST_ORG_COLUMNS, PATH_COLUMN, LABEL_COLUMN, CODE_SHOW_COLUMN];
+  const past = headerSheet(wb, HISTORY_SHEET.pastOrgs, pastColumns);
+  const pastLetter = (name: string) => columnLetter(pastColumns.indexOf(name) + 1);
+  const [pCode, pName, pFrom, pTo, pParent] = [
+    "조직 코드",
+    "조직 이름",
+    "신설일",
+    "폐지일",
+    "상위 조직",
+  ].map(pastLetter);
+  const [pPath, pLabel, pShow] = [PATH_COLUMN, LABEL_COLUMN, CODE_SHOW_COLUMN].map(pastLetter);
   for (let r = 2; r <= pastLast; r++) {
-    past.getCell(`${pastLabel}${r}`).value = {
-      formula: pastLabelFormula("A", "B", "C", r, pastLast),
+    past.getCell(`${pPath}${r}`).value = { formula: pastPathFormula(pName, pParent, r) };
+    past.getCell(`${pLabel}${r}`).value = {
+      formula: pastLabelFormula(pPath, pFrom, pTo, r, pastLast),
     };
+    past.getCell(`${pShow}${r}`).value = { formula: codeShowFormula(pCode, pLabel, r) };
   }
-  past.getColumn(pastLabel).hidden = true;
+  for (const c of [pPath, pLabel, pShow]) past.getColumn(c).hidden = true;
+  past.getColumn(pCode).numFmt = "@";
+  past.getCell(`${pCode}1`).note =
+    "기본적으로 비워 두세요. 올릴 때 자동으로 붙습니다. 따로 쓰던 관리 코드가 있을 때만 적습니다(영문·숫자·하이픈 50자).";
   dateColumns(past, PAST_ORG_COLUMNS, ["신설일", "폐지일"]);
 
-  // 조직 목록(숨김): 현재 조직 이름 다음에 과거 조직 고르는 이름을 이어 붙인다. 드롭다운이 이 열을 가리킨다
+  // 조직 목록(숨김): 고르는 이름, 조직 코드, 현재/과거. 현재 조직 다음에 과거 조직을 수식으로 이어 붙인다
   const orgList = wb.addWorksheet(HISTORY_SHEET.orgList, { state: "hidden" });
-  orgList.getCell(1, 1).value = "조직";
+  orgList.getRow(1).values = ["조직", "조직 코드", ORG_SIDE];
   input.orgs.forEach((o, i) => {
-    orgList.getCell(i + 2, 1).value = o.no;
+    orgList.getRow(i + 2).values = [o.no, o.code, CURRENT];
   });
   const firstPast = input.orgs.length + 2;
+  const lastListRow = firstPast + MAX_PAST_ORGS - 1;
+  const pastSheet = `'${HISTORY_SHEET.pastOrgs}'`;
   for (let i = 0; i < MAX_PAST_ORGS; i++) {
-    orgList.getCell(firstPast + i, 1).value = {
-      formula: `'${HISTORY_SHEET.pastOrgs}'!${pastLabel}${i + 2}`,
-    };
+    const r = firstPast + i;
+    orgList.getCell(r, 1).value = { formula: `${pastSheet}!${pLabel}${i + 2}` };
+    orgList.getCell(r, 2).value = { formula: `IF(A${r}="","",${pastSheet}!${pShow}${i + 2})` };
+    orgList.getCell(r, 3).value = { formula: `IF(A${r}="","","${PAST}")` };
   }
-  const orgNames = range(filledRange(HISTORY_SHEET.orgList, "A", 2, firstPast + MAX_PAST_ORGS - 1));
+  const orgNames = range(filledRange(HISTORY_SHEET.orgList, "A", 2, lastListRow));
+  const table = `'${HISTORY_SHEET.orgList}'!$A$2:$C$${lastListRow}`;
+  const lookup = (ref: string, n: number) => (r: number) => lookupFormula(`${ref}${r}`, table, n);
   addList(past, PAST_ORG_COLUMNS.indexOf("상위 조직") + 1, pastLast, orgNames);
+  formulaColumn(
+    past,
+    PAST_ORG_COLUMNS,
+    "상위 조직 코드",
+    FORMULA_ROWS.past + 1,
+    lookup(pParent, 2),
+  );
   addList(past, PAST_ORG_COLUMNS.indexOf("조직 단위") + 1, pastLast, codeRange("org_unit"));
+
+  // 고른 조직 옆에 조직 코드와 현재/과거를 보여준다
+  const sideColumns = (
+    ws: ExcelJS.Worksheet,
+    columns: readonly string[],
+    orgColumn: string,
+    lastRow: number,
+    formulaRows: number,
+  ) => {
+    const ref = columnLetter(columns.indexOf(orgColumn) + 1);
+    addList(ws, columns.indexOf(orgColumn) + 1, lastRow, orgNames);
+    const codeColumn = orgColumn === "조직" ? "조직 코드" : `${orgColumn} 코드`;
+    formulaColumn(ws, columns, codeColumn, formulaRows + 1, lookup(ref, 2));
+    if (columns.includes(ORG_SIDE) && orgColumn !== "상위 조직") {
+      formulaColumn(ws, columns, ORG_SIDE, formulaRows + 1, lookup(ref, 3));
+    }
+  };
 
   const orgLast = MAX_APPOINTMENTS + 1;
   const orgHistory = headerSheet(wb, HISTORY_SHEET.orgHistory, ORG_HISTORY_COLUMNS);
-  addList(orgHistory, 2, orgLast, orgNames);
-  addList(orgHistory, 3, orgLast, list(Object.keys(ORG_ACTION)));
-  addList(orgHistory, 5, orgLast, orgNames);
-  addList(orgHistory, 6, orgLast, codeRange("org_unit"));
+  sideColumns(orgHistory, ORG_HISTORY_COLUMNS, "조직", orgLast, FORMULA_ROWS.orgHistory);
+  addList(
+    orgHistory,
+    ORG_HISTORY_COLUMNS.indexOf("구분") + 1,
+    orgLast,
+    list(Object.keys(ORG_ACTION)),
+  );
+  sideColumns(orgHistory, ORG_HISTORY_COLUMNS, "상위 조직", orgLast, FORMULA_ROWS.orgHistory);
+  addList(orgHistory, ORG_HISTORY_COLUMNS.indexOf("조직 단위") + 1, orgLast, codeRange("org_unit"));
   dateColumns(orgHistory, ORG_HISTORY_COLUMNS, ["효력일"]);
 
   const retirees = headerSheet(wb, HISTORY_SHEET.retirees, RETIREE_COLUMNS);
@@ -192,7 +257,7 @@ export async function buildHistoryTemplate(input: {
   const appointments = headerSheet(wb, HISTORY_SHEET.appointments, APPOINTMENT_COLUMNS);
   appointments.getColumn(1).numFmt = "@";
   addList(appointments, 3, appLast, list(Object.keys(APPOINTMENT_KIND)));
-  addList(appointments, APPOINTMENT_COLUMNS.indexOf("소속 조직") + 1, appLast, orgNames);
+  sideColumns(appointments, APPOINTMENT_COLUMNS, "소속 조직", appLast, FORMULA_ROWS.appointments);
   APPOINTMENT_COLUMNS.forEach((name, i) => {
     const kind = EMPLOYEE_CODE_COLUMNS[name];
     // 직책은 "해제"도 적을 수 있게 목록 밖 값을 막지 않는다
@@ -203,8 +268,19 @@ export async function buildHistoryTemplate(input: {
   const concurrentLast = MAX_RETIREES * 4 + 1;
   const concurrents = headerSheet(wb, HISTORY_SHEET.concurrents, CONCURRENT_HISTORY_COLUMNS);
   concurrents.getColumn(1).numFmt = "@";
-  addList(concurrents, 2, concurrentLast, orgNames);
-  addList(concurrents, 3, concurrentLast, codeRange("duty"));
+  sideColumns(
+    concurrents,
+    CONCURRENT_HISTORY_COLUMNS,
+    "겸직 조직",
+    concurrentLast,
+    FORMULA_ROWS.concurrents,
+  );
+  addList(
+    concurrents,
+    CONCURRENT_HISTORY_COLUMNS.indexOf("직책") + 1,
+    concurrentLast,
+    codeRange("duty"),
+  );
   dateColumns(concurrents, CONCURRENT_HISTORY_COLUMNS, ["시작일", "종료일"]);
 
   // 수식(고르는 이름)을 파일을 열 때 계산한다

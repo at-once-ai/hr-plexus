@@ -21,6 +21,7 @@ export {
   migrationTemplate,
   validateMigration,
 } from "./migrate";
+export { type MigrationResultView, migrationResult, type ResultOrg } from "./result";
 export { HISTORY_SHEET, MAX_EMPLOYEES, MAX_FILE_BYTES, SHEET } from "./sheets";
 export type { Summary } from "./validate";
 export type { Issue } from "./workbook";

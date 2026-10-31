@@ -9,6 +9,7 @@ import {
   confirmChange,
   createChange,
   createCode,
+  existingOrgCodes,
   hasCoreHrData,
   listCodes,
   migrationInfo,
@@ -137,7 +138,11 @@ async function check(
     code: c.code,
     name: c.name,
   }));
-  const validated = validatePlan(parsed, { baseDate: input.baseDate, existingCodes });
+  const validated = validatePlan(parsed, {
+    baseDate: input.baseDate,
+    existingCodes,
+    orgCodes: await existingOrgCodes(tx),
+  });
   const allErrors = [...errors, ...validated.errors];
   return {
     ok: allErrors.length === 0,
@@ -170,6 +175,7 @@ async function load(tx: Tx, plan: Plan, baseDate: string) {
     for (const o of plan.orgs) {
       const id = await addOrgCreate(tx, changeId, {
         name: o.name,
+        code: o.code ?? undefined,
         parentId: o.parentNo ? orgIds.get(o.parentNo) : undefined,
         unitId: codeId("org_unit", o.unit),
         kind: o.kind,

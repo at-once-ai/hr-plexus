@@ -4,6 +4,7 @@ import { asSystem, requirePermission } from "@/modules/auth";
 import { DateCache, validateClosures, validateOrgTree } from "./changes";
 import { listCodes } from "./codes";
 import { CoreHrError, checkLengths } from "./errors";
+import { assignOrgCodes } from "./org-codes";
 import { loadEmployeeStates, loadOrgStates, migrationInfo } from "./queries";
 import { changes, codes, empFacts, employees, organizations, orgFacts } from "./schema";
 import type { Tx } from "./tenant";
@@ -102,14 +103,15 @@ export async function addHistoryCode(
   return row.id;
 }
 
-// 과거에만 있던 조직. 이력은 addHistoryFacts로 넣는다.
-export async function addHistoryOrgs(tx: Tx, changeId: string, count: number) {
+// 과거에만 있던 조직. 조직 코드는 적은 것을 쓰고 비우면 자동 부여(14.4-6). 이력은 addHistoryFacts로 넣는다.
+export async function addHistoryOrgs(tx: Tx, changeId: string, codes: (string | null)[]) {
   await guard(tx, "history.org");
   await pendingHistory(tx, changeId);
-  if (count === 0) return [];
+  if (codes.length === 0) return [];
+  const assigned = await assignOrgCodes(tx, codes);
   const rows = await tx
     .insert(organizations)
-    .values(Array.from({ length: count }, () => ({})))
+    .values(assigned.map((code) => ({ code })))
     .returning({ id: organizations.id });
   return rows.map((r) => r.id);
 }

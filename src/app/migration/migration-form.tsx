@@ -123,6 +123,9 @@ export function MigrationForm({ today }: { today: string }) {
           반영했습니다. 이관 기준일 {baseDate}부터 조직도와 사원 정보를 조회할 수 있습니다.
         </p>
         <SummaryList result={step.result} />
+        <p>
+          <a href="/migration/result">이관 결과 확인</a>에서 날짜별 조직도와 인원을 볼 수 있습니다.
+        </p>
         <p className="muted">
           다음 할 일: HR 담당자 계정을 사원과 연결하고 역할을 줍니다. 계정 관리 화면은 1단계에서
           제공하며, 그 전에는 운영사에 요청하세요. 그다음 HR 담당자가 과거 이력 이관을 할 수
