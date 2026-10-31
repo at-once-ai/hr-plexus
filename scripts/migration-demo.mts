@@ -128,7 +128,8 @@ await wb.xlsx.load(Buffer.from(template) as unknown as ArrayBuffer);
 const current = wb.getWorksheet(HISTORY_SHEET.currentOrgs) as ExcelJS.Worksheet;
 const labelOfId = new Map<string, string>();
 for (let r = 2; r <= current.rowCount; r++) {
-  const label = String(current.getCell(r, 1).value ?? "");
+  // 현재 조직 시트: 조직 코드, 조직(고르는 이름 = 전체 경로), 시스템 ID
+  const label = String(current.getCell(r, 2).value ?? "");
   if (label) labelOfId.set(String(current.getCell(r, 3).value), label);
 }
 

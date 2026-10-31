@@ -120,7 +120,7 @@ export function MigrationForm({ today }: { today: string }) {
     return (
       <section>
         <p className="notice" role="status">
-          반영했습니다. 이관 기준일 {baseDate}부터 조직도와 사원 정보를 조회할 수 있습니다.
+          반영했습니다. 이관 기준일은 {baseDate}입니다.
         </p>
         <SummaryList result={step.result} />
         <p>
