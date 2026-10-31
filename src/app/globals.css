@@ -222,3 +222,13 @@ th {
   font-size: 0.85em;
   color: var(--muted, #6b7280);
 }
+
+.tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 0.8em;
+  color: var(--muted);
+  border: 1px solid var(--line);
+}

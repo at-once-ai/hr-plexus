@@ -1,4 +1,14 @@
 import ExcelJS from "exceljs";
+import {
+  AUTO_CELL_FILL,
+  CODE_GUIDE,
+  type ColumnGuide,
+  GUIDES,
+  headerText,
+  LEGEND,
+  NEED_FILL,
+  type Need,
+} from "./column-guide";
 import { codeShowFormula, filledRange, lookupFormula, pathFormula } from "./org-labels";
 import {
   CODE_BLOCKS,
@@ -27,7 +37,7 @@ const GUIDE = [
   "이관 기준일의 현재 상태(재직·휴직 사원)를 한 번에 올립니다. 이관 기준일은 올리는 화면에서 정합니다.",
   "퇴사자와 과거 발령 이력은 표준 이관 대상이 아닙니다(과거 이력 이관에서 따로 올립니다).",
   "",
-  "작성 순서",
+  "작성 순서(각 시트 머리말 칸의 [필수]·[선택]·[자동]과 예시를 함께 보세요)",
   "1. 코드표: 종류별로 코드와 이름을 적습니다. 같은 종류 안에서 코드와 이름이 겹치면 안 됩니다. 직책은 조직장(팀장 등)이면 '예'.",
   "2. 조직: 조직 코드는 기본적으로 비워 두세요(올릴 때 ORG0001부터 자동으로 붙습니다). 따로 쓰는 관리 코드가 있을 때만 적습니다.",
   "   조직 이름을 적고, 상위 조직은 드롭다운에서 고릅니다(비우면 회사 바로 아래). 상위 조직부터 위쪽 행에 적으면 고르기 쉽습니다.",
@@ -96,15 +106,54 @@ export function formulaColumn(
     const cell = ws.getCell(r, col);
     cell.value = { formula: formula(r) };
     cell.font = { color: { argb: "FF6B7280" } };
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: AUTO_CELL_FILL } };
   }
 }
 
-export function headerSheet(wb: ExcelJS.Workbook, name: string, columns: readonly string[]) {
+// 머리말 칸: 열 이름, 필수·선택·자동, 짧은 예시를 세 줄로 보여주고 칸 색으로 구분한다(v1.16)
+export function styleHeader(cell: ExcelJS.Cell, column: string, guide?: [Need, string]) {
+  cell.value = headerText(column, guide);
+  cell.font = { bold: true };
+  cell.alignment = { wrapText: true, vertical: "top" };
+  if (guide) {
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: NEED_FILL[guide[0]] } };
+  }
+}
+
+export function headerSheet(
+  wb: ExcelJS.Workbook,
+  name: string,
+  columns: readonly string[],
+  guide: ColumnGuide = {},
+) {
   const ws = wb.addWorksheet(name, { views: [{ state: "frozen", ySplit: 1 }] });
-  ws.getRow(1).values = [...columns];
-  ws.getRow(1).font = { bold: true };
-  columns.forEach((_, i) => {
-    ws.getColumn(i + 1).width = 16;
+  columns.forEach((column, i) => {
+    styleHeader(ws.getCell(1, i + 1), column, guide[column]);
+    ws.getColumn(i + 1).width = 20;
+  });
+  ws.getRow(1).height = 58;
+  return ws;
+}
+
+// 안내 시트: 제목, 열 머리말 색 구분 설명, 안내 문구
+export function guideSheet(wb: ExcelJS.Workbook, name: string, lines: string[]) {
+  const ws = wb.addWorksheet(name);
+  ws.getColumn(1).width = 14;
+  ws.getColumn(2).width = 120;
+  ws.getCell(1, 1).value = lines[0];
+  ws.getCell(1, 1).font = { bold: true, size: 14 };
+  ws.getCell(3, 1).value = "열 머리말 색";
+  ws.getCell(3, 1).font = { bold: true };
+  LEGEND.forEach(([need, text], i) => {
+    const cell = ws.getCell(4 + i, 1);
+    cell.value = need;
+    cell.font = { bold: true };
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: NEED_FILL[need] } };
+    ws.getCell(4 + i, 2).value = text;
+  });
+  ws.getCell(7, 2).value = "머리말 칸에는 열 이름, 필수·선택·자동, 짧은 예시가 함께 있습니다.";
+  lines.slice(1).forEach((line, i) => {
+    ws.getCell(9 + i, 1).value = line;
   });
   return ws;
 }
@@ -131,12 +180,7 @@ export function addList(
 export async function buildTemplate(): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
 
-  const guide = wb.addWorksheet(SHEET.guide);
-  guide.getColumn(1).width = 120;
-  GUIDE.forEach((line, i) => {
-    guide.getCell(i + 1, 1).value = line;
-  });
-  guide.getCell(1, 1).font = { bold: true, size: 14 };
+  guideSheet(wb, SHEET.guide, GUIDE);
 
   const codes = wb.addWorksheet(SHEET.codes, {
     views: [{ state: "frozen", ySplit: CODE_FIRST_ROW - 1 }],
@@ -147,10 +191,10 @@ export async function buildTemplate(): Promise<Buffer> {
     codes.getCell(1, col).value = block.label;
     codes.getCell(1, col).font = { bold: true };
     headers.forEach((h, i) => {
-      codes.getCell(2, col + i).value = h;
-      codes.getCell(2, col + i).font = { bold: true };
-      codes.getColumn(col + i).width = i === 1 ? 16 : 10;
+      styleHeader(codes.getCell(2, col + i), h, CODE_GUIDE[h]);
+      codes.getColumn(col + i).width = i === 1 ? 16 : 12;
     });
+    codes.getRow(2).height = 58;
     codes.getColumn(col).numFmt = "@";
     if (block.leader) {
       const letter = columnLetter(col + 2);
@@ -166,7 +210,7 @@ export async function buildTemplate(): Promise<Buffer> {
   // 조직: 숨긴 "고르는 이름"(전체 경로)과 "코드 표시" 열을 수식으로 만들고, 드롭다운과 VLOOKUP이 가리킨다
   const orgLast = MAX_ORGS + 1;
   const orgColumns = [...ORG_COLUMNS, LABEL_COLUMN, CODE_SHOW_COLUMN];
-  const orgs = headerSheet(wb, SHEET.orgs, orgColumns);
+  const orgs = headerSheet(wb, SHEET.orgs, orgColumns, GUIDES[SHEET.orgs]);
   const letter = (name: string) => columnLetter(orgColumns.indexOf(name) + 1);
   const [codeCol, nameCol, parentCol] = ["조직 코드", "조직 이름", "상위 조직"].map(letter);
   const labelCol = letter(LABEL_COLUMN);
@@ -190,7 +234,7 @@ export async function buildTemplate(): Promise<Buffer> {
   dateColumns(orgs, ORG_COLUMNS, ["종료일"]);
 
   const empLast = MAX_EMPLOYEES + 1;
-  const employees = headerSheet(wb, SHEET.employees, EMPLOYEE_COLUMNS);
+  const employees = headerSheet(wb, SHEET.employees, EMPLOYEE_COLUMNS, GUIDES[SHEET.employees]);
   employees.getColumn(1).numFmt = "@";
   EMPLOYEE_COLUMNS.forEach((name, i) => {
     const kind = EMPLOYEE_CODE_COLUMNS[name];
@@ -208,7 +252,12 @@ export async function buildTemplate(): Promise<Buffer> {
   addList(employees, EMPLOYEE_COLUMNS.indexOf("재직 상태") + 1, empLast, list(Object.keys(STATUS)));
   dateColumns(employees, EMPLOYEE_COLUMNS, ["입사일", "복직 예정일"]);
 
-  const concurrents = headerSheet(wb, SHEET.concurrents, CONCURRENT_COLUMNS);
+  const concurrents = headerSheet(
+    wb,
+    SHEET.concurrents,
+    CONCURRENT_COLUMNS,
+    GUIDES[SHEET.concurrents],
+  );
   concurrents.getColumn(1).numFmt = "@";
   addList(concurrents, 2, empLast, orgNames);
   formulaColumn(concurrents, CONCURRENT_COLUMNS, "겸직 조직 코드", empLast, codeOf("B"));

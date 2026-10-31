@@ -3,6 +3,7 @@ import { asSystem, hasPermission, recordAudit, requirePermission, todayOf } from
 import {
   dataStartDate,
   employeesAsOf,
+  flattenOrgChart,
   migrationInfo,
   type OrgNode,
   orgChartAsOf,
@@ -20,6 +21,8 @@ export type ResultOrg = {
   headcount: number;
   leaveCount: number;
   concurrentCount: number;
+  // 지금(오늘)은 없는 조직(PRD v1.16 "현재 없음" 표시)
+  gone: boolean;
   children: ResultOrg[];
 };
 
@@ -34,7 +37,7 @@ export type MigrationResultView = {
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-function toResult(node: OrgNode): ResultOrg {
+function toResult(node: OrgNode, openToday: Set<string>): ResultOrg {
   return {
     code: node.code,
     name: node.name,
@@ -42,7 +45,8 @@ function toResult(node: OrgNode): ResultOrg {
     headcount: node.headcount ?? 0,
     leaveCount: node.leaveCount ?? 0,
     concurrentCount: node.concurrentMembers.length,
-    children: node.children.map(toResult),
+    gone: !openToday.has(node.id),
+    children: node.children.map((child) => toResult(child, openToday)),
   };
 }
 
@@ -61,7 +65,9 @@ export async function migrationResult(tx: Tx, date?: string): Promise<MigrationR
     if (!dataFrom || day < dataFrom) {
       return { date: day, baseDate, dataFrom, root: null, totals: null };
     }
-    const root = toResult(await orgChartAsOf(tx, day));
+    const today = await todayOf(tx);
+    const openToday = new Set(flattenOrgChart(await orgChartAsOf(tx, today)).map((o) => o.id));
+    const root = toResult(await orgChartAsOf(tx, day), openToday);
     const people = await employeesAsOf(tx, day);
     return {
       date: day,

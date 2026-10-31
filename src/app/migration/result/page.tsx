@@ -14,7 +14,8 @@ function OrgTree({ node }: { node: ResultOrg }) {
     <li>
       <span className="org-line">
         <code>{node.code}</code> <strong>{node.name}</strong>
-        {node.unit && <span className="muted"> ({node.unit})</span>}{" "}
+        {node.unit && <span className="muted"> ({node.unit})</span>}
+        {node.gone && <span className="tag">현재 없음</span>}{" "}
         <span className="muted">
           {node.headcount}명{node.leaveCount > 0 && ` · 휴직 ${node.leaveCount}`}
           {node.concurrentCount > 0 && ` · 겸직 ${node.concurrentCount}`}

@@ -156,11 +156,9 @@ describe("가. 템플릿", () => {
     // 고른 조직 옆에 조직 코드와 현재/과거가 VLOOKUP으로 나타난다
     const lookup = (ref: string, n: number) =>
       `IF(${ref}="","",IFERROR(VLOOKUP(${ref},'조직 목록'!$A$2:$C$1009,${n},FALSE),"목록에 없음"))`;
-    expect((app.getRow(1).values as string[]).slice(4, 7)).toEqual([
-      "소속 조직",
-      "소속 조직 코드",
-      "현재/과거",
-    ]);
+    expect(
+      (app.getRow(1).values as string[]).slice(4, 7).map((v) => String(v ?? "").split("\n")[0]),
+    ).toEqual(["소속 조직", "소속 조직 코드", "현재/과거"]);
     expect((app.getCell(2, 5).value as { formula: string }).formula).toBe(lookup("D2", 2));
     expect((app.getCell(2, 6).value as { formula: string }).formula).toBe(lookup("D2", 3));
     const list = wb.getWorksheet("조직 목록") as ExcelJS.Worksheet;
@@ -340,7 +338,9 @@ describe("나. 기본 검증 (표준 이관과 같은 규칙, 오류가 있으�
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(marked as unknown as ArrayBuffer);
     const ws = wb.getWorksheet(S.appointments) as ExcelJS.Worksheet;
-    const header = (ws.getRow(1).values as string[]).slice(1);
+    const header = (ws.getRow(1).values as string[])
+      .slice(1)
+      .map((v) => String(v ?? "").split("\n")[0]);
     const col = header.indexOf("오류") + 1;
     expect(col).toBeGreaterThan(0);
     expect(String(ws.getCell(2, col).value)).toContain("코드 없음");

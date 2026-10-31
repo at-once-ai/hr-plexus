@@ -90,6 +90,13 @@ describe("이관 결과 확인 화면 (PRD v1.15)", () => {
     // 조직별 인원 합 = 그날 재직 인원
     expect(orgs.reduce((n, o) => n + o.headcount, 0)).toBe(view.totals?.employees);
     expect(JSON.stringify(view)).not.toContain("퇴사1");
+    // 지금은 없는 조직에는 "현재 없음" 표시(v1.16)
+    expect(
+      orgs
+        .filter((o) => o.gone)
+        .map((o) => o.name)
+        .sort(),
+    ).toEqual(["구 개발팀", "기획실", "영업3팀"].sort());
   });
 
   it("데이터 시작일 전은 이관 전 데이터 없음이고, 날짜를 안 고르면 이관 기준일로 보여준다", async () => {

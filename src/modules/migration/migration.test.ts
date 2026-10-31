@@ -83,7 +83,9 @@ describe("가. 템플릿", () => {
     expect(wb.worksheets.map((w) => w.name)).toEqual(["안내", "코드표", "조직", "사원", "겸직"]);
 
     const ws = wb.getWorksheet("사원") as ExcelJS.Worksheet;
-    const header = (ws.getRow(1).values as string[]).slice(1);
+    const header = (ws.getRow(1).values as string[])
+      .slice(1)
+      .map((v) => String(v ?? "").split("\n")[0]);
     for (const column of ["직급", "직위", "직책", "직무", "고용형태", "재직 상태"]) {
       const cell = ws.getCell(2, header.indexOf(column) + 1);
       expect(cell.dataValidation?.type, column).toBe("list");
@@ -121,7 +123,9 @@ describe("가-2. 조직 코드와 이름으로 고르기, 양식 편의 (PRD v1.
     await wb.xlsx.load(file as unknown as ArrayBuffer);
     const orgList = `OFFSET('조직'!$H$2,0,0,MAX(1,COUNTIF('조직'!$H$2:$H$5001,"?*")),1)`;
     const orgs = wb.getWorksheet("조직") as ExcelJS.Worksheet;
-    expect((orgs.getRow(1).values as string[]).slice(1)).toEqual([
+    expect(
+      (orgs.getRow(1).values as string[]).slice(1).map((v) => String(v ?? "").split("\n")[0]),
+    ).toEqual([
       "조직 코드",
       "조직 이름",
       "상위 조직",
@@ -147,7 +151,7 @@ describe("가-2. 조직 코드와 이름으로 고르기, 양식 편의 (PRD v1.
       `IF(${ref}="","",IFERROR(VLOOKUP(${ref},'조직'!$H$2:$I$5001,2,FALSE),"목록에 없음"))`;
     expect((orgs.getCell(2, 4).value as { formula: string }).formula).toBe(lookup("C2"));
     const employees = wb.getWorksheet("사원") as ExcelJS.Worksheet;
-    expect(employees.getCell(1, 5).value).toBe("소속 조직 코드");
+    expect(employees.getCell(1, 5).value).toBe("소속 조직 코드\n[자동]\n예) HR01 / 자동 부여");
     expect(employees.getCell(2, 4).dataValidation?.formulae?.[0]).toBe(orgList);
     expect((employees.getCell(2, 5).value as { formula: string }).formula).toBe(lookup("D2"));
     expect(employees.getColumn(3).numFmt).toBe("yyyy-mm-dd");
@@ -156,6 +160,41 @@ describe("가-2. 조직 코드와 이름으로 고르기, 양식 편의 (PRD v1.
     expect(concurrents.getCell(2, 2).dataValidation?.formulae?.[0]).toBe(orgList);
     expect((concurrents.getCell(2, 3).value as { formula: string }).formula).toBe(lookup("B2"));
     expect(concurrents.getColumn(5).numFmt).toBe("yyyy-mm-dd");
+  });
+
+  it("모든 입력 시트의 머리말에 필수·선택·자동과 예시가 있고 칸 색으로 구분되며, 안내 시트에 색 설명이 있다 (v1.16)", async () => {
+    const c = await setup();
+    const file = await c.asAdmin((tx) => migrationTemplate(tx));
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(file as unknown as ArrayBuffer);
+    const fill = (cell: ExcelJS.Cell) =>
+      (cell.fill as ExcelJS.FillPattern | undefined)?.fgColor?.argb;
+    const employees = wb.getWorksheet("사원") as ExcelJS.Worksheet;
+    expect(employees.getCell(1, 1).value).toBe("사번\n[필수]\n예) E0001");
+    expect(employees.getCell(1, 6).value).toBe("직급\n[선택]\n예) 과장");
+    expect([1, 6, 5].map((c) => fill(employees.getCell(1, c)))).toEqual([
+      "FFFCE4D6",
+      "FFDDEBF7",
+      "FFE7E6E6",
+    ]);
+    // 자동 칸은 데이터 칸도 회색
+    expect(fill(employees.getCell(2, 5))).toBe("FFF2F2F2");
+    // 조직 코드는 선택(비우면 자동)
+    const orgs = wb.getWorksheet("조직") as ExcelJS.Worksheet;
+    expect(String(orgs.getCell(1, 1).value)).toContain("[선택]\n예) 비우면 자동 부여");
+    // 코드표 머리말(2행)도 같은 방식
+    const codes = wb.getWorksheet("코드표") as ExcelJS.Worksheet;
+    expect(codes.getCell(2, 1).value).toBe("코드\n[필수]\n예) G1");
+    // 안내 시트 맨 위 색 설명
+    const guide = wb.getWorksheet("안내") as ExcelJS.Worksheet;
+    expect([4, 5, 6].map((r) => [guide.getCell(r, 1).value, fill(guide.getCell(r, 1))])).toEqual([
+      ["필수", "FFFCE4D6"],
+      ["선택", "FFDDEBF7"],
+      ["자동", "FFE7E6E6"],
+    ]);
+    // 머리말이 여러 줄이어도 그대로 채워 올리면 통과한다
+    const result = await validate(c, await makeFile(sampleData(10)));
+    expect(result.errors).toEqual([]);
   });
 
   it("조직 코드를 적은 조직은 그 코드로, 비운 조직은 ORG0001부터 자동 코드로 들어간다", async () => {

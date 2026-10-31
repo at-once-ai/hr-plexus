@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import { columnName } from "./column-guide";
 import {
   APPOINTMENT_COLUMNS,
   CODE_BLOCKS,
@@ -103,7 +104,8 @@ export function readTable(
 ): Row[] {
   const positions = new Map<string, number>();
   ws.getRow(1).eachCell((cell, col) => {
-    const name = text(cell.value);
+    // 머리말 칸은 열 이름·필수 여부·예시를 여러 줄로 보여준다. 첫 줄(열 이름)로 찾는다(v1.16)
+    const name = columnName(text(cell.value));
     // "오류" 열은 오류 표시 파일을 고쳐 다시 올린 경우라 조용히 넘어간다
     if (!name || name === "오류" || ignore.includes(name)) return;
     if (columns.includes(name) && !positions.has(name)) positions.set(name, col);
@@ -156,7 +158,7 @@ export function readCodes(
   for (const block of CODE_BLOCKS) {
     const col = labels.get(block.label);
     const headers = [...(block.leader ? ["코드", "이름", "조직장"] : ["코드", "이름"]), ...dates];
-    if (!col || headers.some((h, i) => text(ws.getCell(2, col + i).value) !== h)) {
+    if (!col || headers.some((h, i) => columnName(text(ws.getCell(2, col + i).value)) !== h)) {
       errors.push({
         sheet: ws.name,
         row: null,
@@ -181,7 +183,7 @@ export function readCodes(
   }
   for (const r of [1, 2]) {
     ws.getRow(r).eachCell((cell, col) => {
-      const name = text(cell.value);
+      const name = columnName(text(cell.value));
       if (name && name !== "오류" && !known.has(col)) {
         warnings.push({
           sheet: ws.name,

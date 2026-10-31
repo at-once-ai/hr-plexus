@@ -2,6 +2,7 @@ import ExcelJS from "exceljs";
 import type { Db, Tx } from "@/db/client";
 import { assignRole, type ContextOptions, createUser, withUser } from "@/modules/auth";
 import { createTenant, withTenant } from "@/modules/core-hr";
+import { columnName } from "@/modules/migration/column-guide";
 import {
   CODE_BLOCKS,
   CODE_FIRST_ROW,
@@ -152,7 +153,7 @@ export function fillSheet(
   const ws = wb.getWorksheet(sheet) as ExcelJS.Worksheet;
   const position = new Map<string, number>();
   ws.getRow(1).eachCell((cell, col) => {
-    position.set(String(cell.value), col);
+    position.set(columnName(String(cell.value)), col);
   });
   rows.forEach((values, i) => {
     values.forEach((v, j) => {
