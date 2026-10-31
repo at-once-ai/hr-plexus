@@ -1,7 +1,8 @@
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db/client";
 import { recordAudit, requirePermission, withContext } from "@/modules/auth";
 import { deliveries, events } from "./schema";
+import { subscribedToday } from "./store";
 import { type EventMessage, subscriber, subscriberNames } from "./subscribers";
 
 // 전달(PRD 14.4-11): 받는 모듈마다 정확히 한 번, 같은 대상의 이벤트는 발생 순서대로.
@@ -28,7 +29,7 @@ async function deliverable(tx: Tx, now: Date, names: string[]) {
       and not exists (
         select 1 from deliveries d2 join events e2 on e2.id = d2.event_id
         where d2.subscriber = d.subscriber and e2.subject_id = e.subject_id
-          and e2.emit_seq < e.emit_seq and d2.status <> 'done'
+          and e2.emit_seq < e.emit_seq and d2.status not in ('done', 'stopped')
       )
     order by e.emit_seq
     limit 500
@@ -36,32 +37,54 @@ async function deliverable(tx: Tx, now: Date, names: string[]) {
   return result.rows as Pending[];
 }
 
+// 전달하려는 시점에 구독이 끝난 업무 모듈 앞의 미전달 건은 "구독 종료로 중단"으로 둔다(PRD 14.4-14).
+// 다시 켜도 보내지 않는다.
+export const STOPPED_REASON = "구독 종료로 중단";
+
+async function stopUnsubscribed(tx: Tx, names: string[]) {
+  const on = new Set((await subscribedToday(tx)).map((s) => s.name));
+  const off = names.filter((n) => !on.has(n));
+  if (off.length === 0) return;
+  await tx
+    .update(deliveries)
+    .set({ status: "stopped", lastError: STOPPED_REASON })
+    .where(
+      and(inArray(deliveries.subscriber, off), inArray(deliveries.status, ["pending", "failed"])),
+    );
+}
+
 async function deliverOne(db: Db, tenantId: string, item: Pending, now: Date) {
   const handle = subscriber(item.subscriber);
   if (!handle) return "skipped" as const;
   try {
-    const done = await withContext(db, tenantId, SYSTEM, async (tx) => {
-      // 먼저 완료로 표시하고 같은 트랜잭션에서 처리한다. 처리가 실패하면 표시도 되돌아간다.
-      const claimed = await tx
-        .update(deliveries)
-        .set({ status: "done", doneAt: now, attempts: sql`${deliveries.attempts} + 1` })
-        .where(and(eq(deliveries.id, item.delivery_id), eq(deliveries.status, "pending")))
-        .returning({ eventId: deliveries.eventId });
-      if (claimed.length === 0) return false;
-      const [event] = await tx.select().from(events).where(eq(events.id, claimed[0].eventId));
-      const message: EventMessage = {
-        id: event.id,
-        kind: event.kind,
-        phase: event.phase,
-        subjectType: event.subjectType,
-        subjectId: event.subjectId,
-        changeId: event.changeId,
-        effectiveDate: event.effectiveDate,
-        payload: event.payload as Record<string, unknown>,
-      };
-      await handle(tx, message);
-      return true;
-    });
+    const done = await withContext(
+      db,
+      tenantId,
+      SYSTEM,
+      async (tx) => {
+        // 먼저 완료로 표시하고 같은 트랜잭션에서 처리한다. 처리가 실패하면 표시도 되돌아간다.
+        const claimed = await tx
+          .update(deliveries)
+          .set({ status: "done", doneAt: now, attempts: sql`${deliveries.attempts} + 1` })
+          .where(and(eq(deliveries.id, item.delivery_id), eq(deliveries.status, "pending")))
+          .returning({ eventId: deliveries.eventId });
+        if (claimed.length === 0) return false;
+        const [event] = await tx.select().from(events).where(eq(events.id, claimed[0].eventId));
+        const message: EventMessage = {
+          id: event.id,
+          kind: event.kind,
+          phase: event.phase,
+          subjectType: event.subjectType,
+          subjectId: event.subjectId,
+          changeId: event.changeId,
+          effectiveDate: event.effectiveDate,
+          payload: event.payload as Record<string, unknown>,
+        };
+        await handle(tx, message);
+        return true;
+      },
+      { now },
+    );
     return done ? ("done" as const) : ("skipped" as const);
   } catch (error) {
     await withContext(db, tenantId, SYSTEM, async (tx) => {
@@ -95,9 +118,12 @@ export async function deliverEvents(db: Db, opts: { now?: Date; tenantId?: strin
     ? [opts.tenantId]
     : ((await db.execute(sql`select id from tenants`)).rows as { id: string }[]).map((r) => r.id);
   for (const tenantId of tenantIds) {
+    await withContext(db, tenantId, SYSTEM, (tx) => stopUnsubscribed(tx, names), { now });
     // 앞선 이벤트가 끝나야 다음 이벤트가 풀리므로, 더 전달할 것이 없을 때까지 반복한다
     for (;;) {
-      const batch = await withContext(db, tenantId, SYSTEM, (tx) => deliverable(tx, now, names));
+      const batch = await withContext(db, tenantId, SYSTEM, (tx) => deliverable(tx, now, names), {
+        now,
+      });
       let progressed = false;
       for (const item of batch) {
         const result = await deliverOne(db, tenantId, item, now);
@@ -145,13 +171,13 @@ export async function listDeliveries(tx: Tx, filter: { status?: string } = {}) {
     }));
 }
 
-// 전달 실패(또는 재시도 대기) 건을 다시 보낸다.
+// 전달 실패(또는 재시도 대기) 건을 다시 보낸다. 구독 종료로 중단된 건은 보내지 않는다.
 export async function redeliver(tx: Tx, deliveryId: string) {
   await requirePermission(tx, "admin", { action: "event.redeliver" });
   await tx
     .update(deliveries)
     .set({ status: "pending", attempts: 0, lastError: null })
-    .where(and(eq(deliveries.id, deliveryId), ne(deliveries.status, "done")));
+    .where(and(eq(deliveries.id, deliveryId), inArray(deliveries.status, ["pending", "failed"])));
   await recordAudit(tx, {
     action: "event.redeliver",
     targetType: "delivery",

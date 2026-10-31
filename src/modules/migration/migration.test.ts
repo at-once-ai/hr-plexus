@@ -24,6 +24,7 @@ import {
   setupEmptyCompany,
   TODAY,
 } from "@/test/migration-fixture";
+import { subscribeForTest } from "@/test/subscription-fixture";
 import { applyMigration, errorFile, type Issue, migrationTemplate, validateMigration } from ".";
 
 // 검증 시나리오 (docs/phase0-5-plan.md)
@@ -35,17 +36,31 @@ beforeAll(async () => {
 afterAll(() => testDb.client.close());
 
 const received: EventMessage[] = [];
-registerSubscriber("온보딩 시험", async (_tx, event) => {
-  received.push(event);
-});
-registerSubscriber("급여 시험", async (_tx, event) => {
-  received.push(event);
-});
+registerSubscriber(
+  "온보딩 시험",
+  async (_tx, event) => {
+    received.push(event);
+  },
+  { module: "hris" },
+);
+registerSubscriber(
+  "급여 시험",
+  async (_tx, event) => {
+    received.push(event);
+  },
+  { module: "payroll" },
+);
 beforeEach(() => {
   received.length = 0;
 });
 
-const setup = () => setupEmptyCompany(testDb.db);
+// 시험 받는 모듈의 업무 모듈을 구독한 빈 회사
+const setup = async () => {
+  const company = await setupEmptyCompany(testDb.db);
+  await subscribeForTest(testDb.db, company.tenantId);
+  received.length = 0;
+  return company;
+};
 type Company = Awaited<ReturnType<typeof setup>>;
 
 const validate = (c: Company, file: Uint8Array, baseDate = BASE_DATE) =>

@@ -13,10 +13,10 @@
 ## 현재 상태 (세션을 시작하면 먼저 확인)
 
 - 마지막 작업일: 2026-10-31
-- PRD: v1.19.1 확정
-- 진행 중: 0단계. 0-1~0-5, 0-S, 0-S2, 0-5b 완료(사용자 확인, 0-5b는 2026-10-31). 0-6(구독 관리 최소) 결정 확정(PRD 14.4-14, 시나리오 `docs/phase0-6-plan.md` 1~21), **개발 시작 전**
+- PRD: v1.19.2 확정
+- 진행 중: 0단계. 0-1~0-5, 0-S, 0-S2, 0-5b 완료(사용자 확인, 0-5b는 2026-10-31). 0-6(구독 관리 최소) 개발 완료, **사용자 확인 대기**(PRD 14.4-14, 시나리오 `docs/phase0-6-plan.md` 1~21)
 - 다음 할 일:
-  1. 0-6 개발: 구독 기간·크레딧 기록 테이블과 RLS, 운영사 명령 `npm run subscription`, 이벤트 전달을 구독 모듈로 제한, 시나리오 1~21 테스트. 시작할 때 pglite 0.5.14로 올림.
+  1. 0-6 완료 확인을 받은 뒤 0단계 마무리 점검, 1단계 계획(결정 일괄 확인, 운영 규칙 7번).
   2. 취약점 예외: minimatch(PRD 14.6). typescript 7은 메이저라 별도 작업. exceljs 새 판이 나오면 올림.
 - 개발 메모:
   - 실행: `npm run dev`, 테스트: `npm test`, 타입 검사: `npm run typecheck`, 코드 검사: `npm run check`
@@ -29,6 +29,7 @@
   - 데이터 이관은 `src/modules/migration/`, 화면 `/migration`(시스템 관리자). 과거 이력 이관은 같은 모듈 `history*.ts`와 Core HR `history.ts`, 화면 `/migration/history`(전사 HR), 가이드 원본 `docs/migration-guide.md`(화면 `/migration/guide`). 가이드 오류 표는 테스트가 실제 오류 분류와 맞춰 봄. 대량 시연: `npm run migration:demo -- standard 1000` → 화면에서 표준 이관 → `-- history <고객사 ID>` → 화면에서 과거 이력, 결과 확인 `-- check <고객사 ID> <날짜...>`. 개발 서버가 켜져 있으면 `PGLITE_DATA_DIR=./.data/pglite-demo`로 따로 띄운다(한 DB를 두 프로그램이 같이 열면 안 됨). 시연 파일은 모두 `.data/시연파일/`에 01~07 번호로 만들고 용도는 `읽어보기.txt`(01·05는 화면 템플릿과 같은 빈 양식, 나머지는 채운 예시·오류 예시). `npm run migration:sample`은 50명짜리 01~04. 고객이 실제로 쓰는 파일은 화면에서 내려받는 템플릿뿐.
   - 환경변수: `src/config/env.ts`에서만 읽음, 목록은 `.env.example`(개발 PC 값은 `.env.local`). 운영 모드 시작에는 `PGLITE_DATA_DIR` 필수. 라이브러리 점검 `npm run deps:check`.
   - 보안: 길이 상한 `src/lib/input.ts`, 공통 헤더·HTTPS·출처 확인 `src/proxy.ts`, 금지 코드 검사 `scripts/security-check.mts`(`npm run check`에 포함). 운영 모드 확인: `npm run build` 후 `PGLITE_DATA_DIR=./.data/pglite npm start`.
+  - 구독·AI 크레딧은 `src/modules/subscription/`. 운영사 명령 `npm run subscription -- 목록 <고객사 ID>`(켜기·종료일·취소·크레딧·바로잡기). 새 업무 모듈은 화면·API 앞에서 `requireSubscribed`를 부르고, 이벤트 받는 모듈은 `registerSubscriber(이름, 처리, { module })`로 업무 모듈을 함께 등록. 이벤트 테스트는 `test/subscription-fixture.ts`의 `subscribeForTest`로 시험 모듈을 구독시킴. `db:seed` 샘플 회사는 9개 모듈 구독.
   - 이벤트는 `src/modules/events/`. Core HR 변경 이벤트는 `core-hr/change-events.ts`가 만든다. 매일 처리: `npm run events:daily`.
   - DB 구조를 바꾸면 `npm run db:generate`로 마이그레이션을 만든다.
   - 이 PC에서 PGlite 새로 만들기가 6~40초로 느리다. 테스트는 `src/test/global-setup.ts`가 만든 저장본(.data/test-template.tar)을 불러와 쓴다(약 0.6초).

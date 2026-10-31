@@ -1,12 +1,12 @@
 import { and, asc, eq, inArray, lte, type SQL, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { deliveries, events } from "./schema";
-import { subscriberNames } from "./subscribers";
+import { subscriberModules } from "./subscribers";
 
 // 이벤트 기록과 발생(PRD 14.4-11).
 // - 확정·취소·정정 이벤트는 기록과 함께 바로 발생한다.
 // - 효력 발생 이벤트는 "예정"으로 기록해 두고 효력일이 되면 발생시킨다.
-// - 발생할 때 등록된 받는 모듈마다 전달 기록을 하나씩 만든다.
+// - 발생할 때 고객사가 오늘 구독 중인 업무 모듈의 받는 모듈마다 전달 기록을 하나씩 만든다(PRD 14.4-14).
 
 export type EventKind = (typeof events.$inferSelect)["kind"];
 export type EventPhase = (typeof events.$inferSelect)["phase"];
@@ -20,6 +20,8 @@ export type NewEvent = {
   changeId?: string | null;
   effectiveDate: string;
   payload: Record<string, unknown>;
+  // 이 업무 모듈에만 보낸다(구독 시작 이벤트)
+  onlyModule?: string | null;
 };
 
 // 자동 종료 이벤트처럼 발생 시점에 조건을 다시 확인해야 하는 경우. false면 무효 처리한다.
@@ -32,7 +34,12 @@ export async function recordEvents(tx: Tx, list: NewEvent[]) {
   for (const e of list) {
     const [row] = await tx
       .insert(events)
-      .values({ ...e, changeId: e.changeId ?? null, status: "scheduled" })
+      .values({
+        ...e,
+        changeId: e.changeId ?? null,
+        onlyModule: e.onlyModule ?? null,
+        status: "scheduled",
+      })
       .returning();
     rows.push(row);
   }
@@ -59,13 +66,14 @@ async function emit(tx: Tx, ids: string[]) {
     numbered as (select id, nextval('event_emit_seq') as n from ordered)
     update events e set status = 'emitted', emit_seq = numbered.n, emitted_at = now()
     from numbered where e.id = numbered.id
-    returning e.id
+    returning e.id, e.only_module
   `);
-  const names = subscriberNames();
-  const emittedIds = (emitted.rows as { id: string }[]).map((r) => r.id);
-  if (names.length === 0 || emittedIds.length === 0) return;
-  const values = emittedIds.flatMap((eventId) =>
-    names.map((subscriber) => ({ eventId, subscriber, nextAttemptAt: new Date(0) })),
+  const rows = emitted.rows as { id: string; only_module: string | null }[];
+  const subscribers = await subscribedToday(tx);
+  const values = rows.flatMap((event) =>
+    subscribers
+      .filter((s) => event.only_module === null || event.only_module === s.module)
+      .map((s) => ({ eventId: event.id, subscriber: s.name, nextAttemptAt: new Date(0) })),
   );
   for (let i = 0; i < values.length; i += 1000) {
     await tx
@@ -73,6 +81,23 @@ async function emit(tx: Tx, ids: string[]) {
       .values(values.slice(i, i + 1000))
       .onConflictDoNothing();
   }
+}
+
+// 등록된 받는 모듈 중 고객사가 오늘(고객사 시간대) 그 업무 모듈을 구독 중인 것
+export async function subscribedToday(tx: Tx) {
+  const all = subscriberModules();
+  const modules = [...new Set(all.map((s) => s.module))];
+  if (modules.length === 0) return [];
+  const list = sql.join(
+    modules.map((m) => sql`(${m}::text)`),
+    sql`, `,
+  );
+  const result = await tx.execute(sql`
+    select m.module from (values ${list}) as m(module)
+    where app_module_subscribed(m.module, app_today())
+  `);
+  const on = new Set((result.rows as { module: string }[]).map((r) => r.module));
+  return all.filter((s) => on.has(s.module));
 }
 
 // 효력일이 오늘까지인 예정 이벤트를 발생시킨다. 같은 날 여러 번 돌려도 한 번만 발생한다.

@@ -71,6 +71,20 @@
       "when": 1793415598682,
       "tag": "0009_org_code",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1793453296557,
+      "tag": "0010_subscription",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1793453299143,
+      "tag": "0011_subscription_rls",
+      "breakpoints": true
     }
   ]
 }

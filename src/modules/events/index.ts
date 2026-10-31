@@ -5,6 +5,7 @@ export {
   MAX_ATTEMPTS,
   RETRY_MINUTES,
   redeliver,
+  STOPPED_REASON,
 } from "./delivery";
 export {
   type EmitCheck,
@@ -17,6 +18,7 @@ export {
   type RescheduleFilter,
   recordEvents,
   reschedule,
+  subscribedToday,
   voidScheduled,
 } from "./store";
 export {

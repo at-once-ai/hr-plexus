@@ -20,6 +20,7 @@ import {
 } from "@/modules/core-hr";
 import { approved, hire, setupCompany } from "@/test/core-hr-fixture";
 import { createTestDb } from "@/test/db";
+import { subscribeForTest } from "@/test/subscription-fixture";
 import {
   deliverEvents,
   type EventMessage,
@@ -44,13 +45,21 @@ const SYSTEM = { kind: "system" } as const;
 // 테스트용 받는 모듈 2개. 급여 시험은 지정한 대상에서 실패하게 할 수 있다.
 const received: Record<string, EventMessage[]> = { onboarding: [], payroll: [] };
 const failPayrollFor = new Set<string>();
-registerSubscriber("온보딩 시험", async (_tx, event) => {
-  received.onboarding.push(event);
-});
-registerSubscriber("급여 시험", async (_tx, event) => {
-  if (failPayrollFor.has(event.subjectId)) throw new Error("급여 시험 처리 실패");
-  received.payroll.push(event);
-});
+registerSubscriber(
+  "온보딩 시험",
+  async (_tx, event) => {
+    received.onboarding.push(event);
+  },
+  { module: "hris" },
+);
+registerSubscriber(
+  "급여 시험",
+  async (_tx, event) => {
+    if (failPayrollFor.has(event.subjectId)) throw new Error("급여 시험 처리 실패");
+    received.payroll.push(event);
+  },
+  { module: "payroll" },
+);
 beforeEach(() => {
   received.onboarding = [];
   received.payroll = [];
@@ -59,6 +68,7 @@ beforeEach(() => {
 
 async function setup(opts: { timezone?: string } = {}) {
   const company = await setupCompany(testDb.db, "회사", opts);
+  await subscribeForTest(testDb.db, company.tenantId);
   const { codes, tenantId } = company;
   const sys = <T>(fn: (tx: Tx) => Promise<T>, today = TODAY) =>
     withContext(testDb.db, tenantId, SYSTEM, fn, { today });

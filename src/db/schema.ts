@@ -2,3 +2,4 @@
 export * from "@/modules/auth/schema";
 export * from "@/modules/core-hr/schema";
 export * from "@/modules/events/schema";
+export * from "@/modules/subscription/schema";

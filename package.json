@@ -14,12 +14,13 @@
     "db:migrate": "tsx scripts/db-migrate.mts",
     "db:seed": "tsx scripts/db-seed.mts",
     "events:daily": "tsx scripts/events-daily.mts",
+    "subscription": "tsx scripts/subscription.mts",
     "migration:sample": "tsx scripts/migration-demo.mts standard 50",
     "migration:demo": "tsx scripts/migration-demo.mts",
     "deps:check": "tsx scripts/deps-check.mts"
   },
   "dependencies": {
-    "@electric-sql/pglite": "^0.5.13",
+    "@electric-sql/pglite": "^0.5.14",
     "bcryptjs": "^3.0.3",
     "drizzle-orm": "^0.45.4",
     "exceljs": "^4.4.0",
