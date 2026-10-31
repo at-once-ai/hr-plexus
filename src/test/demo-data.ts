@@ -73,6 +73,10 @@ const addDays = (date: string, n: number) => {
   return iso(d);
 };
 
+// 시연 사원의 이름(앞 180명은 겹치지 않음)
+export const demoName = (i: number) =>
+  `${SURNAMES[i % SURNAMES.length]}${GIVEN[Math.floor(i / SURNAMES.length) % GIVEN.length]}${i >= 180 ? i : ""}`;
+
 // 시연 사원의 입사일(표준 이관 파일과 같은 규칙)
 const demoHire = (i: number) => new Date(Date.UTC(2006 + (i % 20), i % 12, 1 + (i % 28)));
 
@@ -130,7 +134,7 @@ export function demoStandardData(n = 1000): SampleData {
     const hire = demoHire(i);
     employees.push([
       null,
-      `${SURNAMES[i % SURNAMES.length]}${GIVEN[Math.floor(i / SURNAMES.length) % GIVEN.length]}${i >= 180 ? i : ""}`,
+      demoName(i),
       hire,
       org,
       grade,
@@ -172,7 +176,10 @@ export type DemoBase = {
   }[];
 };
 
-export function demoHistoryData(base: DemoBase, retireeCount = 200): HistoryData {
+export function demoHistoryData(
+  base: DemoBase,
+  retireeCount = 200,
+): HistoryData & { retireeRefs: string[] } {
   const lastDay = addDays(base.baseDate, -1);
   const codes: HistoryData["codes"] = [["직급", "G0", "주임", null, null, "2015-12-31"]];
 
@@ -208,13 +215,23 @@ export function demoHistoryData(base: DemoBase, retireeCount = 200): HistoryData
   );
 
   // 퇴사자: 없어진 조직에서 일하다 그 조직이 없어지기 전에 퇴사(절반은 지금 조직으로 옮긴 뒤 퇴사)
+  // 퇴사자 사번은 비워 자동 생성(입사연도 + 그 해 순번, 기존 사번 다음). 발령 이력에서는 "사번 이름"으로 고른다
   const retirees: Cell[][] = [];
   const appointments: Cell[][] = [];
+  const retireeHire = (i: number) =>
+    addDays(pastOrgs[i % pastOrgs.length][1] as string, 30 + (i % 200));
+  const retireeNos = autoEmpNosByDate(
+    base.employees.map((e) => e.empNo),
+    Array.from({ length: retireeCount }, (_, i) => retireeHire(i)),
+  );
+  const retireeRefs: string[] = [];
   for (let i = 0; i < retireeCount; i++) {
     const p = i % pastOrgs.length;
-    const [, from, to, parent] = pastOrgs[p] as string[];
-    const empNo = `X${String(i + 1).padStart(4, "0")}`;
-    const hire = addDays(from, 30 + (i % 200));
+    const [, , to, parent] = pastOrgs[p] as string[];
+    const name = `${SURNAMES[i % SURNAMES.length]}퇴사${i + 1}`;
+    const empNo = `${retireeNos[i]} ${name}`;
+    retireeRefs.push(empNo);
+    const hire = retireeHire(i);
     const close = to;
     const job =
       parent === "개발본부" || p === 2
@@ -222,7 +239,7 @@ export function demoHistoryData(base: DemoBase, retireeCount = 200): HistoryData
         : parent === "생산본부"
           ? "생산"
           : "영업";
-    retirees.push([empNo, `${SURNAMES[i % SURNAMES.length]}퇴사${i + 1}`, hire]);
+    retirees.push([null, name, hire]);
     appointments.push([
       empNo,
       hire,
@@ -318,5 +335,5 @@ export function demoHistoryData(base: DemoBase, retireeCount = 200): HistoryData
   const concurrents: Cell[][] = base.employees.flatMap((e) =>
     e.concurrents.map((c) => [e.empNo, c.org, c.duty, "2025-03-01", null]),
   );
-  return { codes, pastOrgs, orgHistory, retirees, appointments, concurrents };
+  return { codes, pastOrgs, orgHistory, retirees, appointments, concurrents, retireeRefs };
 }

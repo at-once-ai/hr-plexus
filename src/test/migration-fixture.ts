@@ -159,7 +159,8 @@ export function fillSheet(
     values.forEach((v, j) => {
       const col = position.get(columns[j]);
       if (!col) throw new Error(`${sheet} 시트에 "${columns[j]}" 열이 없습니다.`);
-      ws.getCell(i + 2, col).value = v;
+      // 비운 칸은 그대로 둔다: 템플릿의 사번 수식 등이 남아 엑셀에서 열면 자동 값이 보인다
+      if (v !== null && v !== undefined) ws.getCell(i + 2, col).value = v;
     });
   });
 }
