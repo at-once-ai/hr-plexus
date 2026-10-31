@@ -40,7 +40,15 @@ export const LABEL_COLUMN = "고르는 이름";
 export const CODE_SHOW_COLUMN = "코드 표시";
 // 사번 수식이 쓰는 입사연도(숨김, v1.17)
 export const YEAR_COLUMN = "입사연도";
-export const HIDDEN_COLUMNS = [PATH_COLUMN, LABEL_COLUMN, CODE_SHOW_COLUMN, YEAR_COLUMN] as const;
+// 다른 시트에서 사원을 고르는 "사번 이름"(숨김, v1.18)
+export const PERSON_COLUMN = "고르는 사원";
+export const HIDDEN_COLUMNS = [
+  PATH_COLUMN,
+  LABEL_COLUMN,
+  CODE_SHOW_COLUMN,
+  YEAR_COLUMN,
+  PERSON_COLUMN,
+] as const;
 // 고른 조직 옆에 수식으로 보이는 칸: 열 이름 → 고른 조직 칸
 export const ORG_CODE_OF: Record<string, string> = {
   "상위 조직 코드": "상위 조직",

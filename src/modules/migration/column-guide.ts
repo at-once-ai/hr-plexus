@@ -81,7 +81,7 @@ export const GUIDES: Record<string, ColumnGuide> = {
     "복직 예정일": ["선택", "휴직자만 2027-01-01"],
   },
   [SHEET.concurrents]: {
-    사번: ["필수", "E0001"],
+    사번: ["필수", "20150001 김민준 (사원 시트에서 고르기, 사번만 적어도 됨)"],
     "겸직 조직": ["필수", "신사업TFT"],
     "겸직 조직 코드": CODE_SHOWN,
     직책: ["선택", "팀장"],
@@ -120,7 +120,7 @@ export const HISTORY_GUIDES: Record<string, ColumnGuide> = {
     입사일: ["필수", "2016-03-01"],
   },
   [HISTORY_SHEET.appointments]: {
-    사번: ["필수", "E0001"],
+    사번: ["필수", "재직자는 사번 E0001 / 퇴사자는 고르기 20160001 홍길동"],
     효력일: ["필수", "2019-01-01"],
     구분: ["필수", "입사 / 발령 / 휴직 / 복직 / 퇴사"],
     "소속 조직": ["선택", "입사는 필수 경영지원본부 > 재무팀"],
@@ -133,7 +133,7 @@ export const HISTORY_GUIDES: Record<string, ColumnGuide> = {
     고용형태: ["선택", "입사는 필수 정규직"],
   },
   [HISTORY_SHEET.concurrents]: {
-    사번: ["필수", "E0002"],
+    사번: ["필수", "재직자는 사번 E0002 / 퇴사자는 고르기 20160001 홍길동"],
     "겸직 조직": ["필수", "[과거] 기획실"],
     "겸직 조직 코드": CODE_SHOWN,
     "현재/과거": SIDE,

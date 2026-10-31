@@ -13,7 +13,7 @@ import { recordCancelEvents, recordConfirmEvents } from "./change-events";
 import { listCodes } from "./codes";
 import { addDays } from "./dates";
 import { CoreHrError, checkLengths } from "./errors";
-import { assignOrgCodes, autoEmpNos, existingEmpNos } from "./org-codes";
+import { assignOrgCodes, autoEmpNosByDate, existingEmpNos } from "./org-codes";
 import { type EmployeeState, loadEmployeeStates, loadOrgStates, type OrgState } from "./queries";
 import { changes, empFacts, employees, organizations, orgFacts } from "./schema";
 import type { Tx } from "./tenant";
@@ -151,10 +151,11 @@ export async function addHires(tx: Tx, changeId: string, inputs: HireInput[]) {
   }
   const hireDates = inputs.map((i) => i.hireDate ?? change.effectiveDate);
   const missing = inputs.flatMap((i, n) => (i.empNo ? [] : [n]));
+  // 사번을 비운 사원은 입사일 순서로(같은 날은 입력 순서) 그 해 순번을 매긴다(PRD 14.4-9)
   const auto = missing.length
-    ? autoEmpNos(
+    ? autoEmpNosByDate(
         [...(await existingEmpNos(tx)), ...inputs.flatMap((i) => (i.empNo ? [i.empNo] : []))],
-        missing.map((n) => Number(hireDates[n].slice(0, 4))),
+        missing.map((n) => hireDates[n]),
       )
     : [];
   const empNos = inputs.map((i) => i.empNo || (auto.shift() as string));

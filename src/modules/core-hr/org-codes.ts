@@ -47,7 +47,24 @@ export const autoCodes = (used: Iterable<string>, count: number) =>
 export const autoCodeOf = (kind: CodeKind, used: Iterable<string>, count: number) =>
   nextNumbers(used, CODE_PREFIX[kind].prefix, 3, count);
 
-// 사번: 입사연도마다 순번을 따로 센다. years는 사원마다의 입사연도(순서대로)
+// 여러 명의 사번: 입사일 순서로(같은 날은 입력 순서) 그 해 순번을 매긴다(PRD 14.4-9 v1.18).
+// 결과는 입력 순서대로
+export function autoEmpNosByDate(used: Iterable<string>, hireDates: string[]) {
+  const order = hireDates
+    .map((date, i) => ({ date, i }))
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.i - b.i));
+  const numbers = autoEmpNos(
+    used,
+    order.map((o) => Number(o.date.slice(0, 4))),
+  );
+  const result: string[] = new Array(hireDates.length);
+  order.forEach((o, n) => {
+    result[o.i] = numbers[n];
+  });
+  return result;
+}
+
+// 사번: 입사연도마다 순번을 따로 센다. years는 사원마다의 입사연도(이 순서대로 번호를 매김)
 export function autoEmpNos(used: Iterable<string>, years: number[]) {
   const list = [...used];
   const next = new Map<number, number>();

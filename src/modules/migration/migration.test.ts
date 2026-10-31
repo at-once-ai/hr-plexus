@@ -365,6 +365,55 @@ describe("가-3. 코드·사번 자동 부여 (PRD v1.17)", () => {
     expect(byNo("E0004")).toBeDefined(); // 적은 사번은 그대로
   });
 
+  it("사번은 같은 해 안에서 입사일 순서로 매기고, 입사일이 같으면 행 순서로 매긴다 (v1.18)", async () => {
+    const c = await setup();
+    const file = await fileWith((d) => {
+      // 2024년 입사자 넷을 행 순서와 다른 입사일로: 3번째 행이 가장 빠르고, 1·4번째 행은 같은 날
+      const dates = ["2024-05-01", "2024-09-01", "2024-01-15", "2024-05-01"];
+      dates.forEach((date, i) => {
+        d.employees[i][2] = date;
+        d.employees[i][0] = null;
+      });
+      d.concurrents[0][0] = "20240002"; // 첫 사원(5월 1일, 같은 날 중 위쪽)
+    }, 10);
+    const result = await apply(c, file);
+    expect(result.errors).toEqual([]);
+    const people = await c.run((tx) => employeesAsOf(tx, BASE_DATE));
+    const no = (name: string) => people.find((p) => p.name === name)?.empNo;
+    const data = sampleData(10);
+    expect([0, 1, 2, 3].map((i) => no(data.employees[i][1] as string))).toEqual([
+      "20240002",
+      "20240004",
+      "20240001",
+      "20240003",
+    ]);
+    expect(people.find((p) => p.empNo === "20240002")?.concurrents).toHaveLength(1);
+  });
+
+  it('겸직 시트에서 "사번 이름"으로 고르면 이름을 확인하고, 사번이 밀려 이름이 다르면 사번 불일치 오류가 난다 (v1.18)', async () => {
+    const c = await setup();
+    const data = sampleData(10);
+    const first = data.employees[0][1] as string;
+    const second = data.employees[1][1] as string;
+    const good = await validate(
+      c,
+      await fileWith((d) => {
+        d.concurrents[0][0] = `E0001 ${first}`;
+      }, 10),
+    );
+    expect(good.errors).toEqual([]);
+    const bad = await validate(
+      c,
+      await fileWith((d) => {
+        d.concurrents[0][0] = `E0001 ${second}`;
+      }, 10),
+    );
+    expect(bad.errors.map((e) => [e.sheet, e.row, e.column, e.message.split(":")[0]])).toEqual([
+      ["겸직", 2, "사번", "사번 불일치"],
+    ]);
+    expect(bad.errors[0].message).toContain(`이름은 ${first}인데 "${second}"`);
+  });
+
   it("템플릿의 사번 칸에는 입사일로 사번을 만드는 수식이 있고, 코드 머리말에 접두어의 영문 뜻이, 안내 시트에 자동 번호 규칙이 있으며 글씨는 9포인트다", async () => {
     const c = await setup();
     const file = await c.asAdmin((tx) => migrationTemplate(tx));
@@ -378,7 +427,17 @@ describe("가-3. 코드·사번 자동 부여 (PRD v1.17)", () => {
       'IF(C2="","",IFERROR(YEAR(C2),""))',
     );
     expect((employees.getCell(3, 1).value as { formula: string }).formula).toBe(
-      'IF(M3="","",M3&TEXT(COUNTIF($M$2:M3,M3),"0000"))',
+      'IF(M3="","",M3&TEXT(COUNTIFS($M$2:$M$5001,M3,$C$2:$C$5001,"<"&C3)+COUNTIFS($M$2:M3,M3,$C$2:C3,C3),"0000"))',
+    );
+    // 다른 시트에서 사원을 고르는 "사번 이름"(숨김)과 겸직 시트의 드롭다운
+    expect(employees.getCell(1, 14).value).toBe("고르는 사원");
+    expect(employees.getColumn(14).hidden).toBe(true);
+    expect((employees.getCell(2, 14).value as { formula: string }).formula).toBe(
+      'IF(OR(A2="",B2=""),"",A2&" "&B2)',
+    );
+    const concurrentSheet = wb.getWorksheet("겸직") as ExcelJS.Worksheet;
+    expect(concurrentSheet.getCell(2, 1).dataValidation?.formulae?.[0]).toBe(
+      `OFFSET('사원'!$N$2,0,0,MAX(1,COUNTIF('사원'!$N$2:$N$5001,"?*")),1)`,
     );
     expect(employees.getCell(1, 2).font?.size).toBe(9);
     const codes = wb.getWorksheet("코드표") as ExcelJS.Worksheet;
@@ -568,14 +627,14 @@ describe("나. 검증 (오류가 있으면 아무것도 반영되지 않는다)"
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(annotated as unknown as ArrayBuffer);
     const ws = wb.getWorksheet("사원") as ExcelJS.Worksheet;
-    // 숨긴 입사연도 열(13열) 다음에 붙는다
-    expect(ws.getCell(1, 14).value).toBe("오류");
+    // 숨긴 입사연도·고르는 사원 열(13·14열) 다음에 붙는다
+    expect(ws.getCell(1, 15).value).toBe("오류");
     expect(ws.getCell(2, 1).value).toBe("E0001"); // 원본 내용 그대로
-    expect(String(ws.getCell(2, 14).value).split("\n")).toEqual([
+    expect(String(ws.getCell(2, 15).value).split("\n")).toEqual([
       "[입사일] 날짜 형식: 2024-03-01처럼 실제 있는 날짜로 적으세요.",
       '[직급] 코드 없음: 코드표에 없는 직급입니다("이사").',
     ]);
-    expect(ws.getCell(3, 14).value).toBeNull();
+    expect(ws.getCell(3, 15).value).toBeNull();
     const list = wb.getWorksheet("오류 목록") as ExcelJS.Worksheet;
     expect(list.rowCount).toBe(3);
 
@@ -592,8 +651,8 @@ describe("나. 검증 (오류가 있으면 아무것도 반영되지 않는다)"
     const c = await setup();
     const file = await makeFile(sampleData(10), (wb) => {
       const ws = wb.getWorksheet("사원") as ExcelJS.Worksheet;
-      ws.getCell(1, 14).value = "메모";
-      ws.getCell(2, 14).value = "비고 내용";
+      ws.getCell(1, 16).value = "메모";
+      ws.getCell(2, 16).value = "비고 내용";
     });
     const result = await validate(c, file);
     expect(result.ok).toBe(true);

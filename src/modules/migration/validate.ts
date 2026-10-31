@@ -1,6 +1,6 @@
 import { LIMITS, tooLongMessage } from "@/lib/input";
 import { orgCodeProblem } from "@/modules/core-hr";
-import { fillCodes, fillEmpNos } from "./auto-numbers";
+import { fillCodes, fillEmpNos, personMismatch, splitPersons } from "./auto-numbers";
 import { AUTO_CODE, NOT_IN_LIST, orgPath } from "./org-labels";
 import {
   type CodeKind,
@@ -436,6 +436,9 @@ export function validatePlan(
   }
 
   // ---- 겸직 ----
+  // 사원은 "사번 이름"으로 고를 수 있다. 사번만 남기고 이름은 확인한다(v1.18)
+  const writtenNames = splitPersons(parsed.concurrents);
+  const nameOf = new Map(plan.employees.map((e) => [e.empNo, e.name]));
   duplicates(
     parsed.concurrents,
     (r) =>
@@ -452,6 +455,8 @@ export function validatePlan(
   );
   for (const r of parsed.concurrents) {
     const empNo = text(r.cells.사번);
+    const mismatch = personMismatch(empNo, writtenNames.get(r.row), nameOf.get(empNo));
+    if (mismatch) issue(SHEET.concurrents, r.row, "사번", mismatch);
     if (!empNo) issue(SHEET.concurrents, r.row, "사번", "필수값 없음: 사번을 적으세요.");
     else if (!empNos.has(empNo)) {
       issue(

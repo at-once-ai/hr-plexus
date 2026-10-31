@@ -274,7 +274,10 @@ export async function buildHistoryTemplate(input: {
   [...input.empNoOffsets].sort().forEach(([year, last], i) => {
     base.getRow(i + 2).values = [year, last];
   });
-  empNoColumn(retirees, RETIREE_COLUMNS, MAX_RETIREES + 1, HISTORY_SHEET.empNoBase);
+  // 발령·겸직 이력에서 퇴사자를 "사번 이름"으로 고르는 목록(재직자는 사번을 적음)
+  const persons = range(
+    empNoColumn(retirees, RETIREE_COLUMNS, MAX_RETIREES + 1, HISTORY_SHEET.empNoBase),
+  );
   dateColumns(retirees, RETIREE_COLUMNS, ["입사일"]);
 
   const appLast = MAX_APPOINTMENTS + 1;
@@ -285,6 +288,7 @@ export async function buildHistoryTemplate(input: {
     G.appointments,
   );
   appointments.getColumn(1).numFmt = "@";
+  addList(appointments, 1, appLast, persons, false);
   addList(appointments, 3, appLast, list(Object.keys(APPOINTMENT_KIND)));
   sideColumns(appointments, APPOINTMENT_COLUMNS, "소속 조직", appLast, FORMULA_ROWS.appointments);
   APPOINTMENT_COLUMNS.forEach((name, i) => {
@@ -302,6 +306,7 @@ export async function buildHistoryTemplate(input: {
     G.concurrents,
   );
   concurrents.getColumn(1).numFmt = "@";
+  addList(concurrents, 1, concurrentLast, persons, false);
   sideColumns(
     concurrents,
     CONCURRENT_HISTORY_COLUMNS,

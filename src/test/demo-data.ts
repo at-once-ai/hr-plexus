@@ -1,3 +1,4 @@
+import { autoEmpNosByDate } from "@/modules/core-hr";
 import { pastOrgLabels } from "@/modules/migration/org-labels";
 import type { HistoryData } from "./history-fixture";
 import type { SampleData } from "./migration-fixture";
@@ -75,15 +76,12 @@ const addDays = (date: string, n: number) => {
 // 시연 사원의 입사일(표준 이관 파일과 같은 규칙)
 const demoHire = (i: number) => new Date(Date.UTC(2006 + (i % 20), i % 12, 1 + (i % 28)));
 
-// 사번을 비운 시연 사원들이 받을 사번(입사연도 + 그 해 순번, 파일 순서대로)
+// 사번을 비운 시연 사원들이 받을 사번(입사연도 + 그 해 순번, 입사일 순서·같은 날은 행 순서)
 export function demoEmpNos(n: number) {
-  const count = new Map<number, number>();
-  return Array.from({ length: n }, (_, i) => {
-    const year = demoHire(i).getUTCFullYear();
-    const seq = (count.get(year) ?? 0) + 1;
-    count.set(year, seq);
-    return `${year}${String(seq).padStart(4, "0")}`;
-  });
+  return autoEmpNosByDate(
+    [],
+    Array.from({ length: n }, (_, i) => demoHire(i).toISOString().slice(0, 10)),
+  );
 }
 
 export function demoStandardData(n = 1000): SampleData {
@@ -145,8 +143,9 @@ export function demoStandardData(n = 1000): SampleData {
     ]);
   }
   // TFT는 겸직으로만 운영(본부장들이 겸직)
+  // 겸직 시트에서는 사원을 "사번 이름"으로 고른다(PRD v1.18)
   const concurrents: Cell[][] = DIVISIONS.slice(0, 4).map((_, i) => [
-    demoEmpNos(n)[i],
+    `${demoEmpNos(n)[i]} ${employees[i][1]}`,
     TFT,
     i === 0 ? "팀장" : "파트원",
     "2027-06-30",

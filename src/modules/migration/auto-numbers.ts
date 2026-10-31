@@ -2,28 +2,27 @@ import { autoCodeOf, autoEmpNos } from "@/modules/core-hr";
 import type { CodeKind } from "./sheets";
 import { type CodeRow, dateValue, type Row, text } from "./workbook";
 
-// 엑셀 사번 칸 수식과 같은 규칙으로 빈 사번을 채운다(PRD 14.4-9 v1.17).
-// 사번 = 입사연도 4자리 + (그 해에 이미 쓴 가장 큰 순번 + 이 시트에서 그 행까지 같은 입사연도인 행 수).
+// 엑셀 사번 칸 수식과 같은 규칙으로 빈 사번을 채운다(PRD 14.4-9 v1.18).
+// 사번 = 입사연도 4자리 + (그 해에 이미 쓴 가장 큰 순번 + 같은 해 행 중 입사일이 더 빠른 행 수
+//        + 입사일이 같은 행 중 위쪽 행 수 + 1). 즉 같은 해 행을 입사일 순서(같은 날은 행 순서)로 줄 세운 순번.
 // 엑셀이 저장한 수식 결과가 있으면 그 값이 사번 칸에 들어 있어 그대로 쓰이고, 결과가 없는 파일(다른
-// 프로그램으로 만든 파일)도 같은 값이 나온다. 채운 행 번호를 돌려준다.
+// 프로그램으로 만든 파일)도 같은 값이 나온다. 직접 적은 사번 행도 줄에 들어간다(수식과 같음). 채운 행 번호를 돌려준다.
 export function fillEmpNos(rows: Row[], used: Iterable<string>) {
   const usedList = [...used];
-  const offset = new Map<number, number>();
-  const count = new Map<number, number>();
   const filled = new Set<number>();
-  for (const r of rows) {
+  const dated = rows.flatMap((r) => {
     const hire = dateValue(r.cells.입사일);
-    if (!hire) continue;
-    const year = Number(hire.slice(0, 4));
-    if (!offset.has(year)) {
-      // 그 해에 이미 쓴 가장 큰 순번(없으면 0)
-      offset.set(year, Number(autoEmpNos(usedList, [year])[0].slice(4)) - 1);
-    }
-    const n = (count.get(year) ?? 0) + 1;
-    count.set(year, n);
-    if (text(r.cells.사번)) continue;
-    r.cells.사번 = `${year}${String((offset.get(year) as number) + n).padStart(4, "0")}`;
-    filled.add(r.row);
+    return hire ? [{ r, hire, year: Number(hire.slice(0, 4)) }] : [];
+  });
+  for (const [year, list] of Map.groupBy(dated, (d) => d.year)) {
+    // 그 해에 이미 쓴 가장 큰 순번(없으면 0)
+    const offset = Number(autoEmpNos(usedList, [year])[0].slice(4)) - 1;
+    list.sort((a, b) => (a.hire < b.hire ? -1 : a.hire > b.hire ? 1 : a.r.row - b.r.row));
+    list.forEach((d, i) => {
+      if (text(d.r.cells.사번)) return;
+      d.r.cells.사번 = `${year}${String(offset + i + 1).padStart(4, "0")}`;
+      filled.add(d.r.row);
+    });
   }
   return filled;
 }
@@ -64,4 +63,27 @@ export function fillCodes(
     }
   }
   return filled;
+}
+
+// "사번 이름"(예: 20260002 이영희)으로 고른 칸을 사번만 남기고, 확인할 이름을 돌려준다(PRD 14.4-12 v1.18).
+// 사번만 적은 칸은 그대로 두고 이름 확인을 하지 않는다. "사번 이름"은 입력·확인용이며 저장하지 않는다.
+export function splitPersons(rows: Row[]) {
+  const names = new Map<number, string>();
+  for (const r of rows) {
+    const m = /^(\S+)\s+(.+)$/.exec(text(r.cells.사번));
+    if (!m) continue;
+    r.cells.사번 = m[1];
+    names.set(r.row, m[2].trim());
+  }
+  return names;
+}
+
+// 고른 "사번 이름"의 이름이 그 사번 사원의 이름과 같은지. 다르면 오류 문구
+export function personMismatch(
+  empNo: string,
+  written: string | undefined,
+  actual: string | undefined,
+) {
+  if (!written || actual === undefined || written === actual) return null;
+  return `사번 불일치: "${empNo}"의 이름은 ${actual}인데 "${written}"(으)로 적혀 있습니다. 사원 시트에 사원을 더해 자동 사번이 바뀌었을 수 있으니 드롭다운에서 다시 고르세요.`;
 }

@@ -265,6 +265,29 @@ describe("가-2. 이름으로 고르기 (PRD v1.14)", () => {
   });
 });
 
+describe("가-4. 사원 고르기 (PRD v1.18)", () => {
+  it('발령 이력에서 퇴사자를 "사번 이름"으로 고르면 이름을 확인하고, 다르면 사번 불일치 오류가 난다', async () => {
+    const c = await setup();
+    let ok = 0;
+    let wrong = 0;
+    const file = await fileWith(c, (d) => {
+      ok = rowOf(d.appointments, (r) => r[0] === "R001" && r[2] === "입사");
+      d.appointments[ok - 2][0] = "R001 한퇴사1";
+      wrong = rowOf(d.appointments, (r) => r[0] === "R002" && r[2] === "입사");
+      d.appointments[wrong - 2][0] = "R002 한퇴사1";
+      // 재직자도 "사번 이름"으로 적으면 확인한다
+      const e1 = rowOf(d.appointments, (r) => r[0] === "E0001" && r[2] === "입사");
+      d.appointments[e1 - 2][0] = "E0001 아무개";
+    });
+    const result = await validate(c, file);
+    expect(
+      result.errors.filter((e) => e.message.startsWith("사번 불일치")).map((e) => e.row).length,
+    ).toBe(2);
+    expect(at(result.errors, S.appointments, ok)).toEqual([]);
+    expect(prefixes(at(result.errors, S.appointments, wrong))).toEqual(["사번 불일치"]);
+  });
+});
+
 describe("나. 기본 검증 (표준 이관과 같은 규칙, 오류가 있으면 아무것도 반영되지 않는다)", () => {
   it("필수값이 빠진 행, 사번 중복, 없는 코드·조직은 시트·행 번호·열과 함께 오류가 난다", async () => {
     const c = await setup();

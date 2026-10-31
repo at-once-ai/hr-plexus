@@ -26,6 +26,7 @@ import {
   MAX_ORGS,
   ORG_COLUMNS,
   ORG_KIND,
+  PERSON_COLUMN,
   SHEET,
   STATUS,
   YEAR_COLUMN,
@@ -125,7 +126,8 @@ export function styleHeader(cell: ExcelJS.Cell, column: string, guide?: [Need, s
 }
 
 // 사번 칸: 입사일을 적으면 "입사연도 + 그 해 순번"이 보이는 수식(v1.17). 직접 적으면 그 값을 쓴다.
-// 숨긴 "입사연도" 열로 같은 해 행 수를 센다. base: 해마다 이미 쓴 가장 큰 순번이 있는 숨긴 시트
+// 순번은 같은 해 행 중 입사일이 더 빠른 행 수 + 입사일이 같은 위쪽 행 수 + 1(입사일 순서, v1.18).
+// 숨긴 "입사연도" 열로 같은 해를 가린다. base: 해마다 이미 쓴 가장 큰 순번이 있는 숨긴 시트
 export function empNoColumn(
   ws: ExcelJS.Worksheet,
   columns: readonly string[],
@@ -133,20 +135,33 @@ export function empNoColumn(
   base?: string,
 ) {
   const no = columnLetter(columns.indexOf("사번") + 1);
+  const name = columnLetter(columns.indexOf("이름") + 1);
   const hire = columnLetter(columns.indexOf("입사일") + 1);
   const year = columnLetter(columns.length + 1);
+  const person = columnLetter(columns.length + 2);
   styleHeader(ws.getCell(`${year}1`), YEAR_COLUMN);
+  styleHeader(ws.getCell(`${person}1`), PERSON_COLUMN);
   ws.getColumn(year).hidden = true;
+  ws.getColumn(person).hidden = true;
   const offset = (r: number) =>
     base ? `IFERROR(VLOOKUP(${year}${r},'${base}'!$A:$B,2,FALSE),0)+` : "";
+  const years = `$${year}$2:$${year}$${lastRow}`;
+  const hires = `$${hire}$2:$${hire}$${lastRow}`;
   for (let r = 2; r <= lastRow; r++) {
     ws.getCell(`${year}${r}`).value = {
       formula: `IF(${hire}${r}="","",IFERROR(YEAR(${hire}${r}),""))`,
     };
+    const earlier = `COUNTIFS(${years},${year}${r},${hires},"<"&${hire}${r})`;
+    const sameDayAbove = `COUNTIFS($${year}$2:${year}${r},${year}${r},$${hire}$2:${hire}${r},${hire}${r})`;
     ws.getCell(`${no}${r}`).value = {
-      formula: `IF(${year}${r}="","",${year}${r}&TEXT(${offset(r)}COUNTIF($${year}$2:${year}${r},${year}${r}),"0000"))`,
+      formula: `IF(${year}${r}="","",${year}${r}&TEXT(${offset(r)}${earlier}+${sameDayAbove},"0000"))`,
+    };
+    ws.getCell(`${person}${r}`).value = {
+      formula: `IF(OR(${no}${r}="",${name}${r}=""),"",${no}${r}&" "&${name}${r})`,
     };
   }
+  // 다른 시트의 사원 드롭다운이 가리킬 범위
+  return filledRange(ws.name, person, 2, lastRow);
 }
 
 export function headerSheet(
@@ -276,7 +291,7 @@ export async function buildTemplate(): Promise<Buffer> {
   const employees = headerSheet(wb, SHEET.employees, EMPLOYEE_COLUMNS, GUIDES[SHEET.employees]);
   employees.getColumn(1).numFmt = "@";
   // 이관은 비어 있는 고객사만 하므로 그 해 순번은 1부터
-  empNoColumn(employees, EMPLOYEE_COLUMNS, empLast);
+  const persons = range(empNoColumn(employees, EMPLOYEE_COLUMNS, empLast));
   EMPLOYEE_COLUMNS.forEach((name, i) => {
     const kind = EMPLOYEE_CODE_COLUMNS[name];
     if (kind) addList(employees, i + 1, empLast, range(codeNameRange(kind)));
@@ -300,6 +315,8 @@ export async function buildTemplate(): Promise<Buffer> {
     GUIDES[SHEET.concurrents],
   );
   concurrents.getColumn(1).numFmt = "@";
+  // 사원은 "사번 이름"으로 고른다(사번만 적어도 됨)
+  addList(concurrents, 1, empLast, persons, false);
   addList(concurrents, 2, empLast, orgNames);
   formulaColumn(concurrents, CONCURRENT_COLUMNS, "겸직 조직 코드", empLast, codeOf("B"));
   addList(

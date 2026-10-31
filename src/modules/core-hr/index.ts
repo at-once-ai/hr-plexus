@@ -43,6 +43,7 @@ export {
   autoCodeOf,
   autoCodes,
   autoEmpNos,
+  autoEmpNosByDate,
   CODE_PREFIX,
   existingEmpNos,
   existingOrgCodes,

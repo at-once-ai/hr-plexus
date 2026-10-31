@@ -1,6 +1,6 @@
 import { LIMITS, tooLongMessage } from "@/lib/input";
 import { orgCodeProblem } from "@/modules/core-hr";
-import { fillCodes, fillEmpNos } from "./auto-numbers";
+import { fillCodes, fillEmpNos, personMismatch, splitPersons } from "./auto-numbers";
 import { AUTO_CODE, NOT_IN_LIST, pastOrgLabels } from "./org-labels";
 import {
   APPOINTMENT_KIND,
@@ -833,6 +833,19 @@ export function validateHistory(
       retirees.set(empNo, { row: r.row, name: text(r.cells.이름), hireDate });
     }
   }
+
+  // 사원은 "사번 이름"으로 고를 수 있다. 사번만 남기고 이름은 확인한다(v1.18)
+  const personName = (empNo: string) => current.get(empNo)?.name ?? retirees.get(empNo)?.name;
+  const checkPersons = (sheet: string, rows: Row[]) => {
+    const written = splitPersons(rows);
+    for (const r of rows) {
+      const empNo = text(r.cells.사번);
+      const mismatch = personMismatch(empNo, written.get(r.row), personName(empNo));
+      if (mismatch) issue(sheet, r.row, "사번", mismatch);
+    }
+  };
+  checkPersons(S.appointments, parsed.appointments);
+  checkPersons(S.concurrents, parsed.concurrents);
 
   // ---- 발령 이력 ----
   type AppRow = {
