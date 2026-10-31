@@ -1,5 +1,6 @@
 import { LIMITS, tooLongMessage } from "@/lib/input";
 import { orgCodeProblem } from "@/modules/core-hr";
+import { fillCodes, fillEmpNos } from "./auto-numbers";
 import { AUTO_CODE, NOT_IN_LIST, orgPath } from "./org-labels";
 import {
   type CodeKind,
@@ -72,7 +73,12 @@ const dayBefore = (date: string) => {
 
 export function validatePlan(
   parsed: ParsedFile,
-  opts: { baseDate: string; existingCodes: ExistingCode[]; orgCodes?: Set<string> },
+  opts: {
+    baseDate: string;
+    existingCodes: ExistingCode[];
+    orgCodes?: Set<string>;
+    empNos?: Set<string>;
+  },
 ): { errors: Issue[]; plan: Plan; summary: Summary } {
   const { baseDate } = opts;
   const errors: Issue[] = [];
@@ -151,9 +157,9 @@ export function validatePlan(
 
   // ---- 코드표 ----
   const plan: Plan = { codes: [], orgs: [], employees: [], concurrents: [] };
+  // 빈 코드는 종류별 접두어 + 순번으로 채운다(v1.17)
+  fillCodes(parsed.codes, opts.existingCodes);
   for (const c of parsed.codes) {
-    if (!c.code)
-      issue(SHEET.codes, c.row, `${LABEL[c.kind]} 코드`, "필수값 없음: 코드를 적으세요.");
     if (!c.name)
       issue(SHEET.codes, c.row, `${LABEL[c.kind]} 이름`, "필수값 없음: 이름을 적으세요.");
     if (c.leader && c.leader !== "예" && c.leader !== "아니오") {
@@ -353,6 +359,8 @@ export function validatePlan(
       `크기 제한: 사원은 ${MAX_EMPLOYEES.toLocaleString()}명까지 올릴 수 있습니다.`,
     );
   }
+  // 빈 사번은 입사연도 + 순번으로 채운다(v1.17, 엑셀 사번 칸 수식과 같은 규칙)
+  fillEmpNos(parsed.employees, opts.empNos ?? []);
   duplicates(
     parsed.employees,
     (r) => text(r.cells.사번),
@@ -360,7 +368,7 @@ export function validatePlan(
   );
   const empNos = new Set<string>();
   for (const r of parsed.employees) {
-    const required = ["사번", "이름", "입사일", "소속 조직", "재직 상태"];
+    const required = ["이름", "입사일", "소속 조직", "재직 상태"];
     for (const column of required) {
       if (text(r.cells[column]) === "") {
         issue(SHEET.employees, r.row, column, `필수값 없음: ${column}을(를) 적으세요.`);

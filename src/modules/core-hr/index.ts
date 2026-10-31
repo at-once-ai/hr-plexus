@@ -40,9 +40,14 @@ export {
   startHistory,
 } from "./history";
 export {
+  autoCodeOf,
   autoCodes,
+  autoEmpNos,
+  CODE_PREFIX,
+  existingEmpNos,
   existingOrgCodes,
   ORG_CODE_PATTERN,
+  ORG_PREFIX,
   orgCodeProblem,
   ROOT_ORG_CODE,
 } from "./org-codes";

@@ -170,9 +170,9 @@ describe("가-2. 조직 코드와 이름으로 고르기, 양식 편의 (PRD v1.
     const fill = (cell: ExcelJS.Cell) =>
       (cell.fill as ExcelJS.FillPattern | undefined)?.fgColor?.argb;
     const employees = wb.getWorksheet("사원") as ExcelJS.Worksheet;
-    expect(employees.getCell(1, 1).value).toBe("사번\n[필수]\n예) E0001");
+    expect(employees.getCell(1, 2).value).toBe("이름\n[필수]\n예) 김민준");
     expect(employees.getCell(1, 6).value).toBe("직급\n[선택]\n예) 과장");
-    expect([1, 6, 5].map((c) => fill(employees.getCell(1, c)))).toEqual([
+    expect([2, 6, 5].map((c) => fill(employees.getCell(1, c)))).toEqual([
       "FFFCE4D6",
       "FFDDEBF7",
       "FFE7E6E6",
@@ -184,7 +184,7 @@ describe("가-2. 조직 코드와 이름으로 고르기, 양식 편의 (PRD v1.
     expect(String(orgs.getCell(1, 1).value)).toContain("[선택]\n예) 비우면 자동 부여");
     // 코드표 머리말(2행)도 같은 방식
     const codes = wb.getWorksheet("코드표") as ExcelJS.Worksheet;
-    expect(codes.getCell(2, 1).value).toBe("코드\n[필수]\n예) G1");
+    expect(codes.getCell(2, 1).value).toBe("코드\n[선택]\n예) 비우면 자동 UNT001 (UNT=Unit)");
     // 안내 시트 맨 위 색 설명
     const guide = wb.getWorksheet("안내") as ExcelJS.Worksheet;
     expect([4, 5, 6].map((r) => [guide.getCell(r, 1).value, fill(guide.getCell(r, 1))])).toEqual([
@@ -318,17 +318,104 @@ describe("가-2. 조직 코드와 이름으로 고르기, 양식 편의 (PRD v1.
   });
 });
 
+describe("가-3. 코드·사번 자동 부여 (PRD v1.17)", () => {
+  it("코드표의 코드를 비우면 종류별 접두어 + 순번으로 자동으로 붙는다", async () => {
+    const c = await setup();
+    const file = await fileWith((d) => {
+      // 조직 단위는 모두 비우고, 직급은 대리(G2)만 남기고 비운다
+      for (const row of d.codes) {
+        if (row[0] === "조직 단위" || (row[0] === "직급" && row[2] !== "대리")) row[1] = "";
+      }
+    });
+    const result = await apply(c, file);
+    expect(result.errors).toEqual([]);
+    const codes = await c.run(async (tx) =>
+      Object.fromEntries(
+        (await listCodes(tx))
+          .filter((x) => x.kind === "org_unit" || x.kind === "grade")
+          .map((x) => [x.name, x.code]),
+      ),
+    );
+    expect(codes).toEqual({
+      본부: "UNT001",
+      실: "UNT002",
+      팀: "UNT003",
+      사원: "GRD001",
+      대리: "G2",
+      과장: "GRD002",
+      부장: "GRD003",
+    });
+  });
+
+  it("사번을 비우면 입사연도 4자리 + 그 해 순번으로 만들고, 겸직에서 그 사번을 쓸 수 있다", async () => {
+    const c = await setup();
+    const file = await fileWith((d) => {
+      // 첫 세 사원의 사번을 비운다. 둘째 사원은 첫 사원과 같은 2015년 입사
+      d.employees[1][2] = "2015-03-01";
+      for (const i of [0, 1, 2]) d.employees[i][0] = null;
+      d.concurrents[0][0] = "20150001"; // 첫 사원의 겸직
+    }, 10);
+    const result = await apply(c, file);
+    expect(result.errors).toEqual([]);
+    const people = await c.run((tx) => employeesAsOf(tx, BASE_DATE));
+    const byNo = (no: string) => people.find((p) => p.empNo === no);
+    expect(byNo("20150001")?.concurrents).toHaveLength(1);
+    expect(byNo("20150002")?.hireDate).toBe("2015-03-01");
+    expect(byNo("20170001")).toBeDefined(); // 셋째 사원(2017년 입사)
+    expect(byNo("E0004")).toBeDefined(); // 적은 사번은 그대로
+  });
+
+  it("템플릿의 사번 칸에는 입사일로 사번을 만드는 수식이 있고, 코드 머리말에 접두어의 영문 뜻이, 안내 시트에 자동 번호 규칙이 있으며 글씨는 9포인트다", async () => {
+    const c = await setup();
+    const file = await c.asAdmin((tx) => migrationTemplate(tx));
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(file as unknown as ArrayBuffer);
+    const employees = wb.getWorksheet("사원") as ExcelJS.Worksheet;
+    expect(String(employees.getCell(1, 1).value)).toContain("[선택]");
+    expect(employees.getCell(1, 13).value).toBe("입사연도");
+    expect(employees.getColumn(13).hidden).toBe(true);
+    expect((employees.getCell(2, 13).value as { formula: string }).formula).toBe(
+      'IF(C2="","",IFERROR(YEAR(C2),""))',
+    );
+    expect((employees.getCell(3, 1).value as { formula: string }).formula).toBe(
+      'IF(M3="","",M3&TEXT(COUNTIF($M$2:M3,M3),"0000"))',
+    );
+    expect(employees.getCell(1, 2).font?.size).toBe(9);
+    const codes = wb.getWorksheet("코드표") as ExcelJS.Worksheet;
+    const headers = (codes.getRow(2).values as string[]).filter((v) =>
+      String(v).startsWith("코드"),
+    );
+    expect(headers.map((h) => String(h).split("\n")[2])).toEqual([
+      "예) 비우면 자동 UNT001 (UNT=Unit)",
+      "예) 비우면 자동 GRD001 (GRD=Grade)",
+      "예) 비우면 자동 POS001 (POS=Position)",
+      "예) 비우면 자동 DTY001 (DTY=Duty)",
+      "예) 비우면 자동 JOB001 (JOB=Job)",
+      "예) 비우면 자동 EMP001 (EMP=Employment type)",
+    ]);
+    const guide = wb.getWorksheet("안내") as ExcelJS.Worksheet;
+    const lines: string[] = [];
+    guide.eachRow((row) => {
+      lines.push(String(row.getCell(1).value ?? ""));
+    });
+    expect(lines.join("\n")).toContain("ORG = Organization");
+    expect(lines.join("\n")).toContain("GRD = Grade");
+    expect(lines.join("\n")).toContain("20260001");
+    expect(guide.getCell(10, 1).font?.size).toBe(9);
+  });
+});
+
 describe("나. 검증 (오류가 있으면 아무것도 반영되지 않는다)", () => {
   it('사번·이름·입사일·소속이 빈 행은 시트·행 번호·열과 함께 "필수값 없음" 오류가 난다', async () => {
     const c = await setup();
     const file = await fileWith((d) => {
-      // 3번째 사원(엑셀 4행)의 사번·이름·입사일·소속을 비운다
+      // 3번째 사원(엑셀 4행)의 사번·이름·입사일·소속을 비운다.
+      // 사번은 비우면 입사일로 자동으로 만들지만(v1.17) 입사일도 비어 있으면 입사일 오류로 알린다
       d.employees[2].splice(0, 4, null, null, null, null);
     });
     const result = await validate(c, file);
     expect(result.ok).toBe(false);
     expect(at(result.errors, "사원", 4).map((e) => [e.column, e.message.split(":")[0]])).toEqual([
-      ["사번", "필수값 없음"],
       ["이름", "필수값 없음"],
       ["입사일", "필수값 없음"],
       ["소속 조직", "필수값 없음"],
@@ -481,13 +568,14 @@ describe("나. 검증 (오류가 있으면 아무것도 반영되지 않는다)"
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(annotated as unknown as ArrayBuffer);
     const ws = wb.getWorksheet("사원") as ExcelJS.Worksheet;
-    expect(ws.getCell(1, 13).value).toBe("오류");
+    // 숨긴 입사연도 열(13열) 다음에 붙는다
+    expect(ws.getCell(1, 14).value).toBe("오류");
     expect(ws.getCell(2, 1).value).toBe("E0001"); // 원본 내용 그대로
-    expect(String(ws.getCell(2, 13).value).split("\n")).toEqual([
+    expect(String(ws.getCell(2, 14).value).split("\n")).toEqual([
       "[입사일] 날짜 형식: 2024-03-01처럼 실제 있는 날짜로 적으세요.",
       '[직급] 코드 없음: 코드표에 없는 직급입니다("이사").',
     ]);
-    expect(ws.getCell(3, 13).value).toBeNull();
+    expect(ws.getCell(3, 14).value).toBeNull();
     const list = wb.getWorksheet("오류 목록") as ExcelJS.Worksheet;
     expect(list.rowCount).toBe(3);
 
@@ -504,8 +592,8 @@ describe("나. 검증 (오류가 있으면 아무것도 반영되지 않는다)"
     const c = await setup();
     const file = await makeFile(sampleData(10), (wb) => {
       const ws = wb.getWorksheet("사원") as ExcelJS.Worksheet;
-      ws.getCell(1, 13).value = "메모";
-      ws.getCell(2, 13).value = "비고 내용";
+      ws.getCell(1, 14).value = "메모";
+      ws.getCell(2, 14).value = "비고 내용";
     });
     const result = await validate(c, file);
     expect(result.ok).toBe(true);

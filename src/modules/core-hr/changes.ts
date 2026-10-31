@@ -13,7 +13,7 @@ import { recordCancelEvents, recordConfirmEvents } from "./change-events";
 import { listCodes } from "./codes";
 import { addDays } from "./dates";
 import { CoreHrError, checkLengths } from "./errors";
-import { assignOrgCodes } from "./org-codes";
+import { assignOrgCodes, autoEmpNos, existingEmpNos } from "./org-codes";
 import { type EmployeeState, loadEmployeeStates, loadOrgStates, type OrgState } from "./queries";
 import { changes, empFacts, employees, organizations, orgFacts } from "./schema";
 import type { Tx } from "./tenant";
@@ -121,7 +121,8 @@ const duplicateInChange = () =>
 // ---- 사원 등록(입사) ----
 
 export type HireInput = {
-  empNo: string;
+  // 비우면 입사연도 4자리 + 그 해 순번 4자리로 자동 생성(PRD 14.4-9 v1.17)
+  empNo?: string;
   name: string;
   orgId: string;
   gradeId?: string;
@@ -148,13 +149,22 @@ export async function addHires(tx: Tx, changeId: string, inputs: HireInput[]) {
       ["이름", i.name, LIMITS.name],
     ]);
   }
+  const hireDates = inputs.map((i) => i.hireDate ?? change.effectiveDate);
+  const missing = inputs.flatMap((i, n) => (i.empNo ? [] : [n]));
+  const auto = missing.length
+    ? autoEmpNos(
+        [...(await existingEmpNos(tx)), ...inputs.flatMap((i) => (i.empNo ? [i.empNo] : []))],
+        missing.map((n) => Number(hireDates[n].slice(0, 4))),
+      )
+    : [];
+  const empNos = inputs.map((i) => i.empNo || (auto.shift() as string));
   const created = await tx
     .insert(employees)
     .values(
-      inputs.map((i) => ({
-        empNo: i.empNo,
+      inputs.map((i, n) => ({
+        empNo: empNos[n],
         name: i.name,
-        hireDate: i.hireDate ?? change.effectiveDate,
+        hireDate: hireDates[n],
       })),
     )
     .returning({ id: employees.id });

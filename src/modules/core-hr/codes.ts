@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { LIMITS } from "@/lib/input";
 import { requirePermission } from "@/modules/auth";
 import { checkLengths } from "./errors";
+import { autoCodeOf } from "./org-codes";
 import { codes } from "./schema";
 import { BEGINNING, type Tx } from "./tenant";
 
@@ -12,7 +13,8 @@ export async function createCode(
   tx: Tx,
   input: {
     kind: CodeKind;
-    code: string;
+    // 비우면 종류별 접두어 + 순번으로 자동 부여(PRD 14.4-7 v1.17)
+    code?: string;
     name: string;
     isLeader?: boolean;
     validFrom?: string;
@@ -24,9 +26,16 @@ export async function createCode(
     ["코드", input.code, LIMITS.code],
     ["코드 이름", input.name, LIMITS.name],
   ]);
+  const code =
+    input.code ||
+    autoCodeOf(
+      input.kind,
+      (await listCodes(tx)).filter((c) => c.kind === input.kind).map((c) => c.code),
+      1,
+    )[0];
   const [row] = await tx
     .insert(codes)
-    .values({ ...input, validFrom: input.validFrom ?? BEGINNING })
+    .values({ ...input, code, validFrom: input.validFrom ?? BEGINNING })
     .returning({ id: codes.id });
   return row.id;
 }

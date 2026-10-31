@@ -1,11 +1,22 @@
+import { eq } from "drizzle-orm";
+import ExcelJS from "exceljs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { listAuditLogs } from "@/modules/auth";
-import { flattenOrgChart, orgChartAsOf } from "@/modules/core-hr";
+import {
+  addHires,
+  confirmChange,
+  createChange,
+  findEmployeeByEmpNo,
+  flattenOrgChart,
+  orgChartAsOf,
+} from "@/modules/core-hr";
+import { employees } from "@/modules/core-hr/schema";
 import { createTestDb } from "@/test/db";
-import { BASE_DATE, sampleHistoryFile, setupMigratedCompany } from "@/test/history-fixture";
+import { BASE_DATE, sampleHistoryFile, setupMigratedCompany, TODAY } from "@/test/history-fixture";
 import {
   applyHistoryMigration,
   applyMigration,
+  historyTemplate,
   migrationResult,
   migrationTemplate,
   type ResultOrg,
@@ -70,6 +81,63 @@ describe("과거 조직의 조직 코드 (PRD v1.15)", () => {
       ["발령 이력", 2, "소속 조직 코드", "코드 불일치"],
     ]);
     expect(result.errors[0].message).toContain("자동 부여");
+  });
+});
+
+describe("사번 자동 생성 (PRD v1.17)", () => {
+  it("입사 등록에서 사번을 비우면 입사연도 + 순번으로 만들고, 과거 이력 퇴사자의 자동 사번은 그 해 다음 번호부터 쓴다", async () => {
+    const c = await setup();
+    // 입사 등록: 2016년 입사자를 사번 없이 등록하면 20160001
+    const [first] = await c.asHr(async (tx) => {
+      const org = flattenOrgChart(await orgChartAsOf(tx, TODAY)).find((o) => o.name === "인사팀");
+      const change = await createChange(tx, { kind: "hire", effectiveDate: "2026-12-01" });
+      const ids = await addHires(tx, change, [
+        { name: "자동사번", orgId: org?.id as string, hireDate: "2016-05-01" },
+        { name: "자동사번2", orgId: org?.id as string },
+      ]);
+      await confirmChange(tx, change);
+      return ids;
+    });
+    const hired = await c.run(async (tx) =>
+      tx.select().from(employees).where(eq(employees.id, first)),
+    );
+    expect(hired[0].empNo).toBe("20160001");
+    expect(await c.run((tx) => findEmployeeByEmpNo(tx, "20260001"))).not.toBeNull();
+
+    // 과거 이력 템플릿의 사번 기준: 2016년은 1번까지 썼음
+    const template = new Uint8Array(await c.asHr((tx) => historyTemplate(tx)));
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(Buffer.from(template) as unknown as ArrayBuffer);
+    const base = wb.getWorksheet("사번 기준") as ExcelJS.Worksheet;
+    expect(base.state).toBe("hidden");
+    expect((base.getRow(2).values as unknown[]).slice(1)).toEqual([2016, 1]);
+
+    // 퇴사자 사번을 비운다: 2016년 입사자는 20160002부터, 2014년 입사자는 20140001부터
+    const generated = new Map<string, string>();
+    const file = await sampleHistoryFile(c, (d) => {
+      let y16 = 1;
+      let y14 = 0;
+      for (const r of d.retirees) {
+        const year = String(r[2]).slice(0, 4);
+        generated.set(
+          String(r[0]),
+          year === "2016"
+            ? `2016${String(++y16).padStart(4, "0")}`
+            : `2014${String(++y14).padStart(4, "0")}`,
+        );
+        r[0] = null;
+      }
+      for (const r of d.appointments) {
+        const no = generated.get(String(r[0]));
+        if (no) r[0] = no;
+      }
+    });
+    const result = await apply(c, file);
+    expect(result.errors).toEqual([]);
+    expect(generated.get("R001")).toBe("20160002");
+    const r1 = await c.run((tx) => findEmployeeByEmpNo(tx, "20160002"));
+    expect(r1?.name).toBe("한퇴사1");
+    expect(await c.run((tx) => findEmployeeByEmpNo(tx, "20140001"))).not.toBeNull();
   });
 });
 

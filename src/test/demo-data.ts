@@ -72,28 +72,43 @@ const addDays = (date: string, n: number) => {
   return iso(d);
 };
 
+// 시연 사원의 입사일(표준 이관 파일과 같은 규칙)
+const demoHire = (i: number) => new Date(Date.UTC(2006 + (i % 20), i % 12, 1 + (i % 28)));
+
+// 사번을 비운 시연 사원들이 받을 사번(입사연도 + 그 해 순번, 파일 순서대로)
+export function demoEmpNos(n: number) {
+  const count = new Map<number, number>();
+  return Array.from({ length: n }, (_, i) => {
+    const year = demoHire(i).getUTCFullYear();
+    const seq = (count.get(year) ?? 0) + 1;
+    count.set(year, seq);
+    return `${year}${String(seq).padStart(4, "0")}`;
+  });
+}
+
 export function demoStandardData(n = 1000): SampleData {
+  // 코드는 비워 자동 부여(UNT001·GRD001…), 사번도 비워 입사연도 + 순번으로 자동 생성(PRD v1.17)
   const codes: SampleData["codes"] = [
-    ["조직 단위", "DIV", "본부"],
-    ["조직 단위", "OFC", "실"],
-    ["조직 단위", "TEAM", "팀"],
-    ["직급", "G1", "사원"],
-    ["직급", "G2", "대리"],
-    ["직급", "G3", "과장"],
-    ["직급", "G4", "차장"],
-    ["직급", "G5", "부장"],
-    ["직위", "P1", "매니저"],
-    ["직위", "P2", "리드"],
-    ["직책", "D_DIV", "본부장", "예"],
-    ["직책", "D_TEAM", "팀장", "예"],
-    ["직책", "D_PART", "파트원", "아니오"],
-    ["직무", "J_HR", "인사"],
-    ["직무", "J_SALES", "영업"],
-    ["직무", "J_MKT", "마케팅"],
-    ["직무", "J_DEV", "소프트웨어 개발"],
-    ["직무", "J_PROD", "생산"],
-    ["고용형태", "REG", "정규직"],
-    ["고용형태", "CON", "계약직"],
+    ["조직 단위", "", "본부"],
+    ["조직 단위", "", "실"],
+    ["조직 단위", "", "팀"],
+    ["직급", "", "사원"],
+    ["직급", "", "대리"],
+    ["직급", "", "과장"],
+    ["직급", "", "차장"],
+    ["직급", "", "부장"],
+    ["직위", "", "매니저"],
+    ["직위", "", "리드"],
+    ["직책", "", "본부장", "예"],
+    ["직책", "", "팀장", "예"],
+    ["직책", "", "파트원", "아니오"],
+    ["직무", "", "인사"],
+    ["직무", "", "영업"],
+    ["직무", "", "마케팅"],
+    ["직무", "", "소프트웨어 개발"],
+    ["직무", "", "생산"],
+    ["고용형태", "", "정규직"],
+    ["고용형태", "", "계약직"],
   ];
   const orgs: Cell[][] = [];
   for (const d of DIVISIONS) {
@@ -114,9 +129,9 @@ export function demoStandardData(n = 1000): SampleData {
     const team = head ? null : teams[(i - DIVISIONS.length) % teams.length].team;
     const org = head ? division : teamLabel(division, team as string);
     const grade = head ? "부장" : lead ? "차장" : ["사원", "대리", "과장"][i % 3];
-    const hire = new Date(Date.UTC(2006 + (i % 20), i % 12, 1 + (i % 28)));
+    const hire = demoHire(i);
     employees.push([
-      `D${String(i + 1).padStart(4, "0")}`,
+      null,
       `${SURNAMES[i % SURNAMES.length]}${GIVEN[Math.floor(i / SURNAMES.length) % GIVEN.length]}${i >= 180 ? i : ""}`,
       hire,
       org,
@@ -131,7 +146,7 @@ export function demoStandardData(n = 1000): SampleData {
   }
   // TFT는 겸직으로만 운영(본부장들이 겸직)
   const concurrents: Cell[][] = DIVISIONS.slice(0, 4).map((_, i) => [
-    `D${String(i + 1).padStart(4, "0")}`,
+    demoEmpNos(n)[i],
     TFT,
     i === 0 ? "팀장" : "파트원",
     "2027-06-30",

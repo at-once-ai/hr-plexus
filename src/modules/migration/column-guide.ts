@@ -15,6 +15,21 @@ export const NEED_FILL: Record<Need, string> = {
 // 자동(수식) 칸의 데이터 칸 색
 export const AUTO_CELL_FILL = "FFF2F2F2";
 
+// 코드표 "코드" 머리말: 종류별 자동 코드와 접두어의 영문 뜻(v1.17)
+export const codeHeaderGuide = (prefix: string, english: string): [Need, string] => [
+  "선택",
+  `비우면 자동 ${prefix}001 (${prefix}=${english})`,
+];
+
+// 안내 시트에 보여줄 자동 번호 규칙
+export const AUTO_NUMBER_LINES = [
+  "자동 번호(비워 두면 올릴 때 자동으로 붙습니다. 회사가 쓰던 코드·사번이 있으면 그대로 적으세요)",
+  "- 조직 코드 ORG0001 (ORG = Organization, 조직)",
+  "- 조직 단위 UNT001 (UNT = Unit), 직급 GRD001 (GRD = Grade), 직위 POS001 (POS = Position)",
+  "- 직책 DTY001 (DTY = Duty), 직무 JOB001 (JOB = Job), 고용형태 EMP001 (EMP = Employment type)",
+  "- 사번: 입사연도 4자리 + 그 해 순번 4자리(예: 2026년 첫 입사자 20260001). 사번 칸에는 입사일을 적으면 사번이 바로 보이는 수식이 들어 있습니다.",
+];
+
 export const headerText = (column: string, guide?: [Need, string]) =>
   guide ? `${column}\n[${guide[0]}]\n예) ${guide[1]}` : column;
 
@@ -30,7 +45,7 @@ export const LEGEND: [Need, string][] = [
 
 // 코드표 열(표준·과거 이력)
 export const CODE_GUIDE: ColumnGuide = {
-  코드: ["필수", "G1"],
+  코드: ["선택", "비우면 자동 부여"],
   이름: ["필수", "사원"],
   조직장: ["선택", "예 / 아니오"],
   "사용 시작일": ["선택", "비우면 처음부터"],
@@ -52,7 +67,7 @@ export const GUIDES: Record<string, ColumnGuide> = {
     종료일: ["선택", "한시 조직만 2027-06-30"],
   },
   [SHEET.employees]: {
-    사번: ["필수", "E0001"],
+    사번: ["선택", "비우면 입사연도+순번 자동 20260001 (쓰던 사번이 있으면 적기)"],
     이름: ["필수", "김민준"],
     입사일: ["필수", "2015-01-01"],
     "소속 조직": ["필수", "경영지원본부 > 인사팀"],
@@ -100,7 +115,7 @@ export const HISTORY_GUIDES: Record<string, ColumnGuide> = {
     "조직 단위": ["선택", "팀"],
   },
   [HISTORY_SHEET.retirees]: {
-    사번: ["필수", "R001"],
+    사번: ["선택", "비우면 입사연도+순번 자동 20160001 (쓰던 사번이 있으면 적기)"],
     이름: ["필수", "홍길동"],
     입사일: ["필수", "2016-03-01"],
   },

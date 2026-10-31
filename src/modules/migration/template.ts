@@ -1,8 +1,11 @@
 import ExcelJS from "exceljs";
+import { CODE_PREFIX } from "@/modules/core-hr";
 import {
   AUTO_CELL_FILL,
+  AUTO_NUMBER_LINES,
   CODE_GUIDE,
   type ColumnGuide,
+  codeHeaderGuide,
   GUIDES,
   headerText,
   LEGEND,
@@ -25,6 +28,7 @@ import {
   ORG_KIND,
   SHEET,
   STATUS,
+  YEAR_COLUMN,
   YES_NO,
 } from "./sheets";
 
@@ -113,10 +117,35 @@ export function formulaColumn(
 // 머리말 칸: 열 이름, 필수·선택·자동, 짧은 예시를 세 줄로 보여주고 칸 색으로 구분한다(v1.16)
 export function styleHeader(cell: ExcelJS.Cell, column: string, guide?: [Need, string]) {
   cell.value = headerText(column, guide);
-  cell.font = { bold: true };
+  cell.font = { bold: true, size: 9 };
   cell.alignment = { wrapText: true, vertical: "top" };
   if (guide) {
     cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: NEED_FILL[guide[0]] } };
+  }
+}
+
+// 사번 칸: 입사일을 적으면 "입사연도 + 그 해 순번"이 보이는 수식(v1.17). 직접 적으면 그 값을 쓴다.
+// 숨긴 "입사연도" 열로 같은 해 행 수를 센다. base: 해마다 이미 쓴 가장 큰 순번이 있는 숨긴 시트
+export function empNoColumn(
+  ws: ExcelJS.Worksheet,
+  columns: readonly string[],
+  lastRow: number,
+  base?: string,
+) {
+  const no = columnLetter(columns.indexOf("사번") + 1);
+  const hire = columnLetter(columns.indexOf("입사일") + 1);
+  const year = columnLetter(columns.length + 1);
+  styleHeader(ws.getCell(`${year}1`), YEAR_COLUMN);
+  ws.getColumn(year).hidden = true;
+  const offset = (r: number) =>
+    base ? `IFERROR(VLOOKUP(${year}${r},'${base}'!$A:$B,2,FALSE),0)+` : "";
+  for (let r = 2; r <= lastRow; r++) {
+    ws.getCell(`${year}${r}`).value = {
+      formula: `IF(${hire}${r}="","",IFERROR(YEAR(${hire}${r}),""))`,
+    };
+    ws.getCell(`${no}${r}`).value = {
+      formula: `IF(${year}${r}="","",${year}${r}&TEXT(${offset(r)}COUNTIF($${year}$2:${year}${r},${year}${r}),"0000"))`,
+    };
   }
 }
 
@@ -131,7 +160,7 @@ export function headerSheet(
     styleHeader(ws.getCell(1, i + 1), column, guide[column]);
     ws.getColumn(i + 1).width = 20;
   });
-  ws.getRow(1).height = 58;
+  ws.getRow(1).height = 42;
   return ws;
 }
 
@@ -141,19 +170,24 @@ export function guideSheet(wb: ExcelJS.Workbook, name: string, lines: string[]) 
   ws.getColumn(1).width = 14;
   ws.getColumn(2).width = 120;
   ws.getCell(1, 1).value = lines[0];
-  ws.getCell(1, 1).font = { bold: true, size: 14 };
+  ws.getCell(1, 1).font = { bold: true, size: 12 };
   ws.getCell(3, 1).value = "열 머리말 색";
   ws.getCell(3, 1).font = { bold: true };
   LEGEND.forEach(([need, text], i) => {
     const cell = ws.getCell(4 + i, 1);
     cell.value = need;
-    cell.font = { bold: true };
+    cell.font = { bold: true, size: 9 };
     cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: NEED_FILL[need] } };
     ws.getCell(4 + i, 2).value = text;
+    ws.getCell(4 + i, 2).font = { size: 9 };
   });
+  ws.getCell(3, 1).font = { bold: true, size: 9 };
   ws.getCell(7, 2).value = "머리말 칸에는 열 이름, 필수·선택·자동, 짧은 예시가 함께 있습니다.";
-  lines.slice(1).forEach((line, i) => {
-    ws.getCell(9 + i, 1).value = line;
+  ws.getCell(7, 2).font = { size: 9 };
+  [...AUTO_NUMBER_LINES, "", ...lines.slice(1)].forEach((line, i) => {
+    const cell = ws.getCell(9 + i, 1);
+    cell.value = line;
+    cell.font = { size: 9, bold: i === 0 };
   });
   return ws;
 }
@@ -191,10 +225,15 @@ export async function buildTemplate(): Promise<Buffer> {
     codes.getCell(1, col).value = block.label;
     codes.getCell(1, col).font = { bold: true };
     headers.forEach((h, i) => {
-      styleHeader(codes.getCell(2, col + i), h, CODE_GUIDE[h]);
-      codes.getColumn(col + i).width = i === 1 ? 16 : 12;
+      const { prefix, english } = CODE_PREFIX[block.kind];
+      styleHeader(
+        codes.getCell(2, col + i),
+        h,
+        h === "코드" ? codeHeaderGuide(prefix, english) : CODE_GUIDE[h],
+      );
+      codes.getColumn(col + i).width = i === 1 ? 16 : 14;
     });
-    codes.getRow(2).height = 58;
+    codes.getRow(2).height = 42;
     codes.getColumn(col).numFmt = "@";
     if (block.leader) {
       const letter = columnLetter(col + 2);
@@ -236,6 +275,8 @@ export async function buildTemplate(): Promise<Buffer> {
   const empLast = MAX_EMPLOYEES + 1;
   const employees = headerSheet(wb, SHEET.employees, EMPLOYEE_COLUMNS, GUIDES[SHEET.employees]);
   employees.getColumn(1).numFmt = "@";
+  // 이관은 비어 있는 고객사만 하므로 그 해 순번은 1부터
+  empNoColumn(employees, EMPLOYEE_COLUMNS, empLast);
   EMPLOYEE_COLUMNS.forEach((name, i) => {
     const kind = EMPLOYEE_CODE_COLUMNS[name];
     if (kind) addList(employees, i + 1, empLast, range(codeNameRange(kind)));

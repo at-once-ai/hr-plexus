@@ -8,6 +8,7 @@ import {
   CoreHrError,
   confirmHistory,
   employeesAsOf,
+  existingEmpNos,
   existingOrgCodes,
   flattenOrgChart,
   historyCorrectionCount,
@@ -19,6 +20,7 @@ import {
   revertHistory,
   startHistory,
 } from "@/modules/core-hr";
+import { empNoOffsets } from "./auto-numbers";
 import { buildHistoryTemplate } from "./history-template";
 import {
   type HistoryContext,
@@ -120,6 +122,7 @@ async function loadContext(tx: Tx, baseDate: string) {
     })),
     takenEmpNos: new Set([...people, ...later].map((p) => p.empNo)),
     orgCodes: await existingOrgCodes(tx),
+    empNos: await existingEmpNos(tx),
   };
   // 현재 조직은 기준일의 회사 아래 전체 경로로 고른다(PRD 14.4-12 v1.15). 순서는 조직도 순서
   const numbered = orgs.map((o) => ({
@@ -143,6 +146,7 @@ export async function historyTemplate(tx: Tx) {
     const { numbered, codes } = await loadContext(tx, migration.baseDate);
     return buildHistoryTemplate({
       baseDate: migration.baseDate,
+      empNoOffsets: empNoOffsets(await existingEmpNos(tx)),
       orgs: numbered,
       codes: codes.map((c) => ({
         kind: c.kind,

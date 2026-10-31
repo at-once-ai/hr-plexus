@@ -120,7 +120,7 @@ export async function makeFile(
   edit?: (wb: ExcelJS.Workbook) => void,
 ): Promise<Uint8Array> {
   const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load((await buildTemplate()) as unknown as ArrayBuffer);
+  await wb.xlsx.load((await standardTemplate()) as unknown as ArrayBuffer);
   const codes = wb.getWorksheet(SHEET.codes) as ExcelJS.Worksheet;
   const next = new Map<string, number>();
   for (const [label, code, name, leader] of data.codes) {
@@ -163,6 +163,13 @@ export function fillSheet(
     });
   });
 }
+
+// 표준 템플릿은 고객사와 관계없이 같으므로 한 번만 만든다(수식이 많아 만들 때 1초쯤 걸림)
+let template: Promise<Buffer> | null = null;
+const standardTemplate = () => {
+  template ??= buildTemplate();
+  return template;
+};
 
 let seq = 0;
 

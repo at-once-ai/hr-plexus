@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
-import { CODE_GUIDE, HISTORY_GUIDES } from "./column-guide";
+import { CODE_PREFIX } from "@/modules/core-hr";
+import { CODE_GUIDE, codeHeaderGuide, HISTORY_GUIDES } from "./column-guide";
 import {
   CURRENT,
   codeShowFormula,
@@ -41,6 +42,7 @@ import {
   columnLetter,
   DATE_FORMAT,
   dateColumns,
+  empNoColumn,
   formulaColumn,
   guideSheet,
   headerSheet,
@@ -115,6 +117,8 @@ export async function buildHistoryTemplate(input: {
   baseDate: string;
   codes: TemplateCode[];
   orgs: TemplateOrg[];
+  // 입사연도별로 이미 쓴 가장 큰 사번 순번(자동 사번이 그 다음부터)
+  empNoOffsets: Map<number, number>;
 }): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   const extra = HISTORY_CODE_DATES.length;
@@ -135,10 +139,15 @@ export async function buildHistoryTemplate(input: {
     codes.getCell(1, col).value = block.label;
     codes.getCell(1, col).font = { bold: true };
     headers.forEach((h, i) => {
-      styleHeader(codes.getCell(2, col + i), h, CODE_GUIDE[h]);
-      codes.getColumn(col + i).width = i === 1 ? 16 : 12;
+      const { prefix, english } = CODE_PREFIX[block.kind];
+      styleHeader(
+        codes.getCell(2, col + i),
+        h,
+        h === "코드" ? codeHeaderGuide(prefix, english) : CODE_GUIDE[h],
+      );
+      codes.getColumn(col + i).width = i === 1 ? 16 : 14;
     });
-    codes.getRow(2).height = 58;
+    codes.getRow(2).height = 42;
     codes.getColumn(col).numFmt = "@";
     if (block.leader) {
       const letter = columnLetter(col + 2);
@@ -259,6 +268,13 @@ export async function buildHistoryTemplate(input: {
 
   const retirees = headerSheet(wb, HISTORY_SHEET.retirees, RETIREE_COLUMNS, G.retirees);
   retirees.getColumn(1).numFmt = "@";
+  // 사번 기준(숨김): 입사연도별로 이미 쓴 가장 큰 순번. 퇴사자 사번 수식이 그 다음 번호부터 쓴다
+  const base = wb.addWorksheet(HISTORY_SHEET.empNoBase, { state: "hidden" });
+  base.getRow(1).values = ["입사연도", "마지막 순번"];
+  [...input.empNoOffsets].sort().forEach(([year, last], i) => {
+    base.getRow(i + 2).values = [year, last];
+  });
+  empNoColumn(retirees, RETIREE_COLUMNS, MAX_RETIREES + 1, HISTORY_SHEET.empNoBase);
   dateColumns(retirees, RETIREE_COLUMNS, ["입사일"]);
 
   const appLast = MAX_APPOINTMENTS + 1;

@@ -1,5 +1,6 @@
 import { LIMITS, tooLongMessage } from "@/lib/input";
 import { orgCodeProblem } from "@/modules/core-hr";
+import { fillCodes, fillEmpNos } from "./auto-numbers";
 import { AUTO_CODE, NOT_IN_LIST, pastOrgLabels } from "./org-labels";
 import {
   APPOINTMENT_KIND,
@@ -59,6 +60,8 @@ export type HistoryContext = {
   takenEmpNos: Set<string>;
   // 고객사에서 이미 쓰는 조직 코드(14.4-6)
   orgCodes: Set<string>;
+  // 고객사에서 쓴 모든 사번(자동 사번 순번 계산, 14.4-9)
+  empNos: Set<string>;
 };
 
 // 반영할 내용. 조직은 고르는 이름(현재 조직은 기준일 경로, 과거 조직은 "[과거] 경로"), 코드는 종류·이름으로 가리킨다.
@@ -282,6 +285,8 @@ export function validateHistory(
   const usable = new Map<string, { validFrom: string; validTo: string | null }>();
   const codeKey = (kind: CodeKind, name: string) => `${kind}|${name}`;
   for (const c of ctx.codes) usable.set(codeKey(c.kind, c.name), c);
+  // 빈 코드는 종류별 접두어 + 순번으로 채운다(v1.17)
+  fillCodes(parsed.codes, ctx.codes);
   for (const c of parsed.codes) {
     const label = LABEL[c.kind];
     if (c.code.length > LIMITS.code) {
@@ -290,7 +295,6 @@ export function validateHistory(
     if (c.name.length > LIMITS.name) {
       issue(S.codes, c.row, `${label} 이름`, `길이 초과: ${tooLongMessage("이름", LIMITS.name)}`);
     }
-    if (!c.code) issue(S.codes, c.row, `${label} 코드`, "필수값 없음: 코드를 적으세요.");
     if (!c.name) issue(S.codes, c.row, `${label} 이름`, "필수값 없음: 이름을 적으세요.");
     if (c.leader && c.leader !== "예" && c.leader !== "아니오") {
       issue(S.codes, c.row, "직책 조직장", "값 오류: 조직장은 '예' 또는 '아니오'로 적으세요.");
@@ -799,6 +803,8 @@ export function validateHistory(
   }
 
   // ---- 퇴사자 ----
+  // 빈 사번은 입사연도 + 순번으로 채운다(v1.17, 엑셀 사번 칸 수식과 같은 규칙)
+  fillEmpNos(parsed.retirees, ctx.empNos);
   const current = new Map(ctx.employees.map((e) => [e.empNo, e]));
   const retirees = new Map<string, { row: number; name: string; hireDate: string | null }>();
   duplicates(
@@ -807,7 +813,7 @@ export function validateHistory(
     (r) => issue(S.retirees, r.row, "사번", `사번 중복: "${text(r.cells.사번)}"`),
   );
   for (const r of parsed.retirees) {
-    for (const column of ["사번", "이름", "입사일"]) {
+    for (const column of ["이름", "입사일"]) {
       if (text(r.cells[column]) === "") {
         issue(S.retirees, r.row, column, `필수값 없음: ${column}을(를) 적으세요.`);
       }

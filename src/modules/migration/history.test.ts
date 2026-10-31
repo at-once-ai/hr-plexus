@@ -118,6 +118,7 @@ describe("가. 템플릿", () => {
         "퇴사자",
         "발령 이력",
         "겸직 이력",
+        "사번 기준",
       ].sort(),
     );
     const ws = wb.getWorksheet(S.currentOrgs) as ExcelJS.Worksheet;

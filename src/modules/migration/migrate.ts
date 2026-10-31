@@ -9,6 +9,7 @@ import {
   confirmChange,
   createChange,
   createCode,
+  existingEmpNos,
   existingOrgCodes,
   hasCoreHrData,
   listCodes,
@@ -142,6 +143,7 @@ async function check(
     baseDate: input.baseDate,
     existingCodes,
     orgCodes: await existingOrgCodes(tx),
+    empNos: await existingEmpNos(tx),
   });
   const allErrors = [...errors, ...validated.errors];
   return {

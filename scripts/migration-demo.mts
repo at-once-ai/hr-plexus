@@ -1,8 +1,8 @@
 // 데이터 이관 대량 시연용 파일과 계정(가상 데이터, PRD 14.4-12). 개발 PC 전용.
-// 1) npm run migration:demo -- standard [인원]      → .data/이관샘플_대량.xlsx (기본 1,000명, 조직 29개)
+// 1) npm run migration:demo -- standard [인원]      → .data/이관샘플_대량.xlsx (기본 1,000명, 조직 28개, 코드·사번은 비워 자동 부여)
 // 2) 화면에서 표준 이관을 반영한 뒤
 //    npm run migration:demo -- history <고객사 ID> [퇴사자 수]
-//    → 전사 HR 계정(hr@…, 사원 D0007 연결)과 경영진 계정을 만들고
+//    → 전사 HR 계정(hr@…, 경영지원본부 기획팀장 사원 연결)과 경영진 계정을 만들고
 //      .data/과거이력샘플_대량.xlsx, .data/과거이력샘플_대량_오류.xlsx 를 만든다
 // 3) npm run migration:demo -- check <고객사 ID> <날짜...>
 //    → 그 날짜의 조직도(조직별 주 소속 인원)와 재직·휴직·퇴사 인원을 출력한다(0단계에는 조직도 화면이 없음)
@@ -24,7 +24,7 @@ import {
 } from "@/modules/core-hr";
 import { historyTemplate } from "@/modules/migration";
 import { HISTORY_SHEET } from "@/modules/migration/sheets";
-import { type DemoBase, demoHistoryData, demoStandardData } from "@/test/demo-data";
+import { type DemoBase, demoEmpNos, demoHistoryData, demoStandardData } from "@/test/demo-data";
 import { makeHistoryFile } from "@/test/history-fixture";
 import { makeFile } from "@/test/migration-fixture";
 
@@ -108,11 +108,11 @@ const setup = await withTenant(db, tenantId, async (tx) => {
       return null;
     }
   };
-  await account("hr", "HR 담당자 전사(경영지원본부 기획팀장)", "D0007", {
+  await account("hr", "HR 담당자 전사(경영지원본부 기획팀장)", demoEmpNos(1000)[6], {
     role: "hr",
     scope: "all",
   });
-  await account("exec", "경영진(경영지원본부장)", "D0001", { role: "executive" });
+  await account("exec", "경영진(경영지원본부장)", demoEmpNos(1000)[0], { role: "executive" });
   return { baseDate, accounts };
 });
 
