@@ -4,10 +4,10 @@ import { tenants } from "@/db/tenants";
 import { LIMITS, tooLong, tooLongMessage } from "@/lib/input";
 import { requirePermission } from "./access";
 import { recordAudit } from "./audit";
-import { asSystem } from "./context";
+import { asSystem, currentActor } from "./context";
 import { AuthError } from "./errors";
 import { generateTemporaryPassword, hashPassword, passwordProblem } from "./password";
-import { userRoles, users } from "./schema";
+import { sessions, userRoles, users } from "./schema";
 
 // 계정·역할·고객사 설정 관리(PRD 14.4-10). 시스템 관리자만 한다.
 // 화면은 1단계 설정 화면에서 만들고, 0-3에서는 기능과 테스트만 만든다.
@@ -129,12 +129,142 @@ export async function removeRole(tx: Tx, userId: string, role: AssignableRole) {
     targetType: "user",
     targetId: userId,
   });
+  if (role === "sysadmin") await protectAdmin(tx, userId, "remove");
   await tx.delete(userRoles).where(and(eq(userRoles.userId, userId), eq(userRoles.role, role)));
   await recordAudit(tx, {
     action: "role.remove",
     targetType: "user",
     targetId: userId,
     detail: { role },
+  });
+}
+
+// 관리자 보호(PRD 14.4-10 v1.23): 자기 자신, 또는 사용 중인 마지막 시스템 관리자는 막는다.
+async function protectAdmin(tx: Tx, userId: string, op: "remove" | "disable") {
+  const what = op === "remove" ? "역할을 뺄" : "사용 중지할";
+  const actor = await currentActor(tx);
+  if (actor?.kind === "user" && actor.userId === userId) {
+    throw new AuthError(
+      "SELF_PROTECTED",
+      op === "remove"
+        ? "자기 자신의 시스템 관리자 역할은 뺄 수 없습니다."
+        : "자기 계정은 사용 중지할 수 없습니다.",
+    );
+  }
+  const result = await asSystem(tx, () =>
+    tx.execute(sql`
+      select
+        exists (select 1 from user_roles where user_id = ${userId} and role = 'sysadmin') as target,
+        (select count(*) from user_roles r join users u on u.id = r.user_id
+          where r.role = 'sysadmin' and u.disabled_at is null and u.id <> ${userId})::int as others
+    `),
+  );
+  const row = result.rows[0] as { target: boolean; others: number };
+  if (row.target && row.others === 0) {
+    throw new AuthError(
+      "LAST_ADMIN",
+      `마지막 시스템 관리자는 ${what} 수 없습니다. 다른 계정에 시스템 관리자 역할을 먼저 주세요.`,
+    );
+  }
+}
+
+async function targetUser(tx: Tx, userId: string) {
+  const [user] = await tx.select().from(users).where(eq(users.id, userId));
+  if (!user) throw new AuthError("USER_NOT_FOUND", "계정을 찾을 수 없습니다.");
+  return user;
+}
+
+// 그 계정의 로그인 세션을 모두 끝낸다. 세션 표는 시스템 처리만 바꾸므로 권한 확인 뒤에 부른다.
+async function endSessions(tx: Tx, userId: string) {
+  await asSystem(tx, () =>
+    tx
+      .update(sessions)
+      .set({ endedAt: sql`now()` })
+      .where(and(eq(sessions.userId, userId), sql`${sessions.endedAt} is null`)),
+  );
+}
+
+// 잠금 해제(PRD 14.4-10 v1.23)
+export async function unlockUser(tx: Tx, userId: string) {
+  await requirePermission(tx, "admin", {
+    action: "account.unlock",
+    targetType: "user",
+    targetId: userId,
+  });
+  const user = await targetUser(tx, userId);
+  await tx.update(users).set({ failedAttempts: 0, lockedUntil: null }).where(eq(users.id, userId));
+  await recordAudit(tx, {
+    action: "account.unlock",
+    targetType: "user",
+    targetId: userId,
+    detail: { email: user.email, lockedUntil: user.lockedUntil },
+  });
+}
+
+// 임시 비밀번호 재발급: 한 번만 돌려주고, 다음 로그인 때 바꾸게 하며, 기존 세션은 모두 끝낸다.
+export async function resetPassword(tx: Tx, userId: string) {
+  await requirePermission(tx, "admin", {
+    action: "account.reset_password",
+    targetType: "user",
+    targetId: userId,
+  });
+  const user = await targetUser(tx, userId);
+  const temporaryPassword = generateTemporaryPassword();
+  await tx
+    .update(users)
+    .set({
+      passwordHash: await hashPassword(temporaryPassword),
+      mustChangePassword: true,
+      failedAttempts: 0,
+      lockedUntil: null,
+    })
+    .where(eq(users.id, userId));
+  await endSessions(tx, userId);
+  // 비밀번호는 남기지 않는다
+  await recordAudit(tx, {
+    action: "account.reset_password",
+    targetType: "user",
+    targetId: userId,
+    detail: { email: user.email },
+  });
+  return { temporaryPassword };
+}
+
+// 사용 중지(로그인 불가, 세션 종료). 계정은 지우지 않는다.
+export async function disableUser(tx: Tx, userId: string) {
+  await requirePermission(tx, "admin", {
+    action: "account.disable",
+    targetType: "user",
+    targetId: userId,
+  });
+  const user = await targetUser(tx, userId);
+  if (user.disabledAt) throw new AuthError("ALREADY_DISABLED", "이미 사용 중지된 계정입니다.");
+  await protectAdmin(tx, userId, "disable");
+  await tx.update(users).set({ disabledAt: sql`now()` }).where(eq(users.id, userId));
+  await endSessions(tx, userId);
+  await recordAudit(tx, {
+    action: "account.disable",
+    targetType: "user",
+    targetId: userId,
+    detail: { email: user.email },
+  });
+}
+
+// 다시 사용
+export async function enableUser(tx: Tx, userId: string) {
+  await requirePermission(tx, "admin", {
+    action: "account.enable",
+    targetType: "user",
+    targetId: userId,
+  });
+  const user = await targetUser(tx, userId);
+  if (!user.disabledAt) throw new AuthError("NOT_DISABLED", "사용 중인 계정입니다.");
+  await tx.update(users).set({ disabledAt: null }).where(eq(users.id, userId));
+  await recordAudit(tx, {
+    action: "account.enable",
+    targetType: "user",
+    targetId: userId,
+    detail: { email: user.email },
   });
 }
 
@@ -147,6 +277,8 @@ export async function listUsers(tx: Tx) {
       employeeId: users.employeeId,
       mustChangePassword: users.mustChangePassword,
       lockedUntil: users.lockedUntil,
+      disabledAt: users.disabledAt,
+      createdAt: users.createdAt,
     })
     .from(users)
     .orderBy(asc(users.email));

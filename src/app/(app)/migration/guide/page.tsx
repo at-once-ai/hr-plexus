@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { requireSession } from "@/app/session";
 import { getDb } from "@/db/client";
 import { hasPermission, withSession } from "@/modules/auth";
-import { requireSession } from "../../session";
 import { Markdown } from "./markdown";
 
 export const dynamic = "force-dynamic";

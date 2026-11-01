@@ -26,5 +26,6 @@ export {
   requireSubscribed,
   type StartInput,
   startSubscription,
+  subscribedModules,
   subscriptionStatus,
 } from "./subscriptions";

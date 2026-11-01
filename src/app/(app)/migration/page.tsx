@@ -1,7 +1,7 @@
+import { requireSession } from "@/app/session";
 import { getDb } from "@/db/client";
 import { myRoles, withSession } from "@/modules/auth";
 import { migrationStatus } from "@/modules/migration";
-import { requireSession } from "../session";
 import { MigrationForm } from "./migration-form";
 
 export const dynamic = "force-dynamic";

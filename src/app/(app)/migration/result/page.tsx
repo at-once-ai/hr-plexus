@@ -1,7 +1,7 @@
+import { requireSession } from "@/app/session";
 import { getDb } from "@/db/client";
 import { hasPermission, withSession } from "@/modules/auth";
 import { migrationResult, type ResultOrg } from "@/modules/migration";
-import { requireSession } from "../../session";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "이관 결과 확인 · HR 플랫폼" };

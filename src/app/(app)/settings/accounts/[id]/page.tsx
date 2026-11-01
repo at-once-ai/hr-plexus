@@ -1,0 +1,193 @@
+import { listEmployeesForAccounts, listUsers, todayOf } from "@/modules/auth";
+import { flattenOrgChart, orgChartAsOf, orgPath } from "@/modules/core-hr";
+import { ROLE_NAMES } from "../../../shell";
+import { accountAction, assignRoleAction, removeRoleAction } from "../../actions";
+import { adminView, NOT_ADMIN } from "../../admin";
+import { ActionForm } from "../../forms";
+import { accountStatus } from "../status";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "계정 · HR 플랫폼" };
+
+const ASSIGNABLE = [
+  { role: "hr", label: "HR 담당자", needsEmployee: true },
+  { role: "executive", label: "경영진", needsEmployee: true },
+  { role: "sysadmin", label: "시스템 관리자", needsEmployee: false },
+  { role: "interviewer", label: "면접관(2단계 ATS에서 사용)", needsEmployee: false },
+] as const;
+
+// 계정 상세(1-1 D5~D8): 역할 주기·빼기, 잠금 해제, 임시 비밀번호 재발급, 사용 중지·다시 사용
+export default async function AccountPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const data = await adminView(async (tx) => {
+    const user = (await listUsers(tx)).find((u) => u.id === id) ?? null;
+    if (!user) return { user: null };
+    const employee = user.employeeId
+      ? ((await listEmployeesForAccounts(tx)).find((e) => e.employeeId === user.employeeId) ?? null)
+      : null;
+    const chart = await orgChartAsOf(tx, await todayOf(tx));
+    const orgs = flattenOrgChart(chart).map((o) => ({
+      id: o.id,
+      label: (orgPath(chart, o.id) ?? [o.name]).join(" > "),
+    }));
+    return { user, employee, orgs };
+  });
+  if (!data) {
+    return (
+      <main className="page">
+        <h1>계정</h1>
+        <p>{NOT_ADMIN}</p>
+      </main>
+    );
+  }
+  const { user } = data;
+  if (!user) {
+    return (
+      <main className="page">
+        <p>
+          <a href="/settings/accounts">← 계정 목록</a>
+        </p>
+        <h1>계정을 찾을 수 없습니다</h1>
+      </main>
+    );
+  }
+  const orgLabel = new Map(data.orgs?.map((o) => [o.id, o.label]));
+  const status = accountStatus(user, new Date());
+  const hidden = <input type="hidden" name="userId" value={user.id} />;
+  return (
+    <main className="page">
+      <p>
+        <a href="/settings/accounts">← 계정 목록</a>
+      </p>
+      <h1>{user.email}</h1>
+      <dl className="facts">
+        <dt>연결 사원</dt>
+        <dd>{data.employee ? `${data.employee.empNo} ${data.employee.name}` : "없음"}</dd>
+        <dt>상태</dt>
+        <dd>{status}</dd>
+        <dt>만든 날</dt>
+        <dd>{user.createdAt.toISOString().slice(0, 10)}</dd>
+      </dl>
+
+      <h2>역할</h2>
+      <p className="muted">
+        {user.employeeId ? "구성원 역할은 사원 연결로 자동입니다. " : ""}리더는 조직장 직책으로
+        자동으로 정해집니다.
+      </p>
+      {user.roles.length === 0 ? (
+        <p className="muted">지정한 역할이 없습니다.</p>
+      ) : (
+        <ul className="role-list">
+          {user.roles.map((r) => (
+            <li key={r.role}>
+              <span>
+                <strong>{ROLE_NAMES[r.role]}</strong>
+                {r.role === "hr" && (
+                  <span className="muted">
+                    {" "}
+                    · 범위:{" "}
+                    {r.scope === "all"
+                      ? "전사"
+                      : r.orgIds.map((o) => orgLabel.get(o) ?? "없어진 조직").join(", ")}
+                  </span>
+                )}
+              </span>
+              <ActionForm action={removeRoleAction} submit="빼기" className="inline-form">
+                {hidden}
+                <input type="hidden" name="role" value={r.role} />
+              </ActionForm>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <h3>역할 주기</h3>
+      <ActionForm action={assignRoleAction} submit="역할 주기">
+        {hidden}
+        <fieldset>
+          <legend>역할</legend>
+          {ASSIGNABLE.map((a) => (
+            <label key={a.role} className="choice">
+              <input
+                type="radio"
+                name="role"
+                value={a.role}
+                required
+                disabled={a.needsEmployee && !user.employeeId}
+              />{" "}
+              {a.label}
+              {a.needsEmployee && !user.employeeId && (
+                <span className="muted"> (사원 연결 계정만)</span>
+              )}
+            </label>
+          ))}
+        </fieldset>
+        <fieldset>
+          <legend>HR 담당자 범위</legend>
+          <label className="choice">
+            <input type="radio" name="scope" value="all" defaultChecked /> 전사
+          </label>
+          <label className="choice">
+            <input type="radio" name="scope" value="orgs" /> 지정 조직(하위 조직 포함)
+          </label>
+          <details>
+            <summary>조직 고르기</summary>
+            <div className="org-picker">
+              {data.orgs?.map((o) => (
+                <label key={o.id} className="choice">
+                  <input type="checkbox" name="orgIds" value={o.id} /> {o.label}
+                </label>
+              ))}
+            </div>
+          </details>
+          <p className="hint">
+            범위는 HR 담당자 역할에만 쓰입니다. 같은 역할을 다시 주면 범위가 바뀝니다.
+          </p>
+        </fieldset>
+      </ActionForm>
+
+      <h2>계정 관리</h2>
+      <div className="actions">
+        <section>
+          <h3>잠금 해제</h3>
+          <p className="muted">비밀번호를 5번 틀려 잠긴 계정을 바로 풀어 줍니다.</p>
+          <ActionForm action={accountAction} submit="잠금 해제">
+            {hidden}
+            <input type="hidden" name="op" value="unlock" />
+          </ActionForm>
+        </section>
+        <section>
+          <h3>임시 비밀번호 재발급</h3>
+          <p className="muted">
+            새 임시 비밀번호를 한 번만 보여 줍니다. 지금 로그인한 곳은 모두 로그아웃되고, 다음
+            로그인 때 비밀번호를 바꿔야 합니다.
+          </p>
+          <ActionForm
+            action={accountAction}
+            submit="재발급"
+            confirm="기존 비밀번호를 더 쓸 수 없게 됩니다"
+          >
+            {hidden}
+            <input type="hidden" name="op" value="reset" />
+          </ActionForm>
+        </section>
+        <section>
+          <h3>{user.disabledAt ? "다시 사용" : "사용 중지"}</h3>
+          <p className="muted">
+            {user.disabledAt
+              ? "다시 로그인할 수 있게 합니다."
+              : "로그인할 수 없게 하고 지금 로그인한 곳을 모두 로그아웃시킵니다. 계정과 기록은 지우지 않습니다."}
+          </p>
+          <ActionForm
+            action={accountAction}
+            submit={user.disabledAt ? "다시 사용" : "사용 중지"}
+            confirm={user.disabledAt ? undefined : "이 계정을 사용 중지합니다"}
+          >
+            {hidden}
+            <input type="hidden" name="op" value={user.disabledAt ? "enable" : "disable"} />
+          </ActionForm>
+        </section>
+      </div>
+    </main>
+  );
+}

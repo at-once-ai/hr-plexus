@@ -1,6 +1,7 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, or, type SQL, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { requirePermission } from "./access";
+import { AUDIT_GROUPS, type AuditGroupKey } from "./audit-labels";
 import { currentActor } from "./context";
 import { auditLogs, users } from "./schema";
 
@@ -53,4 +54,65 @@ export async function listAuditLogs(
     .limit(filter.limit ?? 100);
   await recordAudit(tx, { action: "audit.view", detail: { filter, count: rows.length } });
   return rows;
+}
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+export const AUDIT_PAGE_SIZE = 100;
+
+export type AuditSearch = {
+  // 고객사 시간대 기준 날짜(포함)
+  from?: string;
+  to?: string;
+  group?: AuditGroupKey;
+  actorUserId?: string;
+  page?: number;
+};
+
+// 감사 로그 조회 화면(1-1): 기간·종류 묶음·처리자로 거르고 100건씩 넘겨 본다. 조회도 기록한다.
+export async function searchAuditLogs(tx: Tx, search: AuditSearch = {}) {
+  await requirePermission(tx, "admin", { action: "audit.view" });
+  const page =
+    Number.isInteger(search.page) && (search.page ?? 1) > 0 ? (search.page as number) : 1;
+  const tz = sql`(select timezone from tenants where id = app_tenant_id())`;
+  const conditions: SQL[] = [];
+  if (search.from && DATE.test(search.from)) {
+    conditions.push(sql`${auditLogs.at} >= (${search.from}::date::timestamp at time zone ${tz})`);
+  }
+  if (search.to && DATE.test(search.to)) {
+    conditions.push(
+      sql`${auditLogs.at} < ((${search.to}::date + 1)::timestamp at time zone ${tz})`,
+    );
+  }
+  const group = AUDIT_GROUPS.find((g) => g.key === search.group);
+  if (group) {
+    const likes = group.prefixes.map((p) =>
+      p.endsWith(".") ? sql`${auditLogs.action} like ${`${p}%`}` : sql`${auditLogs.action} = ${p}`,
+    );
+    const any = or(...likes);
+    if (any) conditions.push(any);
+  }
+  if (search.actorUserId) conditions.push(eq(auditLogs.actorUserId, search.actorUserId));
+  const rows = await tx
+    .select({
+      id: auditLogs.id,
+      at: auditLogs.at,
+      action: auditLogs.action,
+      actorUserId: auditLogs.actorUserId,
+      actorEmail: users.email,
+      targetType: auditLogs.targetType,
+      targetId: auditLogs.targetId,
+      asOf: auditLogs.asOf,
+      detail: auditLogs.detail,
+    })
+    .from(auditLogs)
+    .leftJoin(users, eq(users.id, auditLogs.actorUserId))
+    .where(conditions.length ? and(...conditions) : sql`true`)
+    .orderBy(desc(auditLogs.at), desc(auditLogs.id))
+    .limit(AUDIT_PAGE_SIZE + 1)
+    .offset((page - 1) * AUDIT_PAGE_SIZE);
+  await recordAudit(tx, {
+    action: "audit.view",
+    detail: { search: { ...search, page }, count: Math.min(rows.length, AUDIT_PAGE_SIZE) },
+  });
+  return { rows: rows.slice(0, AUDIT_PAGE_SIZE), hasMore: rows.length > AUDIT_PAGE_SIZE, page };
 }

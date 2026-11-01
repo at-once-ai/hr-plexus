@@ -28,6 +28,8 @@ export const users = pgTable(
     employeeId: uuid("employee_id"),
     failedAttempts: integer("failed_attempts").notNull().default(0),
     lockedUntil: timestamp("locked_until", { withTimezone: true }),
+    // 시스템 관리자가 사용 중지한 시각. 비어 있지 않으면 로그인할 수 없다(PRD 14.4-10 v1.23)
+    disabledAt: timestamp("disabled_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

@@ -1,0 +1,162 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import type { Tx } from "@/db/client";
+import { getDb } from "@/db/client";
+import { LIMITS, tooLong } from "@/lib/input";
+import {
+  AuthError,
+  assignRole,
+  createUser,
+  disableUser,
+  enableUser,
+  listEmployeesForAccounts,
+  removeRole,
+  resetPassword,
+  setDirectoryPublic,
+  unlockUser,
+  withSession,
+} from "@/modules/auth";
+import { requireSession } from "../../session";
+
+// 설정 화면의 서버 처리(1-1). 권한 확인은 각 기능이 다시 한다(시스템 관리자가 아니면 거부·기록).
+// 상태 변경은 서버 액션으로만 한다(출처 확인, PRD 14.4-13).
+
+export type SettingsState =
+  | { error: string }
+  | { ok: string; temporaryPassword?: string; email?: string }
+  | null;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ROLES = ["hr", "executive", "sysadmin", "interviewer"] as const;
+type Role = (typeof ROLES)[number];
+
+// 업무 오류는 그대로 보여 주고, 그 밖의 오류는 내부 내용을 숨긴다(PRD 14.4-13)
+function failed(error: unknown): SettingsState {
+  if (error instanceof AuthError) return { error: error.message };
+  console.error("설정 처리 실패", error);
+  return { error: "처리하지 못했습니다. 잠시 뒤 다시 시도하세요." };
+}
+
+async function asAdmin<T>(fn: (tx: Tx) => Promise<T>) {
+  const session = await requireSession();
+  return withSession(getDb(), session, fn);
+}
+
+function text(form: FormData, name: string, max: number) {
+  const value = String(form.get(name) ?? "").trim();
+  if (tooLong(value, max)) throw new AuthError("INPUT_TOO_LONG", "입력이 너무 깁니다.");
+  return value;
+}
+
+function userIdOf(form: FormData) {
+  const id = text(form, "userId", 36);
+  if (!UUID.test(id)) throw new AuthError("USER_NOT_FOUND", "계정을 찾을 수 없습니다.");
+  return id;
+}
+
+export async function createAccountAction(
+  _: SettingsState,
+  form: FormData,
+): Promise<SettingsState> {
+  try {
+    const email = text(form, "email", LIMITS.email);
+    // 사원 연결: "사번 이름" 또는 사번. 비우면 사원 연결 없는 계정
+    const employee = text(form, "employee", LIMITS.code + LIMITS.name + 1);
+    const result = await asAdmin(async (tx) => {
+      let employeeId: string | undefined;
+      if (employee) {
+        const empNo = employee.split(/\s+/)[0];
+        const found = (await listEmployeesForAccounts(tx)).find((e) => e.empNo === empNo);
+        if (!found) throw new AuthError("EMPLOYEE_NOT_FOUND", `사번 ${empNo}인 사원이 없습니다.`);
+        employeeId = found.employeeId;
+      }
+      return createUser(tx, { email, employeeId });
+    });
+    revalidatePath("/settings/accounts");
+    return {
+      ok: "계정을 만들었습니다.",
+      email: email.toLowerCase(),
+      temporaryPassword: result.temporaryPassword,
+    };
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+export async function assignRoleAction(_: SettingsState, form: FormData): Promise<SettingsState> {
+  try {
+    const userId = userIdOf(form);
+    const role = text(form, "role", 20) as Role;
+    if (!ROLES.includes(role)) throw new AuthError("INVALID_ROLE", "역할을 고르세요.");
+    const scope = text(form, "scope", 10) === "orgs" ? "orgs" : "all";
+    const orgIds = form
+      .getAll("orgIds")
+      .map(String)
+      .filter((id) => UUID.test(id))
+      .slice(0, 500);
+    await asAdmin((tx) => assignRole(tx, userId, { role, scope, orgIds }));
+    revalidatePath(`/settings/accounts/${userId}`);
+    return { ok: "역할을 주었습니다." };
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+export async function removeRoleAction(_: SettingsState, form: FormData): Promise<SettingsState> {
+  try {
+    const userId = userIdOf(form);
+    const role = text(form, "role", 20) as Role;
+    if (!ROLES.includes(role)) throw new AuthError("INVALID_ROLE", "역할을 고르세요.");
+    await asAdmin((tx) => removeRole(tx, userId, role));
+    revalidatePath(`/settings/accounts/${userId}`);
+    return { ok: "역할을 뺐습니다." };
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+export async function accountAction(_: SettingsState, form: FormData): Promise<SettingsState> {
+  try {
+    const userId = userIdOf(form);
+    const op = text(form, "op", 20);
+    let state: SettingsState;
+    switch (op) {
+      case "unlock":
+        await asAdmin((tx) => unlockUser(tx, userId));
+        state = { ok: "잠금을 풀었습니다." };
+        break;
+      case "reset": {
+        const { temporaryPassword } = await asAdmin((tx) => resetPassword(tx, userId));
+        state = { ok: "새 임시 비밀번호를 발급했습니다.", temporaryPassword };
+        break;
+      }
+      case "disable":
+        await asAdmin((tx) => disableUser(tx, userId));
+        state = { ok: "사용 중지했습니다." };
+        break;
+      case "enable":
+        await asAdmin((tx) => enableUser(tx, userId));
+        state = { ok: "다시 사용하게 했습니다." };
+        break;
+      default:
+        return { error: "알 수 없는 요청입니다." };
+    }
+    revalidatePath(`/settings/accounts/${userId}`);
+    revalidatePath("/settings/accounts");
+    return state;
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+export async function directoryAction(_: SettingsState, form: FormData): Promise<SettingsState> {
+  try {
+    const value = text(form, "value", 5) === "on";
+    await asAdmin((tx) => setDirectoryPublic(tx, value));
+    revalidatePath("/settings/company");
+    return { ok: value ? "조직도를 전사에 공개했습니다." : "조직도 전사 공개를 껐습니다." };
+  } catch (error) {
+    return failed(error);
+  }
+}

@@ -107,6 +107,15 @@ export async function login(
         if (lock) await audit("login.lock", { minutes: LOCK_MINUTES });
         return { error: loginFailed() };
       }
+      if (user.disabledAt) {
+        await audit("login.disabled");
+        return {
+          error: new AuthError(
+            "ACCOUNT_DISABLED",
+            "사용 중지된 계정입니다. 회사의 시스템 관리자에게 문의하세요.",
+          ),
+        };
+      }
       if (!(await employedToday(tx, account.tenant_id, user.employeeId))) {
         await audit("login.retired");
         return {
@@ -174,7 +183,7 @@ export async function getSession(
       const tooLong =
         now.getTime() - row.session.createdAt.getTime() > MAX_SESSION_HOURS * 60 * MINUTE;
       const retired = !(await employedToday(tx, found.tenant_id, row.user.employeeId));
-      if (idle || tooLong || retired) {
+      if (idle || tooLong || retired || row.user.disabledAt) {
         await tx.update(sessions).set({ endedAt: now }).where(eq(sessions.id, row.session.id));
         return null;
       }

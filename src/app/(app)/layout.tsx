@@ -1,0 +1,57 @@
+import type { ReactNode } from "react";
+import { logoutAction } from "../actions";
+import { Nav } from "./nav";
+import { loadShell } from "./shell";
+
+export const dynamic = "force-dynamic";
+
+// 로그인한 사용자의 공통 화면 틀(1-1): 위쪽 막대 + 왼쪽 메뉴(좁은 화면에서는 접힘).
+export default async function AppLayout({ children }: { children: ReactNode }) {
+  const shell = await loadShell();
+  const links = [
+    { href: "/", label: "홈" },
+    ...shell.menuModules.map((m) => ({ href: m.href, label: m.label })),
+  ];
+  const work = [
+    ...(shell.admin ? [{ href: "/migration", label: "데이터 이관" }] : []),
+    ...(shell.hrAll ? [{ href: "/migration/history", label: "과거 이력 이관" }] : []),
+    ...(shell.admin || shell.hrAll ? [{ href: "/migration/result", label: "이관 결과 확인" }] : []),
+  ];
+  const settings = shell.admin
+    ? [
+        { href: "/settings/accounts", label: "계정·역할" },
+        { href: "/settings/company", label: "회사 설정" },
+        { href: "/settings/audit", label: "감사 로그" },
+        { href: "/settings/subscription", label: "구독·크레딧" },
+      ]
+    : [];
+  return (
+    <div className="shell">
+      <a className="skip" href="#content">
+        본문으로 건너뛰기
+      </a>
+      <header className="topbar">
+        <strong className="brand">{shell.tenantName}</strong>
+        <div className="topbar-user">
+          <span className="muted">{shell.session.email}</span>
+          <a href="/change-password">비밀번호 변경</a>
+          <form action={logoutAction}>
+            <button type="submit" className="secondary">
+              로그아웃
+            </button>
+          </form>
+        </div>
+      </header>
+      <Nav
+        groups={[
+          { label: "메뉴", links },
+          ...(work.length ? [{ label: "데이터 이관", links: work }] : []),
+          ...(settings.length ? [{ label: "설정", links: settings }] : []),
+        ]}
+      />
+      <div className="content" id="content">
+        {children}
+      </div>
+    </div>
+  );
+}

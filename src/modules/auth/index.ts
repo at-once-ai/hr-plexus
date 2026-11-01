@@ -13,13 +13,26 @@ export {
 export {
   assignRole,
   createUser,
+  disableUser,
+  enableUser,
   getTenantSettings,
   listEmployeesForAccounts,
   listUsers,
   removeRole,
+  resetPassword,
   setDirectoryPublic,
+  unlockUser,
 } from "./accounts";
-export { type AuditEntry, listAuditLogs, recordAudit, recordView } from "./audit";
+export {
+  AUDIT_PAGE_SIZE,
+  type AuditEntry,
+  type AuditSearch,
+  listAuditLogs,
+  recordAudit,
+  recordView,
+  searchAuditLogs,
+} from "./audit";
+export { AUDIT_GROUPS, type AuditGroupKey, auditLabel, auditTargetLabel } from "./audit-labels";
 export {
   type Actor,
   asSystem,

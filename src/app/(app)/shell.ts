@@ -1,0 +1,63 @@
+import { cache } from "react";
+import { getDb } from "@/db/client";
+import { hasPermission, myRoles, type RoleName, withSession } from "@/modules/auth";
+import { getTenant, hasCoreHrData } from "@/modules/core-hr";
+import { type ModuleCode, moduleLabel, subscribedModules } from "@/modules/subscription";
+import { requireSession } from "../session";
+
+// 공통 화면 틀에 필요한 값(PRD 14.4-10 1단계 화면, 1-1). 한 요청 안에서는 한 번만 읽는다.
+
+export const ROLE_NAMES: Record<RoleName, string> = {
+  member: "구성원",
+  leader: "리더",
+  interviewer: "면접관",
+  hr: "HR 담당자",
+  executive: "경영진",
+  sysadmin: "시스템 관리자",
+};
+
+// 업무 모듈 화면 주소. 1단계는 아직 화면이 없어 모두 "준비 중" 안내로 간다.
+export const moduleHref = (module: ModuleCode) => `/modules/${module}`;
+
+export const loadShell = cache(async () => {
+  const session = await requireSession();
+  const data = await withSession(getDb(), session, async (tx) => {
+    const roles = await myRoles(tx);
+    const tenant = await getTenant(tx);
+    const modules = await subscribedModules(tx);
+    const hrAll = await hasPermission(tx, "hr.all");
+    const admin = roles.includes("sysadmin");
+    // 개통 직후(사원·조직 없음) 안내는 시스템 관리자에게만
+    const fresh = admin ? !(await hasCoreHrData(tx)) : false;
+    return {
+      roles,
+      tenantName: tenant.name,
+      timezone: tenant.timezone,
+      modules,
+      hrAll,
+      admin,
+      fresh,
+    };
+  });
+  return {
+    session,
+    ...data,
+    menuModules: data.modules.map((m) => ({ code: m, label: moduleLabel(m), href: moduleHref(m) })),
+  };
+});
+
+// 고객사 시간대 기준 "2026-11-01 09:30"
+export function formatAt(at: Date, timezone: string) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(at);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")} ${get("hour")}:${get("minute")}:${get("second")}`;
+}

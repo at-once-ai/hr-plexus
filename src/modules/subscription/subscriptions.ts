@@ -213,6 +213,16 @@ export async function isSubscribed(tx: Tx, module: string, date?: string) {
   return (result.rows[0] as { ok: boolean }).ok;
 }
 
+// 오늘(고객사 시간대) 구독 중인 업무 모듈. 모든 역할이 쓸 수 있다(공통 메뉴, 1-1).
+export async function subscribedModules(tx: Tx): Promise<ModuleCode[]> {
+  const on = await todayOf(tx);
+  const found: ModuleCode[] = [];
+  for (const m of MODULES) {
+    if (await isSubscribed(tx, m.code, on)) found.push(m.code);
+  }
+  return found;
+}
+
 // 각 모듈의 화면·API가 먼저 부른다(PRD 14.4-14 기능 막기). 적용은 1단계 모듈부터.
 export async function requireSubscribed(tx: Tx, module: string) {
   if (!(await isSubscribed(tx, module))) throw new SubscriptionError(NOT_SUBSCRIBED);

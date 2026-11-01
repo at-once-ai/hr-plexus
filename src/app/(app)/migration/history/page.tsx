@@ -1,7 +1,7 @@
+import { requireSession } from "@/app/session";
 import { getDb } from "@/db/client";
 import { hasPermission, withSession } from "@/modules/auth";
 import { CONSENT_TEXT, historyStatus } from "@/modules/migration";
-import { requireSession } from "../../session";
 import { HistoryForm } from "./history-form";
 
 export const dynamic = "force-dynamic";
