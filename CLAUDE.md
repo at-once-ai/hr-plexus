@@ -14,10 +14,10 @@
 ## 현재 상태 (세션을 시작하면 먼저 확인)
 
 - 마지막 작업일: 2026-11-01
-- PRD: v1.25 확정
-- 진행 중: 0단계. 0-1~0-6, 0-S, 0-S2, 0-5b 완료(사용자 확인, 0-6은 2026-10-31). 0-7 완료(사용자 확인 2026-11-01). **0단계 완료.** 1단계 계획 확정(PRD 14.7, 1-1~1-10). 1-1 완료(사용자 확인 2026-11-01). 1-2 결정 확정(PRD v1.24). 1-1b 디자인 기준 완료(견본 `/design`). 1-2 인사 기본 화면 완료(사용자 확인 2026-11-01). **1-2b 조직도 도식 출력·"발령" 표기 진행 중**
+- PRD: v1.25.1 확정
+- 진행 중: 0단계. 0-1~0-6, 0-S, 0-S2, 0-5b 완료(사용자 확인, 0-6은 2026-10-31). 0-7 완료(사용자 확인 2026-11-01). **0단계 완료.** 1단계 계획 확정(PRD 14.7, 1-1~1-10). 1-1 완료(사용자 확인 2026-11-01). 1-2 결정 확정(PRD v1.24). 1-1b 디자인 기준 완료(견본 `/design`). 1-2 인사 기본 화면 완료(사용자 확인 2026-11-01). 1-2b 조직도 도식 출력·"발령" 표기 개발 완료(2026-11-01, 배치 시험·check·typecheck 통과, 전체 시험은 세션 종료 때 진행 중이라 결과 미확인), **사용자 확인 대기**
 - 다음 할 일:
-  1. 1-2b(조직도 도식 PDF·PNG, "변경 건"→"발령") 완료 뒤 1-3 HRIS 인사기록카드 결정 사항 제시. 1-5 다음에 1-5b 본격 UX 디자인(레퍼런스 조사). 병행해서 외부 결정(LLM·클라우드·본인인증·고객지원·메일) 비교표 준비.
+  1. 다음 세션 시작: `npm run deps:check` → 전체 시험(`npx vitest run --reporter=verbose`, 약 12분, 시작·예상 종료 시각 알림) 통과 확인 → 1-2b 화면 확인 요청(PDF 저장은 사용자가 직접 확인, `/org-print`). 확인을 받으면 1-3 HRIS 인사기록카드 결정 사항 제시. 1-5 다음에 1-5b 본격 UX 디자인(레퍼런스 조사). 병행해서 외부 결정(LLM·클라우드·본인인증·고객지원·메일) 비교표 준비.
   2. 취약점 예외: minimatch(PRD 14.6). typescript 7은 메이저라 별도 작업. exceljs 새 판이 나오면 올림.
 - 개발 메모:
   - 실행: `npm run dev`, 테스트: `npm test`, 타입 검사: `npm run typecheck`, 코드 검사: `npm run check`
@@ -31,6 +31,7 @@
   - 환경변수: `src/config/env.ts`에서만 읽음, 목록은 `.env.example`(개발 PC 값은 `.env.local`). 운영 모드 시작에는 `PGLITE_DATA_DIR` 필수. 라이브러리 점검 `npm run deps:check`.
   - 보안: 길이 상한 `src/lib/input.ts`, 공통 헤더·HTTPS·출처 확인 `src/proxy.ts`, 금지 코드 검사 `scripts/security-check.mts`(`npm run check`에 포함). 운영 모드 확인: `npm run build` 후 `PGLITE_DATA_DIR=./.data/pglite npm start`.
   - 구독·AI 크레딧은 `src/modules/subscription/`. 운영사 명령 `npm run subscription -- 목록 <고객사 ID>`(켜기·종료일·취소·크레딧·바로잡기). 새 업무 모듈은 화면·API 앞에서 `requireSubscribed`를 부르고, 이벤트 받는 모듈은 `registerSubscriber(이름, 처리, { module })`로 업무 모듈을 함께 등록. 이벤트 테스트는 `test/subscription-fixture.ts`의 `subscribeForTest`로 시험 모듈을 구독시킴. `db:seed` 샘플 회사는 9개 모듈 구독.
+  - 조직도 도식 출력 `/org-print`(공통 틀 밖, 배치 계산 `src/lib/org-diagram.ts`, 저장 단추 `org-print/toolbar.tsx`).
   - 인사 기본 화면은 `src/app/(app)/hr/`(서버 액션 `hr/actions.ts`, 선택지 `hr/options.ts`), 화면용 조회·편집은 `core-hr/hr-views.ts`. 사원 선택은 "사번 이름" 입력.
   - 디자인: 토큰·부품은 `src/app/globals.css` 한 곳(견본 `/design`, 개발 모드만). 새 화면은 `.page-head`·`.panel`·`.btn`(.secondary/.danger)·`.alert`·`.badge`를 쓰고 색을 직접 적지 않는다. 색을 바꾸면 `npm run design:contrast`.
   - 로그인한 화면은 `src/app/(app)/`(레이아웃 = 공통 틀, `shell.ts`의 `loadShell`로 역할·구독 모듈·시간대), 설정 화면 `settings/`(서버 액션 `settings/actions.ts`, 결과 표시 부품 `settings/forms.tsx`). 새 업무 모듈 화면은 `/modules/<코드>` 자리를 대신한다. 감사 로그 종류 이름은 `auth/audit-labels.ts`에 더한다.

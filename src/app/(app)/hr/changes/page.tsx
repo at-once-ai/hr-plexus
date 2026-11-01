@@ -5,9 +5,9 @@ import { formatAt, loadShell } from "../../shell";
 import { STATUS_TONE } from "../options";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "변경 건 · HR 플랫폼" };
+export const metadata = { title: "발령 · HR 플랫폼" };
 
-// 변경 건 목록(1-2 E6·E7): 입사·발령·조직 변경 건. HR 담당자만.
+// 발령 목록(1-2 E6·E7): 입사·인사 발령·조직 변경. HR 담당자만.
 export default async function ChangesPage({
   searchParams,
 }: {
@@ -26,7 +26,7 @@ export default async function ChangesPage({
   if (!data) {
     return (
       <main className="page">
-        <h1>변경 건</h1>
+        <h1>발령</h1>
         <p>HR 담당자만 볼 수 있는 화면입니다.</p>
       </main>
     );
@@ -41,13 +41,13 @@ export default async function ChangesPage({
     <main className="page wide">
       <div className="page-head">
         <div>
-          <h1>변경 건</h1>
+          <h1>발령</h1>
           <p className="muted">
-            입사·발령·조직 변경을 건으로 묶어 작성하고 확정합니다. 확정된 건만 조회에 반영됩니다.
+            입사·인사 발령·조직 변경을 작성하고 확정합니다. 확정된 발령만 조회에 반영됩니다.
           </p>
         </div>
         <a className="btn" href="/hr/changes/new">
-          새 건 만들기
+          새 발령
         </a>
       </div>
       <nav className="tabs" aria-label="상태">
@@ -82,7 +82,7 @@ export default async function ChangesPage({
             {data.rows.length === 0 && (
               <tr>
                 <td colSpan={7} className="empty">
-                  해당하는 건이 없습니다.
+                  해당하는 발령이 없습니다.
                 </td>
               </tr>
             )}
@@ -90,7 +90,7 @@ export default async function ChangesPage({
               <tr key={r.id}>
                 <td className="nowrap">{r.effectiveDate}</td>
                 <td>
-                  <a href={`/hr/changes/${r.id}`}>{r.title || `${r.kindLabel} 건`}</a>
+                  <a href={`/hr/changes/${r.id}`}>{r.title || r.kindLabel}</a>
                 </td>
                 <td>{r.kindLabel}</td>
                 <td className="num">{r.employeeCount}</td>

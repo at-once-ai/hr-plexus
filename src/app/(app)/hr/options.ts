@@ -47,7 +47,7 @@ export async function employeeOptions(tx: Tx, date: string) {
 export const STATUS_LABELS = { active: "재직", leave: "휴직", terminated: "퇴사" } as const;
 export const STATUS_TONES = { active: "success", leave: "warning", terminated: "danger" } as const;
 
-// 변경 건 상태 배지 색
+// 발령 상태 배지 색
 export const STATUS_TONE: Record<string, string> = {
   pending: "warning",
   confirmed: "success",

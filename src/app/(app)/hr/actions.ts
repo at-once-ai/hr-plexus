@@ -93,13 +93,13 @@ const done = (changeId: string, ok: string): HrState => {
   return { ok };
 };
 
-// 새 건 만들기 → 상세로 이동
+// 새 발령 만들기 → 상세로 이동
 export async function createChangeAction(_: HrState, form: FormData): Promise<HrState> {
   let changeId: string;
   try {
     const kind = text(form, "kind", 10);
     if (!["hire", "personnel", "org", "batch"].includes(kind)) {
-      throw new InputError("건 종류를 고르세요.");
+      throw new InputError("발령 종류를 고르세요.");
     }
     const effectiveDate = date(form, "effectiveDate", "효력일");
     const title = text(form, "title") || undefined;
@@ -116,10 +116,10 @@ export async function createChangeAction(_: HrState, form: FormData): Promise<Hr
   redirect(`/hr/changes/${changeId}`);
 }
 
-// 건에 줄 넣기. line 값으로 종류를 나눈다.
+// 발령에 내용 넣기. line 값으로 종류를 나눈다.
 export async function addLineAction(_: HrState, form: FormData): Promise<HrState> {
   try {
-    const changeId = id(form, "changeId", "건");
+    const changeId = id(form, "changeId", "발령");
     const line = text(form, "line", 20);
     const code = (name: string) => optionalId(form, name);
     switch (line) {
@@ -138,7 +138,7 @@ export async function addLineAction(_: HrState, form: FormData): Promise<HrState
             jobId: code("jobId"),
           }),
         );
-        return done(changeId, `${name} 입사 줄을 넣었습니다.`);
+        return done(changeId, `${name} 입사를 넣었습니다.`);
       }
       case "personnel": {
         // 바꾸지 않는 항목은 비워 둔다. 직책 "해제"는 none
@@ -157,7 +157,7 @@ export async function addLineAction(_: HrState, form: FormData): Promise<HrState
         await asUser(async (tx) =>
           addPersonnelAction(tx, changeId, await employeeOf(tx, form), action),
         );
-        return done(changeId, "발령 줄을 넣었습니다.");
+        return done(changeId, "인사 발령을 넣었습니다.");
       }
       case "leave": {
         const leaveEndDate = date(form, "leaveEndDate", "휴직 마지막 날");
@@ -167,18 +167,18 @@ export async function addLineAction(_: HrState, form: FormData): Promise<HrState
             leaveEndDate,
           }),
         );
-        return done(changeId, "휴직 줄을 넣었습니다.");
+        return done(changeId, "휴직을 넣었습니다.");
       }
       case "return":
         await asUser(async (tx) =>
           addPersonnelAction(tx, changeId, await employeeOf(tx, form), { status: "active" }),
         );
-        return done(changeId, "복직 줄을 넣었습니다.");
+        return done(changeId, "복직을 넣었습니다.");
       case "terminate":
         await asUser(async (tx) =>
           addPersonnelAction(tx, changeId, await employeeOf(tx, form), { status: "terminated" }),
         );
-        return done(changeId, "퇴사 줄을 넣었습니다.");
+        return done(changeId, "퇴사를 넣었습니다.");
       case "concurrent": {
         const orgId = id(form, "orgId", "겸직 조직");
         const endDate = text(form, "endDate", 10);
@@ -189,12 +189,12 @@ export async function addLineAction(_: HrState, form: FormData): Promise<HrState
             endDate: DATE.test(endDate) ? endDate : undefined,
           }),
         );
-        return done(changeId, "겸직 줄을 넣었습니다.");
+        return done(changeId, "겸직을 넣었습니다.");
       }
       case "concurrent-end": {
         const orgId = id(form, "orgId", "겸직 조직");
         await asUser(async (tx) => endConcurrent(tx, changeId, await employeeOf(tx, form), orgId));
-        return done(changeId, "겸직 끝 줄을 넣었습니다.");
+        return done(changeId, "겸직 끝을 넣었습니다.");
       }
       case "org-create": {
         const name = text(form, "name");
@@ -208,7 +208,7 @@ export async function addLineAction(_: HrState, form: FormData): Promise<HrState
             kind: text(form, "kind", 10) === "temporary" ? "temporary" : "regular",
           }),
         );
-        return done(changeId, `${name} 신설 줄을 넣었습니다.`);
+        return done(changeId, `${name} 신설을 넣었습니다.`);
       }
       case "org-update":
         await asUser((tx) =>
@@ -218,10 +218,10 @@ export async function addLineAction(_: HrState, form: FormData): Promise<HrState
             unitId: code("unitId"),
           }),
         );
-        return done(changeId, "조직 변경 줄을 넣었습니다.");
+        return done(changeId, "조직 변경을 넣었습니다.");
       case "org-close":
         await asUser((tx) => addOrgClose(tx, changeId, id(form, "orgId", "조직")));
-        return done(changeId, "조직 폐지 줄을 넣었습니다.");
+        return done(changeId, "조직 폐지를 넣었습니다.");
       default:
         return { error: "알 수 없는 요청입니다." };
     }
@@ -232,13 +232,13 @@ export async function addLineAction(_: HrState, form: FormData): Promise<HrState
 
 export async function removeLineAction(_: HrState, form: FormData): Promise<HrState> {
   try {
-    const changeId = id(form, "changeId", "건");
+    const changeId = id(form, "changeId", "발령");
     const employeeId = optionalId(form, "employeeId");
     const orgId = optionalId(form, "orgId");
     if (employeeId) await asUser((tx) => removeChangeEmployee(tx, changeId, employeeId));
     else if (orgId) await asUser((tx) => removeChangeOrg(tx, changeId, orgId));
-    else return { error: "뺄 줄을 고르세요." };
-    return done(changeId, "줄을 뺐습니다.");
+    else return { error: "뺄 내용을 고르세요." };
+    return done(changeId, "뺐습니다.");
   } catch (error) {
     return failed(error);
   }
@@ -247,7 +247,7 @@ export async function removeLineAction(_: HrState, form: FormData): Promise<HrSt
 // 확정·반려·취소
 export async function decideAction(_: HrState, form: FormData): Promise<HrState> {
   try {
-    const changeId = id(form, "changeId", "건");
+    const changeId = id(form, "changeId", "발령");
     const op = text(form, "op", 10);
     if (op === "confirm") {
       await asUser((tx) => confirmChange(tx, changeId));

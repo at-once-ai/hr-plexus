@@ -19,7 +19,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       ? [{ href: `/hr/employees/${shell.employeeId}`, label: "내 정보" }]
       : []),
     ...(shell.hr
-      ? [{ href: "/hr/changes", label: shell.pending ? `변경 건 (${shell.pending})` : "변경 건" }]
+      ? [{ href: "/hr/changes", label: shell.pending ? `발령 (${shell.pending})` : "발령" }]
       : []),
     ...(shell.hrAll ? [{ href: "/hr/codes", label: "코드표" }] : []),
   ];

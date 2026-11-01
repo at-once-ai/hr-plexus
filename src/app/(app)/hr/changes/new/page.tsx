@@ -5,16 +5,16 @@ import { loadShell } from "../../../shell";
 import { createChangeAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "새 변경 건 · HR 플랫폼" };
+export const metadata = { title: "새 발령 · HR 플랫폼" };
 
 const KINDS = [
   { value: "hire", label: "입사", hint: "새 사원 등록" },
-  { value: "personnel", label: "발령", hint: "승진·전보·직책·겸직·휴직·복직·퇴사" },
+  { value: "personnel", label: "인사 발령", hint: "승진·전보·직책·겸직·휴직·복직·퇴사" },
   { value: "org", label: "조직 변경", hint: "신설·이름/상위 변경·폐지(전사 HR)" },
-  { value: "batch", label: "일괄", hint: "조직 변경과 발령을 한 건으로(정기 인사)" },
+  { value: "batch", label: "일괄 발령", hint: "조직 변경과 발령을 한 번에(정기 인사)" },
 ] as const;
 
-// 새 변경 건(1-2 E6): 종류·효력일·제목을 정하면 상세 화면에서 줄을 넣는다.
+// 새 발령(1-2 E6): 종류·효력일·제목을 정하면 상세 화면에서 내용을 넣는다.
 export default async function NewChangePage({
   searchParams,
 }: {
@@ -28,7 +28,7 @@ export default async function NewChangePage({
   if (!shell.hr) {
     return (
       <main className="page">
-        <h1>새 변경 건</h1>
+        <h1>새 발령</h1>
         <p>HR 담당자만 만들 수 있습니다.</p>
       </main>
     );
@@ -36,11 +36,11 @@ export default async function NewChangePage({
   return (
     <main className="page">
       <p>
-        <a href="/hr/changes">← 변경 건</a>
+        <a href="/hr/changes">← 발령</a>
       </p>
-      <h1>새 변경 건</h1>
+      <h1>새 발령</h1>
       <section className="panel">
-        <ActionForm action={createChangeAction} submit="만들고 줄 넣기" pending="만드는 중…">
+        <ActionForm action={createChangeAction} submit="만들고 내용 넣기" pending="만드는 중…">
           <fieldset>
             <legend>종류</legend>
             {kinds.map((k) => (

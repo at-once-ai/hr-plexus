@@ -1006,3 +1006,103 @@ details > summary {
 .decide button {
   margin: 0;
 }
+
+/* 조직도 도식 출력(1-2b). 용지는 이름 붙은 쪽(named page)으로 고른다 */
+.print-page {
+  padding: var(--space-4);
+  background: var(--bg);
+  min-height: 100vh;
+}
+
+.print-page .filters {
+  margin-bottom: var(--space-2);
+}
+
+.print-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-3);
+  margin: var(--space-3) 0 var(--space-2);
+  font-size: var(--text-lg);
+}
+
+.org-diagram {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+
+.print-foot {
+  margin-top: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+@page a4l {
+  size: A4 landscape;
+  margin: 10mm;
+}
+
+@page a4p {
+  size: A4 portrait;
+  margin: 10mm;
+}
+
+@page a3l {
+  size: A3 landscape;
+  margin: 10mm;
+}
+
+@page a3p {
+  size: A3 portrait;
+  margin: 10mm;
+}
+
+.paper-a4l {
+  page: a4l;
+}
+
+.paper-a4p {
+  page: a4p;
+}
+
+.paper-a3l {
+  page: a3l;
+}
+
+.paper-a3p {
+  page: a3p;
+}
+
+@media print {
+  .print-page .no-print {
+    display: none;
+  }
+
+  body,
+  .print-page {
+    background: #ffffff;
+    color: #17212b;
+    padding: 0;
+    min-height: 0;
+  }
+
+  .org-diagram {
+    border: 0;
+    width: 100%;
+    max-height: 180mm;
+  }
+
+  .paper-a4p .org-diagram,
+  .paper-a3p .org-diagram {
+    max-height: 260mm;
+  }
+
+  .paper-a3l .org-diagram {
+    max-height: 270mm;
+  }
+}

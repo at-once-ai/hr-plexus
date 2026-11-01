@@ -83,6 +83,9 @@ export default async function OrgPage({
             오늘로
           </a>
         )}
+        <a className="btn secondary" href={`/org-print?date=${data.date}`}>
+          도식 보기·PDF 저장
+        </a>
       </form>
       {data.date > data.today && (
         <p className="notice">

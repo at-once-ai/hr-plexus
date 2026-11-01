@@ -7,7 +7,7 @@ import { addLineAction, decideAction, removeLineAction } from "../../actions";
 import { codeOptions, employeeOptions, orgOptions, STATUS_TONE } from "../../options";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "변경 건 · HR 플랫폼" };
+export const metadata = { title: "발령 · HR 플랫폼" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -39,14 +39,14 @@ function Select({
   );
 }
 
-// 변경 건 상세(1-2 E6·E7): 줄 보기·넣기·빼기, 확정·반려, 효력일 전 취소
+// 발령 상세(1-2 E6·E7): 내용 보기·넣기·빼기, 확정·반려, 효력일 전 취소
 export default async function ChangePage({ params }: { params: Promise<{ id: string }> }) {
   const shell = await loadShell();
   const { id } = await params;
   if (!UUID.test(id)) {
     return (
       <main className="page">
-        <h1>건을 찾을 수 없습니다</h1>
+        <h1>발령을 찾을 수 없습니다</h1>
       </main>
     );
   }
@@ -71,10 +71,10 @@ export default async function ChangePage({ params }: { params: Promise<{ id: str
     return (
       <main className="page">
         <p>
-          <a href="/hr/changes">← 변경 건</a>
+          <a href="/hr/changes">← 발령</a>
         </p>
-        <h1>볼 수 없는 건</h1>
-        <p>HR 담당자만 볼 수 있거나 없는 건입니다.</p>
+        <h1>볼 수 없는 발령</h1>
+        <p>HR 담당자만 볼 수 있거나 없는 발령입니다.</p>
       </main>
     );
   }
@@ -104,11 +104,11 @@ export default async function ChangePage({ params }: { params: Promise<{ id: str
   return (
     <main className="page wide">
       <p>
-        <a href="/hr/changes">← 변경 건</a>
+        <a href="/hr/changes">← 발령</a>
       </p>
       <div className="page-head">
         <div>
-          <h1>{c.title || `${c.kindLabel} 건`}</h1>
+          <h1>{c.title || c.kindLabel}</h1>
           <p>
             <span className={`badge ${STATUS_TONE[c.status] ?? ""}`}>{c.statusLabel}</span>{" "}
             <span className="muted">
@@ -128,20 +128,20 @@ export default async function ChangePage({ params }: { params: Promise<{ id: str
             {data.warnings.map((w) => (
               <li key={`${w.employeeId}-${w.otherChangeId}`}>
                 {data.people.find((p) => p.employeeId === w.employeeId)?.name ?? "사원"}:{" "}
-                {w.message} <a href={`/hr/changes/${w.otherChangeId}`}>다른 건 보기</a>
+                {w.message} <a href={`/hr/changes/${w.otherChangeId}`}>다른 발령 보기</a>
               </li>
             ))}
           </ul>
         </div>
       )}
       {data.hiddenCount > 0 && (
-        <p className="notice">권한 범위 밖 사원 {data.hiddenCount}명의 줄은 보이지 않습니다.</p>
+        <p className="notice">권한 범위 밖 사원 {data.hiddenCount}명의 내용은 보이지 않습니다.</p>
       )}
 
       <section className="panel" aria-labelledby="lines">
         <h2 id="lines">내용</h2>
         {data.people.length === 0 && data.orgs.length === 0 && (
-          <p className="empty">아직 넣은 줄이 없습니다. 아래에서 줄을 넣으세요.</p>
+          <p className="empty">아직 넣은 내용이 없습니다. 아래에서 넣으세요.</p>
         )}
         {data.orgs.map((o) => (
           <div key={o.orgId} className="line">
@@ -198,7 +198,7 @@ export default async function ChangePage({ params }: { params: Promise<{ id: str
 
       {pending && codes && (
         <section className="panel" aria-labelledby="add">
-          <h2 id="add">줄 넣기</h2>
+          <h2 id="add">내용 넣기</h2>
           <datalist id="employee-options">
             {data.employees.map((e) => (
               <option key={e.id} value={e.label} />
@@ -207,7 +207,7 @@ export default async function ChangePage({ params }: { params: Promise<{ id: str
           {peopleLines && (
             <details open={kind === "hire"}>
               <summary>입사</summary>
-              <ActionForm action={addLineAction} submit="입사 줄 넣기" className="form grid-form">
+              <ActionForm action={addLineAction} submit="입사 넣기" className="form grid-form">
                 {hidden}
                 <input type="hidden" name="line" value="hire" />
                 <label className="field">
@@ -235,8 +235,12 @@ export default async function ChangePage({ params }: { params: Promise<{ id: str
           {actionLines && (
             <>
               <details open={kind === "personnel"}>
-                <summary>발령(승진·전보·직책·고용형태·직무)</summary>
-                <ActionForm action={addLineAction} submit="발령 줄 넣기" className="form grid-form">
+                <summary>인사 발령(승진·전보·직책·고용형태·직무)</summary>
+                <ActionForm
+                  action={addLineAction}
+                  submit="인사 발령 넣기"
+                  className="form grid-form"
+                >
                   {hidden}
                   <input type="hidden" name="line" value="personnel" />
                   {empList}
@@ -274,7 +278,7 @@ export default async function ChangePage({ params }: { params: Promise<{ id: str
               </details>
               <details>
                 <summary>휴직</summary>
-                <ActionForm action={addLineAction} submit="휴직 줄 넣기" className="form grid-form">
+                <ActionForm action={addLineAction} submit="휴직 넣기" className="form grid-form">
                   {hidden}
                   <input type="hidden" name="line" value="leave" />
                   {empList}
@@ -287,7 +291,7 @@ export default async function ChangePage({ params }: { params: Promise<{ id: str
               </details>
               <details>
                 <summary>복직(예정보다 일찍)</summary>
-                <ActionForm action={addLineAction} submit="복직 줄 넣기" className="form grid-form">
+                <ActionForm action={addLineAction} submit="복직 넣기" className="form grid-form">
                   {hidden}
                   <input type="hidden" name="line" value="return" />
                   {empList}
@@ -297,7 +301,7 @@ export default async function ChangePage({ params }: { params: Promise<{ id: str
                 <summary>퇴사</summary>
                 <ActionForm
                   action={addLineAction}
-                  submit="퇴사 줄 넣기"
+                  submit="퇴사 넣기"
                   className="form grid-form"
                   variant="danger"
                 >
@@ -311,7 +315,7 @@ export default async function ChangePage({ params }: { params: Promise<{ id: str
               </details>
               <details>
                 <summary>겸직 시작·끝</summary>
-                <ActionForm action={addLineAction} submit="겸직 줄 넣기" className="form grid-form">
+                <ActionForm action={addLineAction} submit="겸직 넣기" className="form grid-form">
                   {hidden}
                   <input type="hidden" name="line" value="concurrent" />
                   {empList}
@@ -324,7 +328,7 @@ export default async function ChangePage({ params }: { params: Promise<{ id: str
                 </ActionForm>
                 <ActionForm
                   action={addLineAction}
-                  submit="겸직 끝 줄 넣기"
+                  submit="겸직 끝 넣기"
                   className="form grid-form"
                   variant="secondary"
                 >
@@ -340,7 +344,7 @@ export default async function ChangePage({ params }: { params: Promise<{ id: str
             <>
               <details open={kind === "org"}>
                 <summary>조직 신설</summary>
-                <ActionForm action={addLineAction} submit="신설 줄 넣기" className="form grid-form">
+                <ActionForm action={addLineAction} submit="신설 넣기" className="form grid-form">
                   {hidden}
                   <input type="hidden" name="line" value="org-create" />
                   <label className="field">
@@ -364,7 +368,7 @@ export default async function ChangePage({ params }: { params: Promise<{ id: str
               </details>
               <details>
                 <summary>조직 이름·상위·단위 변경</summary>
-                <ActionForm action={addLineAction} submit="변경 줄 넣기" className="form grid-form">
+                <ActionForm action={addLineAction} submit="변경 넣기" className="form grid-form">
                   {hidden}
                   <input type="hidden" name="line" value="org-update" />
                   <Select name="orgId" label="조직" options={nonRoot} empty="고르세요" />
@@ -385,7 +389,7 @@ export default async function ChangePage({ params }: { params: Promise<{ id: str
                 <summary>조직 폐지</summary>
                 <ActionForm
                   action={addLineAction}
-                  submit="폐지 줄 넣기"
+                  submit="폐지 넣기"
                   className="form grid-form"
                   variant="danger"
                 >
@@ -428,7 +432,7 @@ export default async function ChangePage({ params }: { params: Promise<{ id: str
             action={decideAction}
             submit="확정 취소"
             variant="danger"
-            confirm="효력일 전이라 취소할 수 있습니다. 이 건 전체를 취소합니다"
+            confirm="효력일 전이라 취소할 수 있습니다. 이 발령 전체를 취소합니다"
           >
             {hidden}
             <input type="hidden" name="op" value="cancel" />
@@ -436,7 +440,7 @@ export default async function ChangePage({ params }: { params: Promise<{ id: str
         ) : (
           <p className="muted">
             {c.status === "confirmed"
-              ? "효력일이 지난 확정 건은 취소할 수 없습니다. 되돌리려면 새 발령을 내거나 사원 화면에서 정정하세요."
+              ? "효력일이 지난 확정 발령은 취소할 수 없습니다. 되돌리려면 새 발령을 내거나 사원 화면에서 정정하세요."
               : "처리가 끝난 건입니다."}
           </p>
         )}

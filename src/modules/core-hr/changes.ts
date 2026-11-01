@@ -37,7 +37,7 @@ export async function createChange(
     title?: string;
   },
 ) {
-  checkLengths([["건 제목", input.title, LIMITS.name]]);
+  checkLengths([["발령 제목", input.title, LIMITS.name]]);
   const all = input.kind === "org" || input.kind === "migration";
   await requirePermission(tx, all ? "hr.all" : "hr", { action: "change.create" });
   const [row] = await tx.insert(changes).values(input).returning({ id: changes.id });
@@ -46,14 +46,14 @@ export async function createChange(
 
 async function getChange(tx: Tx, changeId: string): Promise<Change> {
   const [change] = await tx.select().from(changes).where(eq(changes.id, changeId));
-  if (!change) throw new CoreHrError("CHANGE_NOT_FOUND", "건을 찾을 수 없습니다.");
+  if (!change) throw new CoreHrError("CHANGE_NOT_FOUND", "발령을 찾을 수 없습니다.");
   return change;
 }
 
 async function pendingChange(tx: Tx, changeId: string) {
   const change = await getChange(tx, changeId);
   if (change.status !== "pending") {
-    throw new CoreHrError("CHANGE_NOT_PENDING", "승인대기 상태인 건만 바꿀 수 있습니다.");
+    throw new CoreHrError("CHANGE_NOT_PENDING", "승인대기 상태인 발령만 바꿀 수 있습니다.");
   }
   return change;
 }
@@ -116,7 +116,10 @@ async function insertOrgFacts(tx: Tx, change: Change, facts: NewOrgFact[]) {
 }
 
 const duplicateInChange = () =>
-  new CoreHrError("DUPLICATE_IN_CHANGE", "한 건 안에 같은 대상의 같은 항목이 두 번 들어 있습니다.");
+  new CoreHrError(
+    "DUPLICATE_IN_CHANGE",
+    "한 발령 안에 같은 대상의 같은 항목이 두 번 들어 있습니다.",
+  );
 
 // ---- 사원 등록(입사) ----
 
@@ -415,7 +418,7 @@ async function authorizeDecision(tx: Tx, changeId: string, action: string) {
   const row = result.rows[0] as { has_org: boolean; has_hidden: boolean };
   if (row.has_org) await requirePermission(tx, "hr.all", attempt);
   if (row.has_hidden) {
-    throw new AccessDeniedError("이 건에 권한 범위 밖의 사원이 들어 있습니다.", attempt);
+    throw new AccessDeniedError("이 발령에 권한 범위 밖의 사원이 들어 있습니다.", attempt);
   }
 }
 
@@ -445,7 +448,7 @@ export async function confirmChange(tx: Tx, changeId: string, opts: { decidedBy?
         }
         throw new CoreHrError(
           "DUPLICATE_SAME_DAY",
-          "같은 대상의 같은 항목에 같은 효력일로 확정된 건이 이미 있습니다.",
+          "같은 대상의 같은 항목에 같은 효력일로 확정된 발령이 이미 있습니다.",
         );
       }
       await validateConfirmed(sp, changeId);
@@ -481,13 +484,13 @@ export async function cancelChange(
     tx.transaction(async (sp) => {
       const change = await getChange(sp, changeId);
       if (change.status !== "confirmed") {
-        throw new CoreHrError("CHANGE_NOT_CONFIRMED", "확정된 건만 취소할 수 있습니다.");
+        throw new CoreHrError("CHANGE_NOT_CONFIRMED", "확정된 발령만 취소할 수 있습니다.");
       }
       const today = opts.today ?? (await todayOf(sp));
       if (change.effectiveDate <= today) {
         throw new CoreHrError(
           "ALREADY_EFFECTIVE",
-          "효력일이 지난 확정 건은 취소할 수 없습니다. 원래대로 돌리는 발령을 새로 내거나 정정하세요.",
+          "효력일이 지난 확정 발령은 취소할 수 없습니다. 원래대로 돌리는 발령을 새로 내거나 정정하세요.",
         );
       }
       await sp.update(empFacts).set({ active: false }).where(eq(empFacts.changeId, changeId));
@@ -516,7 +519,7 @@ export async function cancelChange(
       if (dependents.rows.length > 0) {
         throw new CoreHrError(
           "CANCEL_HAS_DEPENDENTS",
-          "이 건으로 등록된 사원이나 신설된 조직을 다른 확정 건이 쓰고 있어 취소할 수 없습니다.",
+          "이 발령으로 등록된 사원이나 신설된 조직을 다른 확정 발령이 쓰고 있어 취소할 수 없습니다.",
         );
       }
       await sp.execute(sql`

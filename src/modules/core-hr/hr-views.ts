@@ -7,15 +7,15 @@ import { employeesAsOf, flattenOrgChart, loadOrgStates, orgChartAsOf } from "./q
 import { changes, corrections, empFacts, employees, organizations, orgFacts } from "./schema";
 
 // 인사 기본 화면용 조회·편집(PRD 4.1 v1.24, 14.7 1-2).
-// 권한·범위는 기존 규칙을 그대로 쓴다: 조회는 RLS 범위 안, 변경 건은 HR 담당자, 조직 변경은 전사 HR.
+// 권한·범위는 기존 규칙을 그대로 쓴다: 조회는 RLS 범위 안, 발령은 HR 담당자, 조직 변경은 전사 HR.
 
 const PAGE = 50;
 
 export const CHANGE_KIND_LABELS: Record<string, string> = {
   hire: "입사",
-  personnel: "발령",
+  personnel: "인사 발령",
   org: "조직 변경",
-  batch: "일괄",
+  batch: "일괄 발령",
   migration: "데이터 이관",
   history: "과거 이력 이관",
   system: "시스템",
@@ -30,7 +30,7 @@ export const CHANGE_STATUS_LABELS: Record<string, string> = {
 
 type ChangeStatus = keyof typeof CHANGE_STATUS_LABELS;
 
-// ---- 변경 건 목록·상세 ----
+// ---- 발령 목록·상세 ----
 
 export async function listChanges(tx: Tx, filter: { status?: string; page?: number } = {}) {
   await requirePermission(tx, "hr", { action: "change.list" });
@@ -130,7 +130,7 @@ export type ChangeLine = { label: string; value: string };
 export async function changeDetail(tx: Tx, changeId: string) {
   await requirePermission(tx, "hr", { action: "change.view" });
   const [change] = await tx.select().from(changes).where(eq(changes.id, changeId));
-  if (!change) throw new CoreHrError("CHANGE_NOT_FOUND", "건을 찾을 수 없습니다.");
+  if (!change) throw new CoreHrError("CHANGE_NOT_FOUND", "발령을 찾을 수 없습니다.");
 
   const codes = new Map((await listCodes(tx)).map((c) => [c.id, c.name]));
   const date = change.effectiveDate;
@@ -279,9 +279,9 @@ export async function changeDetail(tx: Tx, changeId: string) {
 
 async function pendingOf(tx: Tx, changeId: string) {
   const [change] = await tx.select().from(changes).where(eq(changes.id, changeId));
-  if (!change) throw new CoreHrError("CHANGE_NOT_FOUND", "건을 찾을 수 없습니다.");
+  if (!change) throw new CoreHrError("CHANGE_NOT_FOUND", "발령을 찾을 수 없습니다.");
   if (change.status !== "pending") {
-    throw new CoreHrError("CHANGE_NOT_PENDING", "승인대기 상태인 건만 바꿀 수 있습니다.");
+    throw new CoreHrError("CHANGE_NOT_PENDING", "승인대기 상태인 발령만 바꿀 수 있습니다.");
   }
   return change;
 }
@@ -318,7 +318,7 @@ export async function removeChangeOrg(tx: Tx, changeId: string, orgId: string) {
   if (used.length > 0) {
     throw new CoreHrError(
       "ORG_IN_USE",
-      "이 건 안에서 이 조직으로 발령한 사원이 있습니다. 사원 줄을 먼저 빼세요.",
+      "이 발령 안에서 이 조직으로 발령한 사원이 있습니다. 그 사원 내용을 먼저 빼세요.",
     );
   }
   await tx.delete(orgFacts).where(and(eq(orgFacts.changeId, changeId), eq(orgFacts.orgId, orgId)));
