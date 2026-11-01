@@ -1,0 +1,43 @@
+# GitHub 자동 시험(운영 개선 2026-11-01): 올릴 때마다 코드 검사·타입 검사·명도 대비·라이브러리 점검·전체 시험.
+# 비공개 저장소 무료 사용량을 아끼려고 문서만 바뀐 커밋은 돌리지 않고, 연달아 올리면 앞의 실행은 취소한다.
+name: 검사
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: 검사와 전체 시험
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: 설치
+        run: npm ci
+      - name: 코드 검사(금지 코드 포함)
+        run: npm run check
+      - name: 타입 검사
+        run: npm run typecheck
+      - name: 명도 대비
+        run: npm run design:contrast
+      - name: 라이브러리 점검
+        run: npm run deps:check
+      - name: 전체 시험
+        run: npx vitest run --reporter=verbose

@@ -1,0 +1,14 @@
+#!/bin/sh
+# 커밋 전 자동 검사: 코드 검사(금지 코드 포함)와 타입 검사가 통과해야 커밋된다.
+# 등록: npm install 때 자동(package.json "prepare"), 또는 git config core.hooksPath .githooks
+echo "[커밋 전 검사] 코드 검사·금지 코드 검사…"
+if ! npm run -s check >/dev/null 2>&1; then
+  echo "[커밋 전 검사] 실패: npm run check 를 실행해 오류를 고친 뒤 다시 커밋하세요." >&2
+  exit 1
+fi
+echo "[커밋 전 검사] 타입 검사…"
+if ! npm run -s typecheck >/dev/null 2>&1; then
+  echo "[커밋 전 검사] 실패: npm run typecheck 를 실행해 오류를 고친 뒤 다시 커밋하세요." >&2
+  exit 1
+fi
+echo "[커밋 전 검사] 통과"

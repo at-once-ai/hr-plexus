@@ -14,11 +14,12 @@
 ## 현재 상태 (세션을 시작하면 먼저 확인)
 
 - 마지막 작업일: 2026-11-01
-- PRD: v1.25.1 확정
+- PRD: v1.25.2 확정
 - 진행 중: 0단계. 0-1~0-6, 0-S, 0-S2, 0-5b 완료(사용자 확인, 0-6은 2026-10-31). 0-7 완료(사용자 확인 2026-11-01). **0단계 완료.** 1단계 계획 확정(PRD 14.7, 1-1~1-10). 1-1 완료(사용자 확인 2026-11-01). 1-2 결정 확정(PRD v1.24). 1-1b 디자인 기준 완료(견본 `/design`). 1-2 인사 기본 화면 완료(사용자 확인 2026-11-01). 1-2b 조직도 도식 출력·"발령" 표기 개발 완료(2026-11-01, 전체 시험 21개 파일 256개·check·typecheck 통과), **사용자 확인 대기**
 - 다음 할 일:
   1. 다음 세션 시작: `npm run deps:check` → 1-2b 화면 확인 요청(PDF 저장은 사용자가 직접 확인, `/org-print`). 확인을 받으면 1-3 HRIS 인사기록카드 결정 사항 제시. 1-5 다음에 1-5b 본격 UX 디자인(레퍼런스 조사). 병행해서 외부 결정(LLM·클라우드·본인인증·고객지원·메일) 비교표 준비.
   2. 취약점 예외: minimatch(PRD 14.6). typescript 7은 메이저라 별도 작업. exceljs 새 판이 나오면 올림.
+- 운영 도구(2026-11-01): 세션 시작은 `/start-session`, 세부 작업 마무리는 `/finish-task`(검사 → `security-prd-reviewer` 독립 검토 → 기록 4곳 → 커밋). 커밋 전 훅(`.githooks/pre-commit`)이 check·typecheck를 돌림. GitHub 자동 시험 `.github/workflows/ci.yml`. 조사는 `external-decision-researcher`(외부 결정 비교표), `ux-reference-researcher`(1-5b). 화면 확인은 Playwright MCP(창 크기 조절·PDF 저장 가능).
 - 개발 메모:
   - 실행: `npm run dev`, 테스트: `npm test`, 타입 검사: `npm run typecheck`, 코드 검사: `npm run check`
   - 개발 DB: `npm run db:migrate`, 샘플 회사: `npm run db:seed` (인원 지정: `npm run db:seed -- 1000`)
@@ -38,6 +39,7 @@
   - 운영사 고객사 개통·목록은 `src/modules/operator/`, 명령 `npm run tenant -- 개통 --이름 "회사명" --관리자 이메일 [--모듈 hris,hr_ops --시작일 YYYY-MM-DD --근거 "..."] [--확인]`, `npm run tenant -- 목록`. 고객사 생성은 한 트랜잭션(`setupTenant`). 운영 모드에서도 실행됨.
   - 이벤트는 `src/modules/events/`. Core HR 변경 이벤트는 `core-hr/change-events.ts`가 만든다. 매일 처리: `npm run events:daily`.
   - DB 구조를 바꾸면 `npm run db:generate`로 마이그레이션을 만든다.
+  - 과거 이력 이관 시험은 `migration/history-a~d.test.ts`(공통 준비 `src/test/history-suite.ts`)로 나눠 동시에 돈다. 한 파일이 너무 길어지면 같은 방식으로 나눈다.
   - 이 PC에서 PGlite 새로 만들기가 6~40초로 느리다. 테스트는 `src/test/global-setup.ts`가 만든 저장본(.data/test-template.tar)을 불러와 쓴다(약 0.6초).
   - Biome은 Markdown을 제외한다(표 모양을 바꾸므로).
   - 이 PC의 Bash에서 SQL·따옴표가 많은 heredoc이 깨지는 경우가 있다. 긴 내용은 Write로 파일을 만든다.
