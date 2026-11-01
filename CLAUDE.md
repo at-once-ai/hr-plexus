@@ -8,7 +8,7 @@
 - 개발 중 PRD와 다른 구현이 필요하거나 PRD가 모호하면 작업을 멈추고 PRD 수정부터 제안한다.
 - **보안 기준(PRD 14.4-13)은 모든 작업에서 항상 지킨다:** 서버에서 입력 검증·길이 상한, 비밀번호는 bcrypt(비용 12, 72바이트 상한) 해시만, 비밀값·DB 접속 정보는 환경변수로만(`src/config/env.ts`에서만 읽음, 코드·문서에 값 금지), `.env*`는 깃 제외(`.env.example`만 올림), 세부 작업 시작마다 `npm run deps:check`(높음·심각 취약점은 다음 작업 전에 해결), 운영 HTTPS, 매개변수 SQL만(`sql.raw` 금지), HTML 직접 넣기·`eval` 금지, 상태 변경 요청 출처 확인, 업로드는 읽기 전 크기 확인, 응답에 내부 오류 내용 금지. 지킬 수 없으면 멈추고 PRD 수정부터 제안한다.
 - 커밋하면 바로 `git push`로 GitHub(비공개)에 올린다(PRD 14.3).
-- **알림:** 응답을 마치거나 입력·권한을 기다릴 때는 사용자 설정의 훅(Stop·Notification → `~/.claude/hooks/toast.ps1`)이 Windows 알림을 자동으로 띄운다. 질문 창(AskUserQuestion)은 응답 도중에 열려 훅이 울리지 않으므로, 띄우기 직전에 `echo '{}' | powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:/Users/82109/.claude/hooks/toast.ps1" notify`를 실행한다. `PushNotification` 도구는 Windows Terminal에서 화면에 뜨지 않으므로 알림 수단으로 믿지 않는다.
+- **알림:** 전체 규칙(`~/.claude/CLAUDE.md`의 "알림")을 따른다.
 - 새 규칙이 생기거나 개발의 주요 진행이 있으면 README의 "진행 기록" 표 맨 위에 날짜와 한두 줄 요약을 추가하고 같은 커밋에 포함한다.
 
 ## 현재 상태 (세션을 시작하면 먼저 확인)
