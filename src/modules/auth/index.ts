@@ -2,6 +2,7 @@
 export {
   canSeeEmployee,
   hasPermission,
+  myEmployeeId,
   myRoles,
   type Permission,
   type RoleName,

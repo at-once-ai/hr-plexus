@@ -40,6 +40,20 @@ export {
   startHistory,
 } from "./history";
 export {
+  CHANGE_KIND_LABELS,
+  CHANGE_STATUS_LABELS,
+  type ChangeLine,
+  changeDetail,
+  type EmployeeRow,
+  employeeCorrections,
+  employeeList,
+  listChanges,
+  loadOrgNames,
+  pendingChangeCount,
+  removeChangeEmployee,
+  removeChangeOrg,
+} from "./hr-views";
+export {
   autoCodeOf,
   autoCodes,
   autoEmpNos,

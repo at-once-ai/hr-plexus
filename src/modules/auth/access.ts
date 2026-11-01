@@ -94,3 +94,9 @@ export async function myRoles(tx: Tx): Promise<RoleName[]> {
   if (row.leader) roles.push("leader");
   return [...roles, ...(row.roles as RoleName[])];
 }
+
+// 로그인 사용자와 연결된 사원 ID(없으면 null). "내 정보" 화면용
+export async function myEmployeeId(tx: Tx): Promise<string | null> {
+  const result = await tx.execute(sql`select employee_id from users where id = app_user_id()`);
+  return (result.rows[0] as { employee_id: string | null } | undefined)?.employee_id ?? null;
+}

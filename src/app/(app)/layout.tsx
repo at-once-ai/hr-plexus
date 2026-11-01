@@ -12,6 +12,17 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     { href: "/", label: "홈" },
     ...shell.menuModules.map((m) => ({ href: m.href, label: m.label })),
   ];
+  const people = [
+    { href: "/hr/org", label: "조직도" },
+    ...(shell.seesPeople ? [{ href: "/hr/employees", label: "사원" }] : []),
+    ...(!shell.seesPeople && shell.employeeId
+      ? [{ href: `/hr/employees/${shell.employeeId}`, label: "내 정보" }]
+      : []),
+    ...(shell.hr
+      ? [{ href: "/hr/changes", label: shell.pending ? `변경 건 (${shell.pending})` : "변경 건" }]
+      : []),
+    ...(shell.hrAll ? [{ href: "/hr/codes", label: "코드표" }] : []),
+  ];
   const work = [
     ...(shell.admin ? [{ href: "/migration", label: "데이터 이관" }] : []),
     ...(shell.hrAll ? [{ href: "/migration/history", label: "과거 이력 이관" }] : []),
@@ -45,6 +56,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       <Nav
         groups={[
           { label: "메뉴", links },
+          { label: "인사 기본", links: people },
           ...(work.length ? [{ label: "데이터 이관", links: work }] : []),
           ...(settings.length ? [{ label: "설정", links: settings }] : []),
         ]}

@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { getDb } from "@/db/client";
-import { hasPermission, myRoles, type RoleName, withSession } from "@/modules/auth";
-import { getTenant, hasCoreHrData } from "@/modules/core-hr";
+import { hasPermission, myEmployeeId, myRoles, type RoleName, withSession } from "@/modules/auth";
+import { getTenant, hasCoreHrData, pendingChangeCount } from "@/modules/core-hr";
 import { type ModuleCode, moduleLabel, subscribedModules } from "@/modules/subscription";
 import { requireSession } from "../session";
 
@@ -26,6 +26,9 @@ export const loadShell = cache(async () => {
     const tenant = await getTenant(tx);
     const modules = await subscribedModules(tx);
     const hrAll = await hasPermission(tx, "hr.all");
+    const hr = roles.includes("hr");
+    const employeeId = await myEmployeeId(tx);
+    const pending = hr ? await pendingChangeCount(tx) : 0;
     const admin = roles.includes("sysadmin");
     // 개통 직후(사원·조직 없음) 안내는 시스템 관리자에게만
     const fresh = admin ? !(await hasCoreHrData(tx)) : false;
@@ -35,6 +38,11 @@ export const loadShell = cache(async () => {
       timezone: tenant.timezone,
       modules,
       hrAll,
+      hr,
+      employeeId,
+      pending,
+      // 사원 목록을 볼 수 있는 역할(구성원은 "내 정보"만)
+      seesPeople: hr || roles.includes("leader") || roles.includes("executive"),
       admin,
       fresh,
     };

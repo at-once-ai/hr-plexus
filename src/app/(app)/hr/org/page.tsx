@@ -1,0 +1,111 @@
+import { getDb } from "@/db/client";
+import { todayOf, withSession } from "@/modules/auth";
+import { migrationInfo, type OrgNode, orgChartAsOf } from "@/modules/core-hr";
+import { loadShell } from "../../shell";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "조직도 · HR 플랫폼" };
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function Node({ node, date }: { node: OrgNode; date: string }) {
+  const people = `/hr/employees?org=${node.id}&date=${date}`;
+  return (
+    <li>
+      <div className="org-node">
+        <span>
+          <code>{node.code}</code> <strong>{node.name}</strong>
+          {node.unit && <span className="muted"> · {node.unit.name}</span>}
+          {node.kind === "temporary" && <span className="badge info">한시</span>}
+        </span>
+        <span className="muted">
+          {node.leaders.length > 0
+            ? `조직장 ${node.leaders.map((l) => l.name + (l.concurrent ? "(겸직)" : "")).join(", ")}`
+            : node.leaderVacant && !node.isRoot
+              ? "조직장 공석"
+              : ""}
+        </span>
+        <span className="org-count">
+          {node.headcount === null ? (
+            <span className="muted">인원 비공개</span>
+          ) : (
+            <a href={people}>
+              {node.headcount}명{node.leaveCount ? ` · 휴직 ${node.leaveCount}` : ""}
+            </a>
+          )}
+        </span>
+      </div>
+      {node.children.length > 0 && (
+        <ul className="org-tree">
+          {node.children.map((child) => (
+            <Node key={child.id} node={child} date={date} />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+// 날짜별 조직도·인원(1-2 E4). 권한·공개 범위는 0-3 규칙 그대로(범위 밖 인원은 숨김).
+export default async function OrgPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ date?: string }>;
+}) {
+  const shell = await loadShell();
+  const q = await searchParams;
+  const data = await withSession(getDb(), shell.session, async (tx) => {
+    const today = await todayOf(tx);
+    const date = q.date && DATE.test(q.date) ? q.date : today;
+    const migrated = await migrationInfo(tx);
+    const chart = await orgChartAsOf(tx, date);
+    return { today, date, chart, baseDate: migrated?.baseDate ?? null };
+  });
+  const beforeData = data.baseDate && data.date < data.baseDate;
+  return (
+    <main className="page wide">
+      <div className="page-head">
+        <div>
+          <h1>조직도</h1>
+          <p className="muted">
+            날짜를 고르면 그날의 조직과 인원을 봅니다. 미래 날짜는 확정된 예정 발령까지 반영합니다.
+          </p>
+        </div>
+      </div>
+      <form className="filters" method="get">
+        <label>
+          기준일
+          <input type="date" name="date" defaultValue={data.date} />
+        </label>
+        <button type="submit">보기</button>
+        {data.date !== data.today && (
+          <a className="btn secondary" href="/hr/org">
+            오늘로
+          </a>
+        )}
+      </form>
+      {data.date > data.today && (
+        <p className="notice">
+          미래 날짜입니다. 확정된 예정 발령만 반영하고 승인대기 건은 반영하지 않습니다.
+        </p>
+      )}
+      {beforeData && (
+        <p className="alert warning">
+          이관 기준일({data.baseDate}) 이전입니다. 이관 전 데이터는 없습니다(과거 이력을 올리면
+          보입니다).
+        </p>
+      )}
+      <section className="panel">
+        <p className="muted">
+          전체{" "}
+          {data.chart.totalHeadcount === null
+            ? "인원 일부 비공개"
+            : `${data.chart.totalHeadcount}명`}
+        </p>
+        <ul className="org-tree root">
+          <Node node={data.chart} date={data.date} />
+        </ul>
+      </section>
+    </main>
+  );
+}
