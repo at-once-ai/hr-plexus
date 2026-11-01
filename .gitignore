@@ -7,3 +7,6 @@ next-env.d.ts
 # 값이 든 환경변수 파일은 올리지 않는다(PRD 14.4-13). 변수 목록(.env.example)만 올린다
 .env*
 !.env.example
+
+# Claude Code 개인 설정(이 PC 전용)
+.claude/settings.local.json
