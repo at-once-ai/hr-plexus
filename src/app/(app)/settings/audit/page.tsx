@@ -113,7 +113,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
           <tbody>
             {data.rows.length === 0 && (
               <tr>
-                <td colSpan={5} className="muted">
+                <td colSpan={5} className="empty">
                   기록이 없습니다.
                 </td>
               </tr>

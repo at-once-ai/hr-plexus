@@ -47,7 +47,13 @@ export default async function SubscriptionPage() {
             {data.status.modules.map((m) => (
               <tr key={m.module}>
                 <td>{m.label}</td>
-                <td>{m.subscribed ? "구독 중" : <span className="muted">구독 안 함</span>}</td>
+                <td>
+                  {m.subscribed ? (
+                    <span className="badge success">구독 중</span>
+                  ) : (
+                    <span className="badge">구독 안 함</span>
+                  )}
+                </td>
                 <td>
                   {m.periods.length === 0 ? (
                     <span className="muted">없음</span>

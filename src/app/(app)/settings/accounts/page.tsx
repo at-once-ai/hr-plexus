@@ -29,11 +29,18 @@ export default async function AccountsPage() {
   const now = new Date();
   return (
     <main className="page">
-      <h1>계정·역할</h1>
-      <p className="muted">
-        구성원·리더 역할은 사원 연결과 조직장 직책으로 자동으로 정해집니다. 계정을 눌러 역할을
-        주거나 잠금 해제·임시 비밀번호 재발급·사용 중지를 합니다.
-      </p>
+      <div className="page-head">
+        <div>
+          <h1>계정·역할</h1>
+          <p className="muted">
+            구성원·리더 역할은 사원 연결과 조직장 직책으로 자동으로 정해집니다. 계정을 눌러 역할을
+            주거나 잠금 해제·임시 비밀번호 재발급·사용 중지를 합니다.
+          </p>
+        </div>
+        <a className="btn secondary" href="#new-account">
+          계정 만들기
+        </a>
+      </div>
 
       <div className="table-wrap">
         <table>
@@ -61,7 +68,11 @@ export default async function AccountsPage() {
                       ...u.roles.map((r) => ROLE_NAMES[r.role]),
                     ].join(", ") || <span className="muted">없음</span>}
                   </td>
-                  <td>{accountStatus(u, now)}</td>
+                  <td>
+                    <span className={`badge ${accountStatus(u, now).tone}`}>
+                      {accountStatus(u, now).label}
+                    </span>
+                  </td>
                 </tr>
               );
             })}
@@ -69,29 +80,31 @@ export default async function AccountsPage() {
         </table>
       </div>
 
-      <h2>계정 만들기</h2>
-      <ActionForm action={createAccountAction} submit="계정 만들기" pending="만드는 중…">
-        <label htmlFor="email">이메일</label>
-        <input id="email" name="email" type="email" maxLength={254} required />
-        <label htmlFor="employee">연결할 사원(선택)</label>
-        <input
-          id="employee"
-          name="employee"
-          list="employee-options"
-          maxLength={160}
-          aria-describedby="employee-hint"
-          autoComplete="off"
-        />
-        <datalist id="employee-options">
-          {free.map((e) => (
-            <option key={e.employeeId} value={`${e.empNo} ${e.name}`} />
-          ))}
-        </datalist>
-        <p id="employee-hint" className="hint">
-          사번이나 이름을 입력해 고릅니다. 비우면 사원과 연결하지 않은 계정(시스템 관리자용)이
-          됩니다. HR 담당자·경영진은 사원과 연결된 계정만 될 수 있습니다.
-        </p>
-      </ActionForm>
+      <section className="panel" aria-labelledby="new-account">
+        <h2 id="new-account">계정 만들기</h2>
+        <ActionForm action={createAccountAction} submit="계정 만들기" pending="만드는 중…">
+          <label htmlFor="email">이메일</label>
+          <input id="email" name="email" type="email" maxLength={254} required />
+          <label htmlFor="employee">연결할 사원(선택)</label>
+          <input
+            id="employee"
+            name="employee"
+            list="employee-options"
+            maxLength={160}
+            aria-describedby="employee-hint"
+            autoComplete="off"
+          />
+          <datalist id="employee-options">
+            {free.map((e) => (
+              <option key={e.employeeId} value={`${e.empNo} ${e.name}`} />
+            ))}
+          </datalist>
+          <p id="employee-hint" className="hint">
+            사번이나 이름을 입력해 고릅니다. 비우면 사원과 연결하지 않은 계정(시스템 관리자용)이
+            됩니다. HR 담당자·경영진은 사원과 연결된 계정만 될 수 있습니다.
+          </p>
+        </ActionForm>
+      </section>
     </main>
   );
 }

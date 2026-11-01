@@ -18,7 +18,8 @@
     "tenant": "tsx scripts/tenant.mts",
     "migration:sample": "tsx scripts/migration-demo.mts standard 50",
     "migration:demo": "tsx scripts/migration-demo.mts",
-    "deps:check": "tsx scripts/deps-check.mts"
+    "deps:check": "tsx scripts/deps-check.mts",
+    "design:contrast": "tsx scripts/design-contrast.mts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.14",

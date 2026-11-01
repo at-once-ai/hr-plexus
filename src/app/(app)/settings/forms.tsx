@@ -10,13 +10,13 @@ export function Result({ state }: { state: SettingsState }) {
   if (!state) return null;
   if ("error" in state) {
     return (
-      <p className="error" role="alert">
+      <p className="alert danger" role="alert">
         {state.error}
       </p>
     );
   }
   return (
-    <div className="notice" role="status">
+    <div className="alert success" role="status">
       <p>{state.ok}</p>
       {state.temporaryPassword && (
         <>
@@ -46,6 +46,7 @@ export function ActionForm({
   pending: pendingLabel = "처리 중…",
   className = "form",
   confirm,
+  variant,
   children,
 }: {
   action: Action;
@@ -54,6 +55,8 @@ export function ActionForm({
   className?: string;
   // 실수 방지 확인 문구(브라우저 확인 창 대신 체크 칸)
   confirm?: string;
+  // 단추 종류: 기본(주요), secondary(보조), danger(되돌리기 어려운 처리)
+  variant?: "secondary" | "danger";
   children?: ReactNode;
 }) {
   const [state, run, pending] = useActionState(action, null);
@@ -65,7 +68,7 @@ export function ActionForm({
           <input type="checkbox" required /> <span>{confirm}</span>
         </label>
       )}
-      <button type="submit" disabled={pending}>
+      <button type="submit" className={variant} disabled={pending}>
         {pending ? pendingLabel : submit}
       </button>
       <Result state={state} />

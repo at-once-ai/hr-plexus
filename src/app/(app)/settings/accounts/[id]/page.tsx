@@ -64,94 +64,103 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
         <dt>연결 사원</dt>
         <dd>{data.employee ? `${data.employee.empNo} ${data.employee.name}` : "없음"}</dd>
         <dt>상태</dt>
-        <dd>{status}</dd>
+        <dd>
+          <span className={`badge ${status.tone}`}>{status.label}</span>
+        </dd>
         <dt>만든 날</dt>
         <dd>{user.createdAt.toISOString().slice(0, 10)}</dd>
       </dl>
 
-      <h2>역할</h2>
-      <p className="muted">
-        {user.employeeId ? "구성원 역할은 사원 연결로 자동입니다. " : ""}리더는 조직장 직책으로
-        자동으로 정해집니다.
-      </p>
-      {user.roles.length === 0 ? (
-        <p className="muted">지정한 역할이 없습니다.</p>
-      ) : (
-        <ul className="role-list">
-          {user.roles.map((r) => (
-            <li key={r.role}>
-              <span>
-                <strong>{ROLE_NAMES[r.role]}</strong>
-                {r.role === "hr" && (
-                  <span className="muted">
-                    {" "}
-                    · 범위:{" "}
-                    {r.scope === "all"
-                      ? "전사"
-                      : r.orgIds.map((o) => orgLabel.get(o) ?? "없어진 조직").join(", ")}
-                  </span>
-                )}
-              </span>
-              <ActionForm action={removeRoleAction} submit="빼기" className="inline-form">
-                {hidden}
-                <input type="hidden" name="role" value={r.role} />
-              </ActionForm>
-            </li>
-          ))}
-        </ul>
-      )}
+      <section className="panel" aria-labelledby="roles-title">
+        <h2 id="roles-title">역할</h2>
+        <p className="muted">
+          {user.employeeId ? "구성원 역할은 사원 연결로 자동입니다. " : ""}리더는 조직장 직책으로
+          자동으로 정해집니다.
+        </p>
+        {user.roles.length === 0 ? (
+          <p className="muted">지정한 역할이 없습니다.</p>
+        ) : (
+          <ul className="role-list">
+            {user.roles.map((r) => (
+              <li key={r.role}>
+                <span>
+                  <strong>{ROLE_NAMES[r.role]}</strong>
+                  {r.role === "hr" && (
+                    <span className="muted">
+                      {" "}
+                      · 범위:{" "}
+                      {r.scope === "all"
+                        ? "전사"
+                        : r.orgIds.map((o) => orgLabel.get(o) ?? "없어진 조직").join(", ")}
+                    </span>
+                  )}
+                </span>
+                <ActionForm
+                  action={removeRoleAction}
+                  submit="빼기"
+                  className="inline-form"
+                  variant="secondary"
+                >
+                  {hidden}
+                  <input type="hidden" name="role" value={r.role} />
+                </ActionForm>
+              </li>
+            ))}
+          </ul>
+        )}
 
-      <h3>역할 주기</h3>
-      <ActionForm action={assignRoleAction} submit="역할 주기">
-        {hidden}
-        <fieldset>
-          <legend>역할</legend>
-          {ASSIGNABLE.map((a) => (
-            <label key={a.role} className="choice">
-              <input
-                type="radio"
-                name="role"
-                value={a.role}
-                required
-                disabled={a.needsEmployee && !user.employeeId}
-              />{" "}
-              {a.label}
-              {a.needsEmployee && !user.employeeId && (
-                <span className="muted"> (사원 연결 계정만)</span>
-              )}
+        <h3>역할 주기</h3>
+        <ActionForm action={assignRoleAction} submit="역할 주기">
+          {hidden}
+          <fieldset>
+            <legend>역할</legend>
+            {ASSIGNABLE.map((a) => (
+              <label key={a.role} className="choice">
+                <input
+                  type="radio"
+                  name="role"
+                  value={a.role}
+                  required
+                  disabled={a.needsEmployee && !user.employeeId}
+                />{" "}
+                {a.label}
+                {a.needsEmployee && !user.employeeId && (
+                  <span className="muted"> (사원 연결 계정만)</span>
+                )}
+              </label>
+            ))}
+          </fieldset>
+          <fieldset>
+            <legend>HR 담당자 범위</legend>
+            <label className="choice">
+              <input type="radio" name="scope" value="all" defaultChecked /> 전사
             </label>
-          ))}
-        </fieldset>
-        <fieldset>
-          <legend>HR 담당자 범위</legend>
-          <label className="choice">
-            <input type="radio" name="scope" value="all" defaultChecked /> 전사
-          </label>
-          <label className="choice">
-            <input type="radio" name="scope" value="orgs" /> 지정 조직(하위 조직 포함)
-          </label>
-          <details>
-            <summary>조직 고르기</summary>
-            <div className="org-picker">
-              {data.orgs?.map((o) => (
-                <label key={o.id} className="choice">
-                  <input type="checkbox" name="orgIds" value={o.id} /> {o.label}
-                </label>
-              ))}
-            </div>
-          </details>
-          <p className="hint">
-            범위는 HR 담당자 역할에만 쓰입니다. 같은 역할을 다시 주면 범위가 바뀝니다.
-          </p>
-        </fieldset>
-      </ActionForm>
+            <label className="choice">
+              <input type="radio" name="scope" value="orgs" /> 지정 조직(하위 조직 포함)
+            </label>
+            <details>
+              <summary>조직 고르기</summary>
+              <div className="org-picker">
+                {data.orgs?.map((o) => (
+                  <label key={o.id} className="choice">
+                    <input type="checkbox" name="orgIds" value={o.id} /> {o.label}
+                  </label>
+                ))}
+              </div>
+            </details>
+            <p className="hint">
+              범위는 HR 담당자 역할에만 쓰입니다. 같은 역할을 다시 주면 범위가 바뀝니다.
+            </p>
+          </fieldset>
+        </ActionForm>
+      </section>
 
       <h2>계정 관리</h2>
       <div className="actions">
         <section>
           <h3>잠금 해제</h3>
           <p className="muted">비밀번호를 5번 틀려 잠긴 계정을 바로 풀어 줍니다.</p>
-          <ActionForm action={accountAction} submit="잠금 해제">
+          <ActionForm action={accountAction} submit="잠금 해제" variant="secondary">
             {hidden}
             <input type="hidden" name="op" value="unlock" />
           </ActionForm>
@@ -181,6 +190,7 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
           <ActionForm
             action={accountAction}
             submit={user.disabledAt ? "다시 사용" : "사용 중지"}
+            variant={user.disabledAt ? undefined : "danger"}
             confirm={user.disabledAt ? undefined : "이 계정을 사용 중지합니다"}
           >
             {hidden}
