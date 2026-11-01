@@ -60,10 +60,11 @@ export {
   findEmployeeByEmpNo,
   flattenOrgChart,
   hasCoreHrData,
+  headcountAsOf,
   migrationInfo,
   type OrgNode,
   orgChartAsOf,
   orgPath,
 } from "./queries";
 export { createEmptyCompany, createSampleCompany, SAMPLE_PASSWORD } from "./sample";
-export { createTenant, getTenant, type Tx, withTenant } from "./tenant";
+export { createTenant, getTenant, setupTenant, type Tx, withTenant } from "./tenant";

@@ -14,10 +14,10 @@
 ## 현재 상태 (세션을 시작하면 먼저 확인)
 
 - 마지막 작업일: 2026-11-01
-- PRD: v1.21 확정
-- 진행 중: 0단계. 0-1~0-6, 0-S, 0-S2, 0-5b 완료(사용자 확인, 0-6은 2026-10-31). 0-7(운영사 고객사 개통 최소, PRD 14.4-15) 결정 확정(2026-11-01), **개발 중**
+- PRD: v1.21.1 확정
+- 진행 중: 0단계. 0-1~0-6, 0-S, 0-S2, 0-5b 완료(사용자 확인, 0-6은 2026-10-31). 0-7(운영사 고객사 개통 최소, PRD 14.4-15) 개발 완료(2026-11-01), **사용자 확인 대기**
 - 다음 할 일:
-  1. 0-7 개발(`docs/phase0-7-plan.md` 검증 시나리오 11개). 끝나면 0단계 마무리 점검, 1단계 계획(운영사 콘솔·고객센터 포함, 미결 14 고객지원 외부 서비스는 1단계 콘솔 착수 전 다시 논의).
+  1. 0-7 완료 확인을 받으면 0단계 마무리 점검, 1단계 계획(운영사 콘솔·고객센터 포함, 미결 14 고객지원 외부 서비스는 1단계 콘솔 착수 전 다시 논의).
   2. 취약점 예외: minimatch(PRD 14.6). typescript 7은 메이저라 별도 작업. exceljs 새 판이 나오면 올림.
 - 개발 메모:
   - 실행: `npm run dev`, 테스트: `npm test`, 타입 검사: `npm run typecheck`, 코드 검사: `npm run check`
@@ -31,6 +31,7 @@
   - 환경변수: `src/config/env.ts`에서만 읽음, 목록은 `.env.example`(개발 PC 값은 `.env.local`). 운영 모드 시작에는 `PGLITE_DATA_DIR` 필수. 라이브러리 점검 `npm run deps:check`.
   - 보안: 길이 상한 `src/lib/input.ts`, 공통 헤더·HTTPS·출처 확인 `src/proxy.ts`, 금지 코드 검사 `scripts/security-check.mts`(`npm run check`에 포함). 운영 모드 확인: `npm run build` 후 `PGLITE_DATA_DIR=./.data/pglite npm start`.
   - 구독·AI 크레딧은 `src/modules/subscription/`. 운영사 명령 `npm run subscription -- 목록 <고객사 ID>`(켜기·종료일·취소·크레딧·바로잡기). 새 업무 모듈은 화면·API 앞에서 `requireSubscribed`를 부르고, 이벤트 받는 모듈은 `registerSubscriber(이름, 처리, { module })`로 업무 모듈을 함께 등록. 이벤트 테스트는 `test/subscription-fixture.ts`의 `subscribeForTest`로 시험 모듈을 구독시킴. `db:seed` 샘플 회사는 9개 모듈 구독.
+  - 운영사 고객사 개통·목록은 `src/modules/operator/`, 명령 `npm run tenant -- 개통 --이름 "회사명" --관리자 이메일 [--모듈 hris,hr_ops --시작일 YYYY-MM-DD --근거 "..."] [--확인]`, `npm run tenant -- 목록`. 고객사 생성은 한 트랜잭션(`setupTenant`). 운영 모드에서도 실행됨.
   - 이벤트는 `src/modules/events/`. Core HR 변경 이벤트는 `core-hr/change-events.ts`가 만든다. 매일 처리: `npm run events:daily`.
   - DB 구조를 바꾸면 `npm run db:generate`로 마이그레이션을 만든다.
   - 이 PC에서 PGlite 새로 만들기가 6~40초로 느리다. 테스트는 `src/test/global-setup.ts`가 만든 저장본(.data/test-template.tar)을 불러와 쓴다(약 0.6초).

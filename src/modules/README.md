@@ -9,3 +9,4 @@
 | `events` | 이벤트 기록·전달(구독 중인 모듈만) | 14.4-11 |
 | `migration` | 표준 이관, 과거 이력 이관 | 14.4-12 |
 | `subscription` | 모듈 구독 기간, AI 크레딧 사용 기록. 운영사 명령 `npm run subscription` | 14.4-14 |
+| `operator` | 운영사 백오피스: 고객사 개통·목록(숫자·설정만). 운영사 명령 `npm run tenant` | 4.3, 14.4-15 |

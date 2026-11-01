@@ -549,6 +549,14 @@ export async function hasCoreHrData(tx: Tx) {
   return (result.rows[0] as { has: boolean }).has;
 }
 
+// 그 날짜의 재직 인원 수(휴직 포함). 사람 정보 없이 숫자만 돌려준다(운영사 고객사 목록, PRD 14.4-15).
+export async function headcountAsOf(tx: Tx, date: string) {
+  const states = await asSystem(tx, () => loadEmployeeStates(tx, date));
+  let count = 0;
+  for (const s of states.values()) if (isEmployed(s)) count += 1;
+  return count;
+}
+
 // 데이터 이관 건(확정). 이관 기준일 이전 조회는 "이관 전 데이터 없음"으로 표시한다(PRD 14.4-12).
 export async function migrationInfo(tx: Tx) {
   const [row] = await tx
