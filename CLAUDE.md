@@ -17,9 +17,9 @@
 - PRD: v1.25.2 확정
 - 진행 중: 0단계. 0-1~0-6, 0-S, 0-S2, 0-5b 완료(사용자 확인, 0-6은 2026-10-31). 0-7 완료(사용자 확인 2026-11-01). **0단계 완료.** 1단계 계획 확정(PRD 14.7, 1-1~1-10). 1-1 완료(사용자 확인 2026-11-01). 1-2 결정 확정(PRD v1.24). 1-1b 디자인 기준 완료(견본 `/design`). 1-2 인사 기본 화면 완료(사용자 확인 2026-11-01). 1-2b 조직도 도식 출력·"발령" 표기 개발 완료(2026-11-01, 전체 시험 21개 파일 256개·check·typecheck 통과), **사용자 확인 대기**
 - 다음 할 일:
-  1. 다음 세션 시작: `npm run deps:check` → 1-2b 화면 확인 요청(PDF 저장은 사용자가 직접 확인, `/org-print`). 확인을 받으면 1-3 HRIS 인사기록카드 결정 사항 제시. 1-5 다음에 1-5b 본격 UX 디자인(레퍼런스 조사). 병행해서 외부 결정(LLM·클라우드·본인인증·고객지원·메일) 비교표 준비.
+  1. 다음 세션 시작: `/start-session`(현재 상태 확인, deps:check, 마지막 GitHub 자동 시험 결과 확인 — 2026-11-01 `d1411b4` 실행분) → 1-2b 화면 확인 요청(Playwright로 PDF·휴대폰 폭도 직접 확인 가능)(PDF 저장은 사용자가 직접 확인, `/org-print`). 확인을 받으면 1-3 HRIS 인사기록카드 결정 사항 제시. 1-5 다음에 1-5b 본격 UX 디자인(레퍼런스 조사). 병행해서 외부 결정(LLM·클라우드·본인인증·고객지원·메일) 비교표 준비.
   2. 취약점 예외: minimatch(PRD 14.6). typescript 7은 메이저라 별도 작업. exceljs 새 판이 나오면 올림.
-- 운영 도구(2026-11-01): 세션 시작은 `/start-session`, 세부 작업 마무리는 `/finish-task`(검사 → `security-prd-reviewer` 독립 검토 → 기록 4곳 → 커밋). 커밋 전 훅(`.githooks/pre-commit`)이 check·typecheck를 돌림. GitHub 자동 시험 `.github/workflows/ci.yml`. 조사는 `external-decision-researcher`(외부 결정 비교표), `ux-reference-researcher`(1-5b). 화면 확인은 Playwright MCP(창 크기 조절·PDF 저장 가능).
+- 운영 도구(2026-11-01, Claude Code 다시 시작 뒤부터 사용): 세션 시작은 `/start-session`, 세부 작업 마무리는 `/finish-task`(검사 → `security-prd-reviewer` 독립 검토 → 기록 4곳 → 커밋). 커밋 전 훅(`.githooks/pre-commit`)이 check·typecheck를 돌림. GitHub 자동 시험 `.github/workflows/ci.yml`. 조사는 `external-decision-researcher`(외부 결정 비교표), `ux-reference-researcher`(1-5b). 화면 확인은 Playwright MCP(창 크기 조절·PDF 저장 가능). GitHub는 MCP 대신 이미 로그인된 `gh` 명령으로 자동 시험 결과·이슈를 본다(`gh run list --workflow ci.yml`).
 - 개발 메모:
   - 실행: `npm run dev`, 테스트: `npm test`, 타입 검사: `npm run typecheck`, 코드 검사: `npm run check`
   - 개발 DB: `npm run db:migrate`, 샘플 회사: `npm run db:seed` (인원 지정: `npm run db:seed -- 1000`)
