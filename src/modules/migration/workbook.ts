@@ -237,7 +237,11 @@ async function loadWorkbook(file: Uint8Array, errors: Issue[]) {
   }
   const wb = new ExcelJS.Workbook();
   try {
-    await wb.xlsx.load(Buffer.from(file) as unknown as ArrayBuffer);
+    // 서버 검증은 실제 값과 업무 규칙으로 한다. 화면용 드롭다운을 수십만 셀의
+    // 객체로 펼칠 필요가 없다. 재저장하는 errorFile은 이 경로를 쓰지 않아 규칙을 보존한다.
+    await wb.xlsx.load(Buffer.from(file) as unknown as ArrayBuffer, {
+      ignoreNodes: ["dataValidations"],
+    });
   } catch {
     errors.push({
       sheet: "",

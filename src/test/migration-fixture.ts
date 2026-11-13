@@ -13,6 +13,7 @@ import {
   SHEET,
 } from "@/modules/migration/sheets";
 import { buildTemplate } from "@/modules/migration/template";
+import { writeWorkbook } from "@/modules/migration/workbook-output";
 
 // 0-5 검증 시나리오용 샘플 이관 파일(docs/phase0-5-plan.md). 실제 개인정보는 쓰지 않는다.
 
@@ -135,7 +136,7 @@ export async function makeFile(
   fillSheet(wb, SHEET.employees, inputColumns(EMPLOYEE_COLUMNS), data.employees);
   fillSheet(wb, SHEET.concurrents, inputColumns(CONCURRENT_COLUMNS), data.concurrents);
   edit?.(wb);
-  return new Uint8Array(await wb.xlsx.writeBuffer());
+  return new Uint8Array(await writeWorkbook(wb));
 }
 
 // 샘플 데이터의 열 순서. 시트에는 열 이름으로 찾아 넣는다(수식 칸은 건너뜀).

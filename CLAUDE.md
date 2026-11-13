@@ -13,12 +13,13 @@
 
 ## 현재 상태 (세션을 시작하면 먼저 확인)
 
-- 마지막 작업일: 2026-11-01
-- PRD: v1.25.2 확정
-- 진행 중: 0단계. 0-1~0-6, 0-S, 0-S2, 0-5b 완료(사용자 확인, 0-6은 2026-10-31). 0-7 완료(사용자 확인 2026-11-01). **0단계 완료.** 1단계 계획 확정(PRD 14.7, 1-1~1-10). 1-1 완료(사용자 확인 2026-11-01). 1-2 결정 확정(PRD v1.24). 1-1b 디자인 기준 완료(견본 `/design`). 1-2 인사 기본 화면 완료(사용자 확인 2026-11-01). 1-2b 조직도 도식 출력·"발령" 표기 개발 완료(2026-11-01, 전체 시험 21개 파일 256개·check·typecheck 통과), **사용자 확인 대기**
+- 마지막 작업일: 2026-11-13
+- PRD: v1.25.4 확정
+- 진행 중: **0단계 완료.** 1단계 계획 확정(PRD 14.7). 1-1·1-1b·1-2 완료(사용자 확인 2026-11-01). **1-2b 완료**(사용자 PDF 확인 2026-11-13, 입력 검증·범위 밖 인원 비공개 보완, 과거 이력 이관 시험 시간 초과 보완, 전체 시험 27개 파일 278개·check·typecheck 통과).
 - 다음 할 일:
-  1. 다음 세션 시작: `/start-session`(현재 상태 확인, deps:check, 마지막 GitHub 자동 시험 결과 확인 — 2026-11-01 `d1411b4` 실행분) → 1-2b 화면 확인 요청(Playwright로 PDF·휴대폰 폭도 직접 확인 가능)(PDF 저장은 사용자가 직접 확인, `/org-print`). 확인을 받으면 1-3 HRIS 인사기록카드 결정 사항 제시. 1-5 다음에 1-5b 본격 UX 디자인(레퍼런스 조사). 병행해서 외부 결정(LLM·클라우드·본인인증·고객지원·메일) 비교표 준비.
+  1. 1-3 HRIS ② 인사기록카드 결정 사항·검증 시나리오 제시(주민등록번호 제외, 계좌·가족 암호화·열람 제한, 변경 전후 기록). 시작 때 deps:check. 1-5 다음에 1-5b 본격 UX 디자인. 외부 결정 참고 조사 `docs/research/external-decisions-2026-11-01.md`는 공식 자료로 재확인 필요. 개발 서버는 꺼 둠(재시작 `PGLITE_DATA_DIR=./.data/pglite-1-1 npx next dev -p 3100`, 주소는 `localhost`로).
   2. 취약점 예외: minimatch(PRD 14.6). typescript 7은 메이저라 별도 작업. exceljs 새 판이 나오면 올림.
+- 시험 메모(2026-11-13): 전체 시험은 이 PC에서 개발 서버·브라우저를 켠 채 돌리면 메모리 부족으로 60초 시간 초과가 연쇄로 난다. 서버·브라우저를 끄고 `--maxWorkers=2`로 돌리면 약 11분(`.data/test-*.log`). 엑셀 저장은 `migration/workbook-output.ts`의 `writeWorkbook`을 쓴다.
 - 운영 도구(2026-11-01, Claude Code 다시 시작 뒤부터 사용): 세션 시작은 `/start-session`, 세부 작업 마무리는 `/finish-task`(검사 → `security-prd-reviewer` 독립 검토 → 기록 4곳 → 커밋). 커밋 전 훅(`.githooks/pre-commit`)이 check·typecheck를 돌림. GitHub 자동 시험 `.github/workflows/ci.yml`. 조사는 `external-decision-researcher`(외부 결정 비교표), `ux-reference-researcher`(1-5b). 화면 확인은 Playwright MCP(창 크기 조절·PDF 저장 가능). 이 프로젝트에서는 claude.ai 연결 도구(Google·Notion 등)와 동기화 플러그인을 꺼 둠(`.claude/settings.local.json`, 이 PC 전용). GitHub는 MCP 대신 이미 로그인된 `gh` 명령으로 자동 시험 결과·이슈를 본다(`gh run list --workflow ci.yml`).
 - 개발 메모:
   - 실행: `npm run dev`, 테스트: `npm test`, 타입 검사: `npm run typecheck`, 코드 검사: `npm run check`
@@ -27,6 +28,7 @@
   - DB 작업은 모두 문맥 안에서 한다: 시스템 처리는 `withTenant`, 로그인 사용자는 `withSession`(테스트는 `withUser`). 문맥이 없으면 RLS가 아무것도 보여주지 않는다.
   - RLS 함수·정책은 `src/db/migrations/0003_auth_rls.sql`. 새 테이블에도 `tenant_isolation`, `actor_required` 정책을 넣고, 사원 정보면 `user_scope`도 넣는다.
   - 시험 계정 비밀번호는 `sample1234`(`npm run db:seed`가 계정 목록을 출력).
+  - 1-2b 확인용 기존 DB `.data/pglite-1-1`의 전사 HR 시험 계정: `hr@f154ec75.example.com`(샘플 계정). 다른 DB에서는 이메일이 다를 수 있다. 기존 DB 확인을 위해 seed를 다시 실행하지 않는다.
   - 자동 번호: `core-hr/org-codes.ts`(조직 ORG0001~, 코드표 UNT·GRD·POS·DTY·JOB·EMP001~, 사번 입사연도+순번 20260001), 이관의 빈칸 채우기 `migration/auto-numbers.ts`. 조직 코드 정정은 `correctOrgCode`. 이관 결과 확인 화면 `/migration/result`(`migration/result.ts`).
   - 데이터 이관은 `src/modules/migration/`, 화면 `/migration`(시스템 관리자). 과거 이력 이관은 같은 모듈 `history*.ts`와 Core HR `history.ts`, 화면 `/migration/history`(전사 HR), 가이드 원본 `docs/migration-guide.md`(화면 `/migration/guide`). 가이드 오류 표는 테스트가 실제 오류 분류와 맞춰 봄. 대량 시연: `npm run migration:demo -- standard 1000` → 화면에서 표준 이관 → `-- history <고객사 ID>` → 화면에서 과거 이력, 결과 확인 `-- check <고객사 ID> <날짜...>`. 개발 서버가 켜져 있으면 `PGLITE_DATA_DIR=./.data/pglite-demo`로 따로 띄운다(한 DB를 두 프로그램이 같이 열면 안 됨). 시연 파일은 모두 `.data/시연파일/`에 01~07 번호로 만들고 용도는 `읽어보기.txt`(01·05는 화면 템플릿과 같은 빈 양식, 나머지는 채운 예시·오류 예시). `npm run migration:sample`은 50명짜리 01~04. 고객이 실제로 쓰는 파일은 화면에서 내려받는 템플릿뿐.
   - 환경변수: `src/config/env.ts`에서만 읽음, 목록은 `.env.example`(개발 PC 값은 `.env.local`). 운영 모드 시작에는 `PGLITE_DATA_DIR` 필수. 라이브러리 점검 `npm run deps:check`.

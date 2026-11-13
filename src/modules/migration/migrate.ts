@@ -19,6 +19,7 @@ import { CODE_FIRST_ROW, type CodeKind, MAX_FILE_BYTES, SHEET } from "./sheets";
 import { buildTemplate } from "./template";
 import { type ExistingCode, type Plan, type Summary, validatePlan } from "./validate";
 import { type Issue, readFile, sortIssues } from "./workbook";
+import { writeWorkbook } from "./workbook-output";
 
 // 표준 데이터 이관(PRD 14.4-12).
 // 검증: 파일을 읽고 규칙을 확인한 뒤, 오류가 없으면 실제 반영을 저장점 안에서 시험해 보고 되돌린다
@@ -260,5 +261,5 @@ export async function errorFile(file: Uint8Array, issues: Issue[]) {
     listWs.getColumn(i + 1).width = w;
   });
   for (const i of issues) listWs.addRow([i.sheet, i.row ?? "", i.column ?? "", i.message]);
-  return Buffer.from(await wb.xlsx.writeBuffer());
+  return writeWorkbook(wb);
 }

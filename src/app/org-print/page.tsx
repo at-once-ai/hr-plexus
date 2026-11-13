@@ -1,22 +1,23 @@
 import { getDb } from "@/db/client";
 import { BOX_W, type DiagramInput, fitText, layoutDiagram, trimDepth } from "@/lib/org-diagram";
 import { recordAudit, todayOf, withSession } from "@/modules/auth";
-import { flattenOrgChart, getTenant, type OrgNode, orgChartAsOf, orgPath } from "@/modules/core-hr";
+import {
+  BEGINNING,
+  dataStartDate,
+  flattenOrgChart,
+  getTenant,
+  type OrgNode,
+  orgChartAsOf,
+  orgPath,
+} from "@/modules/core-hr";
 import { requireSession } from "../session";
+import { isPrintDate, PAPERS, printHeadcount, printPaper } from "./options";
 import { PrintToolbar } from "./toolbar";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "조직도 출력 · HR 플랫폼" };
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const PAPERS = {
-  a4l: "A4 가로",
-  a4p: "A4 세로",
-  a3l: "A3 가로",
-  a3p: "A3 세로",
-} as const;
-type Paper = keyof typeof PAPERS;
 
 // 단계별 색(인쇄·PNG에도 그대로 나오도록 SVG 속성으로 넣는다. 디자인 토큰 --brand 계열과 맞춤)
 const LEVEL_STYLE = [
@@ -40,15 +41,29 @@ type Search = {
 export default async function OrgPrintPage({ searchParams }: { searchParams: Promise<Search> }) {
   const session = await requireSession();
   const q = await searchParams;
+  if (q.date !== undefined && !isPrintDate(q.date)) {
+    return (
+      <main className="print-page">
+        <p className="alert error" role="alert">
+          기준일은 실제 존재하는 날짜를 YYYY-MM-DD 형식으로 입력하세요.
+        </p>
+        <a className="btn secondary" href="/org-print">
+          기준일 다시 선택
+        </a>
+      </main>
+    );
+  }
   const showLeader = q.leader !== "off";
   const showCount = q.count !== "off";
-  const paper: Paper = q.paper && q.paper in PAPERS ? (q.paper as Paper) : "a4l";
+  const paper = printPaper(q.paper);
   const depth =
     q.depth === "all" || !q.depth ? 99 : Math.max(1, Math.min(9, Number(q.depth) || 99));
 
   const data = await withSession(getDb(), session, async (tx) => {
     const today = await todayOf(tx);
-    const date = q.date && DATE.test(q.date) ? q.date : today;
+    const date = q.date ?? today;
+    const dataFrom = (await dataStartDate(tx)) ?? BEGINNING;
+    if (date < dataFrom) return { beforeData: true as const, date, dataFrom };
     const chart = await orgChartAsOf(tx, date);
     const all = flattenOrgChart(chart);
     const root = (q.root && UUID.test(q.root) && all.find((o) => o.id === q.root)) || chart;
@@ -61,6 +76,7 @@ export default async function OrgPrintPage({ searchParams }: { searchParams: Pro
       detail: { depth: depth === 99 ? "all" : depth, paper },
     });
     return {
+      beforeData: false as const,
       date,
       tenantName: tenant.name,
       chart,
@@ -74,6 +90,19 @@ export default async function OrgPrintPage({ searchParams }: { searchParams: Pro
     };
   });
 
+  if (data.beforeData) {
+    return (
+      <main className="print-page">
+        <p className="alert warning" role="alert">
+          기준일 {data.date}에는 조회할 데이터가 없습니다. {data.dataFrom}부터 조회할 수 있습니다.
+        </p>
+        <a className="btn secondary" href="/org-print">
+          기준일 다시 선택
+        </a>
+      </main>
+    );
+  }
+
   const toInput = (n: OrgNode): DiagramInput => {
     const lines: string[] = [];
     if (showLeader) {
@@ -86,11 +115,7 @@ export default async function OrgPrintPage({ searchParams }: { searchParams: Pro
       );
     }
     if (showCount) {
-      lines.push(
-        n.totalHeadcount === null
-          ? "인원 비공개"
-          : `${n.totalHeadcount}명${n.leaveCount ? ` · 휴직 ${n.leaveCount}` : ""}`,
-      );
+      lines.push(printHeadcount(n.totalHeadcount, n.leaveCount, n.limited));
     }
     return {
       id: n.id,

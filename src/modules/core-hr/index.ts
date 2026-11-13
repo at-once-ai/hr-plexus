@@ -81,4 +81,4 @@ export {
   orgPath,
 } from "./queries";
 export { createEmptyCompany, createSampleCompany, SAMPLE_PASSWORD } from "./sample";
-export { createTenant, getTenant, setupTenant, type Tx, withTenant } from "./tenant";
+export { BEGINNING, createTenant, getTenant, setupTenant, type Tx, withTenant } from "./tenant";

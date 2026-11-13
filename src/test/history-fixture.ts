@@ -13,6 +13,7 @@ import {
   ORG_HISTORY_COLUMNS,
   RETIREE_COLUMNS,
 } from "@/modules/migration/sheets";
+import { writeWorkbook } from "@/modules/migration/workbook-output";
 import {
   BASE_DATE,
   fillSheet,
@@ -97,7 +98,10 @@ function standardFile(n: number) {
 // 내려받은 템플릿의 현재 조직 고르는 이름: 조직 이름 → 기준일 전체 경로(예: 경영지원본부 > 인사팀)
 export async function currentOrgNumbers(template: Uint8Array) {
   const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(Buffer.from(template) as unknown as ArrayBuffer);
+  // 현재 조직의 값만 읽으므로 화면용 드롭다운을 셀마다 펼치지 않는다.
+  await wb.xlsx.load(Buffer.from(template) as unknown as ArrayBuffer, {
+    ignoreNodes: ["dataValidations"],
+  });
   const ws = wb.getWorksheet(HISTORY_SHEET.currentOrgs) as ExcelJS.Worksheet;
   const numbers = new Map<string, string>();
   for (let r = 2; r <= ws.rowCount; r++) {
@@ -262,7 +266,7 @@ export async function makeHistoryFile(
     data.concurrents,
   );
   edit?.(wb);
-  return new Uint8Array(await wb.xlsx.writeBuffer());
+  return new Uint8Array(await writeWorkbook(wb));
 }
 
 // 회사의 템플릿과 샘플 이력으로 파일을 만든다. change로 샘플을 고칠 수 있다.
