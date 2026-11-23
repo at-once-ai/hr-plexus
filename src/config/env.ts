@@ -10,6 +10,14 @@ export class EnvError extends Error {
 
 type Source = Record<string, string | undefined>;
 
+export function postgresTestUrl(source: Source = process.env) {
+  if (!source.POSTGRES_TEST_URL) throw new EnvError(["POSTGRES_TEST_URL"]);
+  const url = new URL(source.POSTGRES_TEST_URL);
+  if (url.pathname !== "/hr_plexus_test")
+    throw new EnvError(["POSTGRES_TEST_URL (시험 전용 DB 필요)"]);
+  return url.href;
+}
+
 // 개발 PC 기본값: 로컬 개발 DB(PGlite) 위치
 const DEV_DATA_DIR = "./.data/pglite";
 // 운영 비밀번호 해시 비용(PRD 14.4-13). 테스트만 BCRYPT_COST로 낮출 수 있다

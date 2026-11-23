@@ -21,6 +21,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   "role.remove": "역할 빼기",
   "settings.directory_public": "조직도 공개 설정",
   "audit.view": "감사 로그 조회",
+  "view.change": "발령 사원 정보 열람",
   "view.employee": "사원 정보 열람",
   "view.employee_history": "사원 이력 열람",
   "view.employee_list": "사원 목록 열람",

@@ -8,6 +8,7 @@ import {
   scopeOrgIds,
   setAsOf,
 } from "@/modules/auth";
+import { changeScope } from "./change-scope";
 import { listCodes } from "./codes";
 import { changes, empFacts, employees } from "./schema";
 import type { Tx } from "./tenant";
@@ -500,6 +501,7 @@ export async function employeesAsOf(tx: Tx, date: string): Promise<EmployeeState
 // 사원의 확정된 이력 전체(정정 대상을 찾을 때 쓴다). 범위는 오늘 기준이다.
 export async function employeeHistory(tx: Tx, employeeId: string) {
   if (!(await guardView(tx, employeeId, "view.employee_history"))) return [];
+  const scope = await changeScope(tx);
   const rows = await tx
     .select({
       factId: empFacts.id,
@@ -523,7 +525,10 @@ export async function employeeHistory(tx: Tx, employeeId: string) {
     targetType: "employee",
     targetId: employeeId,
   });
-  return rows;
+  return rows.map((row) => ({
+    ...row,
+    changeTitle: scope.mixed.has(row.changeId) ? null : row.changeTitle,
+  }));
 }
 
 export async function findEmployeeByEmpNo(tx: Tx, empNo: string) {

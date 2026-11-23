@@ -141,6 +141,13 @@ export async function removeRole(tx: Tx, userId: string, role: AssignableRole) {
 
 // 관리자 보호(PRD 14.4-10 v1.23): 자기 자신, 또는 사용 중인 마지막 시스템 관리자는 막는다.
 async function protectAdmin(tx: Tx, userId: string, op: "remove" | "disable") {
+  // 같은 고객사의 관리자 보호 검사를 순서대로 실행한다.
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(app_tenant_id()::text || ':admin', 0))`,
+  );
+  await requirePermission(tx, "admin", {
+    action: op === "remove" ? "role.remove" : "account.disable",
+  });
   const what = op === "remove" ? "역할을 뺄" : "사용 중지할";
   const actor = await currentActor(tx);
   if (actor?.kind === "user" && actor.userId === userId) {

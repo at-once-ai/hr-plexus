@@ -1,4 +1,5 @@
 import { getDb } from "@/db/client";
+import { hasOption } from "@/lib/input";
 import { AccessDeniedError, withSession } from "@/modules/auth";
 import { CHANGE_STATUS_LABELS, listChanges } from "@/modules/core-hr";
 import { formatAt, loadShell } from "../../shell";
@@ -15,7 +16,7 @@ export default async function ChangesPage({
 }) {
   const shell = await loadShell();
   const q = await searchParams;
-  const status = q.status && q.status in CHANGE_STATUS_LABELS ? q.status : "pending";
+  const status = hasOption(CHANGE_STATUS_LABELS, q.status) ? q.status : "pending";
   const page = Math.max(1, Math.min(1000, Number.parseInt(q.page ?? "1", 10) || 1));
   const data = await withSession(getDb(), shell.session, (tx) =>
     listChanges(tx, { status: status === "all" ? undefined : status, page }),
@@ -50,6 +51,9 @@ export default async function ChangesPage({
           새 발령
         </a>
       </div>
+      {q.status && !hasOption(CHANGE_STATUS_LABELS, q.status) && (
+        <p className="alert">발령 상태를 다시 선택하세요.</p>
+      )}
       <nav className="tabs" aria-label="상태">
         {tabs.map(([key, label]) => (
           <a

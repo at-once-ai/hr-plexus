@@ -13,12 +13,13 @@
 
 ## 현재 상태 (세션을 시작하면 먼저 확인)
 
-- 마지막 작업일: 2026-11-22
-- PRD: v1.26.0 확정
+- 마지막 작업일: 2026-11-24
+- PRD: v1.26.1 확정
 - 진행 중: **0단계 완료.** 1단계 계획 확정(PRD 14.7). 1-1·1-1b·1-2 완료(사용자 확인 2026-11-01). **1-2b 완료**(사용자 PDF 확인 2026-11-13, 입력 검증·범위 밖 인원 비공개 보완, 과거 이력 이관 시험 시간 초과 보완, 전체 시험 27개 파일 278개·check·typecheck 통과).
+- **Astra 기반 보완 H1~H6 개발 완료, 사용자 확인 대기**(2026-11-23, PRD 14.8). 동결 전체시험28개 파일299개·실제 PostgreSQL18 동시성11종·브라우저9건·빌드·check·typecheck·contrast 통과, 취약점0. 독립 재검토 지적 보완 후 승인 가능 판단. 상세 `docs/phase1-hardening-plan.md`.
 - 다음 할 일:
-  0. 사용자 승인된 Astra 기반 보완을 먼저 완료한다(`docs/phase1-hardening-plan.md`의 "0. 현재 진행 상태"부터 읽고 이어받기, PRD 14.8). 보안 패치 → 데이터·권한·이벤트·감사 → 화면·PostgreSQL 검증 → 후속 기능 결정. 반복 승인 없이 진행하며 외부 계약·법적 수집 근거 등 중대한 미결만 확인한다.
-  1. 1-3 HRIS ② 인사기록카드 결정 사항·검증 시나리오 제시(주민등록번호 제외, 계좌·가족 암호화·열람 제한, 변경 전후 기록). 시작 때 deps:check. 1-5 다음에 1-5b 본격 UX 디자인. 외부 결정 참고 조사 `docs/research/external-decisions-2026-11-01.md`는 공식 자료로 재확인 필요. 개발 서버는 꺼 둠(재시작 `PGLITE_DATA_DIR=./.data/pglite-1-1 npx next dev -p 3100`, 주소는 `localhost`로).
+  0. 기반 보완의 커밋·푸시 및 GitHub CI 최종 결과를 확인하고 사용자 확인용 서버를 안내한다. 정책·개발은 승인 범위대로 완료했으며 외부 계약·수집 근거·담당 지정은 확정된 것으로 간주하지 않는다. CI 결과는 계획서 기록을 확인한다.
+  1. 1-3 HRIS ② 인사기록카드: `docs/phase1-3-plan.md`의 상세 결정·검증 시나리오 일괄 확인 후 시작(주민등록번호 제외, 계좌·가족 최소수집·필드별 권한·암호화·키 교체/복구, 민감정보 평문 감사 금지). 시작 때 deps:check. 1-5 다음에 1-5b 본격 UX 디자인. 외부 조사 가격·리전·모델은 도입 시 공식 자료 재확인. 기존 `.data/pglite-1-1` DB는 변경하지 않았고 현재 기동 대상이 아니다.
   2. 취약점 예외: minimatch(PRD 14.6). typescript 7은 메이저라 별도 작업. exceljs 새 판이 나오면 올림.
 - 시험 메모(2026-11-13): 전체 시험은 이 PC에서 개발 서버·브라우저를 켠 채 돌리면 메모리 부족으로 60초 시간 초과가 연쇄로 난다. 서버·브라우저를 끄고 `--maxWorkers=2`로 돌리면 약 11분(`.data/test-*.log`). 엑셀 저장은 `migration/workbook-output.ts`의 `writeWorkbook`을 쓴다.
 - 운영 도구(2026-11-01, Claude Code 다시 시작 뒤부터 사용): 세션 시작은 `/start-session`, 세부 작업 마무리는 `/finish-task`(검사 → `security-prd-reviewer` 독립 검토 → 기록 4곳 → 커밋). 커밋 전 훅(`.githooks/pre-commit`)이 check·typecheck를 돌림. GitHub 자동 시험 `.github/workflows/ci.yml`. 조사는 `external-decision-researcher`(외부 결정 비교표), `ux-reference-researcher`(1-5b). 화면 확인은 Playwright MCP(창 크기 조절·PDF 저장 가능). 이 프로젝트에서는 claude.ai 연결 도구(Google·Notion 등)와 동기화 플러그인을 꺼 둠(`.claude/settings.local.json`, 이 PC 전용). GitHub는 MCP 대신 이미 로그인된 `gh` 명령으로 자동 시험 결과·이슈를 본다(`gh run list --workflow ci.yml`).
@@ -33,6 +34,8 @@
   - 자동 번호: `core-hr/org-codes.ts`(조직 ORG0001~, 코드표 UNT·GRD·POS·DTY·JOB·EMP001~, 사번 입사연도+순번 20260001), 이관의 빈칸 채우기 `migration/auto-numbers.ts`. 조직 코드 정정은 `correctOrgCode`. 이관 결과 확인 화면 `/migration/result`(`migration/result.ts`).
   - 데이터 이관은 `src/modules/migration/`, 화면 `/migration`(시스템 관리자). 과거 이력 이관은 같은 모듈 `history*.ts`와 Core HR `history.ts`, 화면 `/migration/history`(전사 HR), 가이드 원본 `docs/migration-guide.md`(화면 `/migration/guide`). 가이드 오류 표는 테스트가 실제 오류 분류와 맞춰 봄. 대량 시연: `npm run migration:demo -- standard 1000` → 화면에서 표준 이관 → `-- history <고객사 ID>` → 화면에서 과거 이력, 결과 확인 `-- check <고객사 ID> <날짜...>`. 개발 서버가 켜져 있으면 `PGLITE_DATA_DIR=./.data/pglite-demo`로 따로 띄운다(한 DB를 두 프로그램이 같이 열면 안 됨). 시연 파일은 모두 `.data/시연파일/`에 01~07 번호로 만들고 용도는 `읽어보기.txt`(01·05는 화면 템플릿과 같은 빈 양식, 나머지는 채운 예시·오류 예시). `npm run migration:sample`은 50명짜리 01~04. 고객이 실제로 쓰는 파일은 화면에서 내려받는 템플릿뿐.
   - 환경변수: `src/config/env.ts`에서만 읽음, 목록은 `.env.example`(개발 PC 값은 `.env.local`). 운영 모드 시작에는 `PGLITE_DATA_DIR` 필수. 라이브러리 점검 `npm run deps:check`.
+  - 기반 보완 검증: `npm run verify:hardening`. 실제 PostgreSQL은 `npm run test:postgres`(시험 전용 `POSTGRES_TEST_URL`, DB 이름 `hr_plexus_test`). Windows 로컬 PostgreSQL 18은 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/postgres-local.ps1`로 별도 임시 클러스터 검증·종료. 운영 앱 연결은 아직 PGlite다.
+  - 기반 보완 확인용 DB는 `.data/pglite-hardening-ui-20261123`(합성 데이터, 기존 사용자 확인용 DB와 별개). 운영 빌드 후 `PGLITE_DATA_DIR=./.data/pglite-hardening-ui-20261123 npm start -- -p 3100`, 주소 `http://localhost:3100`. 샘플 계정은 관리자 `admin@c1-1c65a0c4.test`, 전사 HR `hr@c1-1c65a0c4.test`, 범위 HR `hr-sales@c1-1c65a0c4.test`, 비밀번호는 `src/test/auth-fixture.ts`의 `PASSWORD`(이 DB는 db:seed 비밀번호와 다름). `.data/hardening-ui.cjs`에 브라우저 시험, 결과는 `.data/hardening-ui-results.json`.
   - 보안: 길이 상한 `src/lib/input.ts`, 공통 헤더·HTTPS·출처 확인 `src/proxy.ts`, 금지 코드 검사 `scripts/security-check.mts`(`npm run check`에 포함). 운영 모드 확인: `npm run build` 후 `PGLITE_DATA_DIR=./.data/pglite npm start`.
   - 구독·AI 크레딧은 `src/modules/subscription/`. 운영사 명령 `npm run subscription -- 목록 <고객사 ID>`(켜기·종료일·취소·크레딧·바로잡기). 새 업무 모듈은 화면·API 앞에서 `requireSubscribed`를 부르고, 이벤트 받는 모듈은 `registerSubscriber(이름, 처리, { module })`로 업무 모듈을 함께 등록. 이벤트 테스트는 `test/subscription-fixture.ts`의 `subscribeForTest`로 시험 모듈을 구독시킴. `db:seed` 샘플 회사는 9개 모듈 구독.
   - 조직도 도식 출력 `/org-print`(공통 틀 밖, 배치 계산 `src/lib/org-diagram.ts`, 저장 단추 `org-print/toolbar.tsx`).

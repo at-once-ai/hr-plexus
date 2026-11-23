@@ -1,8 +1,9 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { lockTimeline } from "@/db/timeline-lock";
 import { LIMITS } from "@/lib/input";
 import { asSystem, requirePermission } from "@/modules/auth";
 import { DateCache, validateClosures, validateOrgTree } from "./changes";
-import { listCodes } from "./codes";
+import { validateFactCodes } from "./codes";
 import { CoreHrError, checkLengths } from "./errors";
 import { assignOrgCodes } from "./org-codes";
 import { loadEmployeeStates, loadOrgStates, migrationInfo } from "./queries";
@@ -20,6 +21,7 @@ type NewOrgFact = Omit<typeof orgFacts.$inferInsert, "changeId">;
 type NewEmpFact = Omit<typeof empFacts.$inferInsert, "changeId">;
 
 async function guard(tx: Tx, action: string) {
+  await lockTimeline(tx);
   await requirePermission(tx, "hr.all", { action });
 }
 
@@ -262,18 +264,7 @@ async function validateHistory(tx: Tx, changeId: string, base: string) {
     }
   }
 
-  // 코드는 그 날 사용 중이어야 한다
-  const codeById = new Map((await listCodes(tx)).map((c) => [c.id, c]));
-  for (const f of [...eFacts, ...oFacts]) {
-    if (!f.codeId) continue;
-    const code = codeById.get(f.codeId);
-    const date = f.effectiveFrom;
-    if (!code || code.validFrom > date || (code.validTo && code.validTo < date)) {
-      throw new CoreHrError("CODE_NOT_VALID", `효력일(${date})에 쓸 수 없는 코드입니다.`, {
-        codeId: f.codeId,
-      });
-    }
-  }
+  await validateFactCodes(tx, [...eFacts, ...oFacts]);
 
   // 입사 전 발령 불가. 사원별 첫 상태 날짜를 한 번에 구해 비교한다(행마다 하위 조회를 돌리지 않음)
   const early = await tx.execute(sql`

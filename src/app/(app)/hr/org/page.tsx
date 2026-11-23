@@ -1,12 +1,11 @@
 import { getDb } from "@/db/client";
+import { isCalendarDate } from "@/lib/input";
 import { todayOf, withSession } from "@/modules/auth";
 import { migrationInfo, type OrgNode, orgChartAsOf } from "@/modules/core-hr";
 import { loadShell } from "../../shell";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "조직도 · HR 플랫폼" };
-
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function Node({ node, date }: { node: OrgNode; date: string }) {
   const people = `/hr/employees?org=${node.id}&date=${date}`;
@@ -54,9 +53,17 @@ export default async function OrgPage({
 }) {
   const shell = await loadShell();
   const q = await searchParams;
+  if (q.date && !isCalendarDate(q.date)) {
+    return (
+      <main className="page">
+        <h1>조회 날짜 확인</h1>
+        <p className="alert">달력에 있는 날짜를 입력하세요.</p>
+      </main>
+    );
+  }
   const data = await withSession(getDb(), shell.session, async (tx) => {
     const today = await todayOf(tx);
-    const date = q.date && DATE.test(q.date) ? q.date : today;
+    const date = q.date && isCalendarDate(q.date) ? q.date : today;
     const migrated = await migrationInfo(tx);
     const chart = await orgChartAsOf(tx, date);
     return { today, date, chart, baseDate: migrated?.baseDate ?? null };

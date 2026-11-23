@@ -4,7 +4,9 @@ import { approved, findNode, hire, setupCompany } from "@/test/core-hr-fixture";
 import { createTestDb } from "@/test/db";
 import {
   addOrgCreate,
+  addOrgUpdate,
   addPersonnelAction,
+  cancelChange,
   closeCode,
   confirmChange,
   correctEmpFact,
@@ -189,8 +191,9 @@ describe("아. 고객사 분리", () => {
     await a.run(async (tx) => {
       const [person] = await employeesAsOf(tx, "2025-06-30");
       const change = await createChange(tx, { kind: "personnel", effectiveDate: "2025-07-01" });
-      await addPersonnelAction(tx, change, person.employeeId, { orgId: b.team1 });
-      await expect(confirmChange(tx, change)).rejects.toMatchObject({ code: "ORG_NOT_OPEN" });
+      await expect(
+        addPersonnelAction(tx, change, person.employeeId, { orgId: b.team1 }),
+      ).rejects.toMatchObject({ code: "ORG_NOT_OPEN" });
     });
   });
 
@@ -216,5 +219,68 @@ describe("아. 고객사 분리", () => {
       employeesAsOf(tx, "2025-06-30"),
     );
     expect(visible.map((e) => e.name)).toEqual(["숨김"]);
+  });
+});
+
+describe("발령·정정의 고객사와 시점 무결성", () => {
+  it("다른 고객사의 코드와 다른 종류의 코드를 거부하고 정정 기록을 되돌린다", async () => {
+    const a = await companyWithTeams();
+    const b = await companyWithTeams();
+    await a.run(async (tx) => {
+      const id = await hire(tx, "2025-01-01", {
+        name: "검증",
+        orgId: a.team1,
+        gradeId: a.codes.staff,
+      });
+      const fact = (await employeeHistory(tx, id)).find((f) => f.dimension === "grade");
+      if (!fact) throw new Error("직급 이력이 필요합니다.");
+      for (const codeId of [b.codes.staff, a.codes.regular]) {
+        await expect(
+          correctEmpFact(tx, fact.factId, { codeId }, { reason: "직급 변경" }),
+        ).rejects.toMatchObject({ code: "CODE_NOT_VALID" });
+      }
+      expect(await listCorrections(tx, fact.factId)).toHaveLength(0);
+      const change = await createChange(tx, { kind: "personnel", effectiveDate: "2026-01-01" });
+      await addPersonnelAction(tx, change, id, { gradeId: a.codes.regular });
+      await expect(confirmChange(tx, change)).rejects.toMatchObject({ code: "CODE_NOT_VALID" });
+    });
+  });
+
+  it("정정과 취소 뒤 생길 주 소속 공백을 거부한다", async () => {
+    const { run, team1, team2 } = await companyWithTeams();
+    await run(async (tx) => {
+      const id = await hire(tx, "2025-01-01", { name: "검증", orgId: team1 });
+      const fact = (await employeeHistory(tx, id)).find((f) => f.dimension === "primary_org");
+      if (!fact) throw new Error("소속 이력이 필요합니다.");
+      const opts = { reason: "배치일 조정" };
+      await expect(
+        correctEmpFact(tx, fact.factId, { effectiveFrom: "2025-02-01" }, opts),
+      ).rejects.toMatchObject({ code: "ORG_NOT_OPEN" });
+      const move = await approved(tx, "2027-02-01", (c) =>
+        addPersonnelAction(tx, c, id, { orgId: team2 }),
+      );
+      await correctEmpFact(tx, fact.factId, { effectiveTo: "2027-01-31" }, opts);
+      await expect(cancelChange(tx, move.changeId, { today: "2027-01-01" })).rejects.toMatchObject({
+        code: "ORG_NOT_OPEN",
+      });
+    });
+  });
+
+  it("이미 확정된 미래 조직도를 순환시키는 소급 변경과 퇴사자의 복직을 거부한다", async () => {
+    const { run, team1, team2 } = await companyWithTeams();
+    await run(async (tx) => {
+      await approved(tx, "2027-12-01", (c) => addOrgUpdate(tx, c, team1, { parentId: team2 }));
+      const early = await createChange(tx, { kind: "org", effectiveDate: "2027-05-01" });
+      await addOrgUpdate(tx, early, team2, { parentId: team1 });
+      await expect(confirmChange(tx, early)).rejects.toMatchObject({ code: "ORG_CYCLE" });
+      const id = await hire(tx, "2025-01-01", { name: "검증", orgId: team1 });
+      await approved(tx, "2026-01-01", (c) =>
+        addPersonnelAction(tx, c, id, { status: "terminated" }),
+      );
+      const change = await createChange(tx, { kind: "personnel", effectiveDate: "2026-02-01" });
+      await expect(addPersonnelAction(tx, change, id, { status: "active" })).rejects.toMatchObject({
+        code: "INVALID_ACTION",
+      });
+    });
   });
 });

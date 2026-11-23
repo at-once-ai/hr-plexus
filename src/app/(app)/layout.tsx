@@ -33,6 +33,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         { href: "/settings/accounts", label: "계정·역할" },
         { href: "/settings/company", label: "회사 설정" },
         { href: "/settings/audit", label: "감사 로그" },
+        { href: "/settings/deliveries", label: "이벤트 전달" },
         { href: "/settings/subscription", label: "구독·크레딧" },
       ]
     : [];

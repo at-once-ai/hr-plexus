@@ -1,5 +1,6 @@
 import { and, desc, eq, or, type SQL, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
+import { isCalendarDate } from "@/lib/input";
 import { requirePermission } from "./access";
 import { AUDIT_GROUPS, type AuditGroupKey } from "./audit-labels";
 import { currentActor } from "./context";
@@ -56,7 +57,6 @@ export async function listAuditLogs(
   return rows;
 }
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 export const AUDIT_PAGE_SIZE = 100;
 
 export type AuditSearch = {
@@ -75,10 +75,10 @@ export async function searchAuditLogs(tx: Tx, search: AuditSearch = {}) {
     Number.isInteger(search.page) && (search.page ?? 1) > 0 ? (search.page as number) : 1;
   const tz = sql`(select timezone from tenants where id = app_tenant_id())`;
   const conditions: SQL[] = [];
-  if (search.from && DATE.test(search.from)) {
+  if (search.from && isCalendarDate(search.from)) {
     conditions.push(sql`${auditLogs.at} >= (${search.from}::date::timestamp at time zone ${tz})`);
   }
-  if (search.to && DATE.test(search.to)) {
+  if (search.to && isCalendarDate(search.to)) {
     conditions.push(
       sql`${auditLogs.at} < ((${search.to}::date + 1)::timestamp at time zone ${tz})`,
     );

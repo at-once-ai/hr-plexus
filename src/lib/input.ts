@@ -15,3 +15,14 @@ export const tooLong = (value: string | null | undefined, max: number) =>
 
 export const tooLongMessage = (label: string, max: number) =>
   `${label}은(는) ${max.toLocaleString()}자까지 입력할 수 있습니다.`;
+
+export function isCalendarDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000-"))
+    return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+export function hasOption<T extends object>(options: T, value: unknown): value is keyof T {
+  return typeof value === "string" && Object.hasOwn(options, value);
+}

@@ -71,6 +71,13 @@ async function overlaps(
   );
 }
 
+// 빈 기간 목록에도 잠금이 필요하므로 고객사별로 등록·변경·취소를 직렬화한다.
+async function lockPeriods(tx: Tx) {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(app_tenant_id()::text || ':subscriptions', 0))`,
+  );
+}
+
 async function getPeriod(tx: Tx, id: string) {
   const [period] = await tx
     .select()
@@ -91,6 +98,7 @@ export type StartInput = {
 // 운영사: 모듈 켜기. 시작일은 오늘 또는 미래(예약).
 export async function startSubscription(tx: Tx, input: StartInput) {
   await requireOperator(tx, "subscription.start");
+  await lockPeriods(tx);
   const module = checkModule(input.module);
   checkDate(input.startDate, "시작일");
   const endDate = input.endDate || null;
@@ -143,6 +151,7 @@ export async function changeEndDate(
   input: { subscriptionId: string; endDate: string | null; reason: string },
 ) {
   await requireOperator(tx, "subscription.end_change");
+  await lockPeriods(tx);
   const reason = checkText(input.reason, "사유");
   const endDate = input.endDate || null;
   if (endDate) checkDate(endDate, "종료일");
@@ -181,6 +190,7 @@ export async function changeEndDate(
 // 운영사: 시작 전인 예약 취소(계약 무산 등)
 export async function cancelReservation(tx: Tx, input: { subscriptionId: string; reason: string }) {
   await requireOperator(tx, "subscription.cancel");
+  await lockPeriods(tx);
   const reason = checkText(input.reason, "사유");
   const period = await getPeriod(tx, input.subscriptionId);
   if (period.startDate <= (await todayOf(tx))) {

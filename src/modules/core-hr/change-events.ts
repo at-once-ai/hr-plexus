@@ -1,4 +1,4 @@
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { todayOf } from "@/modules/auth";
 import {
   type EmitCheck,
@@ -7,13 +7,13 @@ import {
   listEvents,
   type NewEvent,
   recordEvents,
-  reschedule,
+  replaceScheduled,
   voidScheduled,
 } from "@/modules/events";
 import { listCodes } from "./codes";
 import { addDays } from "./dates";
 import { type EmployeeState, loadEmployeeStates, loadOrgStates, type OrgState } from "./queries";
-import { changes, empFacts, employees, orgFacts } from "./schema";
+import { changes, corrections, empFacts, employees, orgFacts } from "./schema";
 import type { Tx } from "./tenant";
 
 // Core HR 변경을 이벤트로 낸다(PRD 14.4-11). 건 확정·취소·정정과 같은 트랜잭션에서 기록한다.
@@ -141,7 +141,13 @@ async function changeEvents(tx: Tx, change: Change): Promise<NewEvent[]> {
   for (const [orgId, fs] of byOrg) {
     const org = l.orgsPrev.get(orgId);
     const name = l.orgsNow.get(orgId)?.name ?? org?.name ?? "";
-    const payload = { name, title: change.title, batch, items: orgItems(fs, org, l) };
+    const payload = {
+      name,
+      title: change.title,
+      batch,
+      factIds: fs.map((f) => f.id),
+      items: orgItems(fs, org, l),
+    };
     const subject = { kind: "org" as const, subjectType: "org" as const, subjectId: orgId };
     if (!migration) {
       list.push({ ...subject, ...base, phase: "confirmed", payload });
@@ -179,6 +185,7 @@ async function changeEvents(tx: Tx, change: Change): Promise<NewEvent[]> {
       ...who,
       title: change.title,
       batch,
+      factIds: fs.map((f) => f.id),
       // 실제로 바뀐 항목만(예: 직책이 없던 사람의 전보에 따른 직책 해제는 빼기)
       items: fs
         .map((f) => employeeItem(f, prior, l))
@@ -299,25 +306,20 @@ export async function recordCorrectionEvents(tx: Tx, before: Fact, after: Fact) 
   }
   if (before.effectiveFrom !== after.effectiveFrom) {
     items.push({ item: "effectiveDate", before: before.effectiveFrom, after: after.effectiveFrom });
-    await reschedule(
-      tx,
-      {
-        changeId: before.changeId,
-        subjectId: before.employeeId,
-        phase: "effective",
-        effectiveDate: before.effectiveFrom,
-      },
-      after.effectiveFrom,
-    );
   }
-  if (before.effectiveTo !== after.effectiveTo) {
-    const key = before.dimension === "status" ? "leaveFactId" : "concurrentFactId";
-    await reschedule(
-      tx,
-      { payload: [key, before.id] },
-      after.effectiveTo ? addDays(after.effectiveTo, 1) : null,
-    );
+  await refreshEmployeeSchedule(tx, before, after);
+  if (
+    before.dimension === "concurrent" &&
+    (before.orgId !== after.orgId || before.codeId !== after.codeId)
+  ) {
+    items.push({
+      item: "concurrent",
+      before: { org: l.orgRef(before.orgId), duty: l.codeRef(before.codeId) },
+      after: { org: l.orgRef(after.orgId), duty: l.codeRef(after.codeId) },
+    });
   }
+  if (before.effectiveTo !== after.effectiveTo)
+    items.push({ item: "endDate", before: before.effectiveTo, after: after.effectiveTo });
   const [person] = await tx
     .select({ name: employees.name, empNo: employees.empNo })
     .from(employees)
@@ -345,4 +347,284 @@ export async function recordCorrectionEvents(tx: Tx, before: Fact, after: Fact) 
 // 매일 0시(고객사 시간대) 처리에서 쓰는 효력 발생
 export async function emitDueEvents(tx: Tx) {
   return emitDue(tx, { today: await todayOf(tx), check: autoEventCheck });
+}
+
+async function refreshEmployeeSchedule(tx: Tx, before: Fact, after: Fact) {
+  const existing = await listEvents(tx, {
+    changeId: before.changeId,
+    subjectId: before.employeeId,
+    phase: "effective",
+  });
+  const facts = await tx
+    .select()
+    .from(empFacts)
+    .where(and(eq(empFacts.changeId, before.changeId), eq(empFacts.employeeId, before.employeeId)));
+  const emitted = await emittedFacts(tx, existing, facts, before);
+  const pending = facts.filter((fact) => !emitted.has(fact.id));
+  const groups = Map.groupBy(pending, (fact) => fact.effectiveFrom);
+  const [change] = await tx.select().from(changes).where(eq(changes.id, after.changeId));
+  const [person] = await tx
+    .select({ name: employees.name, empNo: employees.empNo })
+    .from(employees)
+    .where(eq(employees.id, after.employeeId));
+  const replacements: NewEvent[] = [];
+  for (const [date, group] of groups) {
+    if (change.kind === "migration") continue;
+    const lookup = await lookups(tx, date);
+    const prior = (await loadEmployeeStates(tx, lookup.prev, [after.employeeId])).get(
+      after.employeeId,
+    );
+    const status = group.find((f) => f.dimension === "status");
+    const items = group
+      .map((f) => employeeItem(f, prior, lookup))
+      .filter((i) => JSON.stringify(i.before) !== JSON.stringify(i.after));
+    if (!items.length) continue;
+    const payload: Record<string, unknown> = {
+      ...person,
+      title: change.title,
+      batch: change.kind === "batch",
+      factIds: group.map((f) => f.id),
+      items,
+    };
+    if (status?.textValue === "leave" && status.effectiveTo)
+      payload.returnDate = addDays(status.effectiveTo, 1);
+    replacements.push({
+      subjectType: "employee",
+      subjectId: after.employeeId,
+      changeId: after.changeId,
+      phase: "effective",
+      kind: employeeKind(status, prior),
+      effectiveDate: date,
+      payload,
+    });
+  }
+  for (const fact of facts) {
+    const leave = fact.dimension === "status" && fact.textValue === "leave";
+    const concurrent = fact.dimension === "concurrent" && !fact.ended;
+    if (!fact.effectiveTo || (!leave && !concurrent)) continue;
+    const date = addDays(fact.effectiveTo, 1);
+    const lookup = await lookups(tx, date);
+    replacements.push({
+      subjectType: "employee",
+      subjectId: fact.employeeId,
+      changeId: fact.changeId,
+      kind: leave ? "return" : "personnel",
+      phase: "effective",
+      effectiveDate: date,
+      payload: {
+        ...person,
+        auto: true,
+        ...(leave ? { leaveFactId: fact.id } : { concurrentFactId: fact.id }),
+        items: leave
+          ? [{ item: "status", before: "leave", after: "active" }]
+          : [
+              {
+                item: "concurrent",
+                org: lookup.orgRef(fact.orgId),
+                before: { duty: lookup.codeRef(fact.codeId) },
+                after: null,
+              },
+            ],
+      },
+    });
+  }
+  await syncSchedule(tx, existing, replacements);
+}
+
+type OrgFact = typeof orgFacts.$inferSelect;
+
+// 발생한 이벤트는 보존한다. 예전 payload에는 factIds가 없으므로 정정 전 날짜로 보완한다.
+async function emittedFacts(
+  tx: Tx,
+  events: Awaited<ReturnType<typeof listEvents>>,
+  facts: { id: string; effectiveFrom: string; dimension: string; orgId?: string | null }[],
+  before: { id: string; effectiveFrom: string },
+) {
+  const ids = new Set<string>();
+  const originalDates = new Map<string, Set<string>>();
+  const originalOrgs = new Map<string, Set<string>>();
+  // 구형 이벤트의 연결은 반복 정정 뒤에도 불변 정정 이력으로 보완한다.
+  if (
+    facts.length &&
+    events.some(
+      (e) =>
+        e.status === "emitted" && !Array.isArray((e.payload as Record<string, unknown>).factIds),
+    )
+  ) {
+    const dates = await tx
+      .select()
+      .from(corrections)
+      .where(
+        and(
+          inArray(
+            corrections.targetId,
+            facts.map((f) => f.id),
+          ),
+          inArray(corrections.field, ["effectiveFrom", "orgId"]),
+        ),
+      );
+    for (const row of dates) {
+      const target = row.field === "orgId" ? originalOrgs : originalDates;
+      const values = target.get(row.targetId) ?? new Set<string>();
+      for (const value of [row.beforeValue, row.afterValue])
+        if (typeof value === "string") values.add(value);
+      target.set(row.targetId, values);
+    }
+  }
+  for (const event of events) {
+    const payload = event.payload as Record<string, unknown>;
+    if (event.status !== "emitted" || payload.auto) continue;
+    if (Array.isArray(payload.factIds)) {
+      for (const id of payload.factIds) if (typeof id === "string") ids.add(id);
+    } else {
+      for (const fact of facts) {
+        // 날짜가 같았다는 이유만으로 다른 항목까지 발생 완료로 보지 않는다.
+        // 구형 payload에도 실제 전달된 항목 종류는 보존되어 있다.
+        const item =
+          ITEM_OF[fact.dimension] ??
+          { status: "status", concurrent: "concurrent", existence: "created" }[fact.dimension] ??
+          fact.dimension;
+        const items = payload.items as { item?: string; org?: { id?: string } }[] | undefined;
+        if (
+          !items?.some((entry) => {
+            if (entry.item !== item && !(fact.dimension === "existence" && entry.item === "closed"))
+              return false;
+            if (fact.dimension !== "concurrent") return true;
+            return (
+              entry.org?.id === fact.orgId ||
+              !!(entry.org?.id && originalOrgs.get(fact.id)?.has(entry.org.id))
+            );
+          })
+        )
+          continue;
+        if (
+          (fact.id === before.id ? before.effectiveFrom : fact.effectiveFrom) ===
+            event.effectiveDate ||
+          originalDates.get(fact.id)?.has(event.effectiveDate)
+        )
+          ids.add(fact.id);
+      }
+    }
+  }
+  return ids;
+}
+
+function scheduleKey(event: Pick<NewEvent, "effectiveDate" | "payload">) {
+  const p = event.payload;
+  return p.auto
+    ? `auto:${p.leaveFactId ?? p.concurrentFactId ?? p.orgFactId}`
+    : `date:${event.effectiveDate}`;
+}
+
+async function syncSchedule(
+  tx: Tx,
+  existing: Awaited<ReturnType<typeof listEvents>>,
+  wanted: NewEvent[],
+) {
+  const pending = existing.filter((e) => e.status === "scheduled");
+  const missing: NewEvent[] = [];
+  const emittedAuto = new Set(
+    existing
+      .filter((e) => e.status === "emitted" && (e.payload as Record<string, unknown>).auto)
+      .map(
+        (e) =>
+          `${scheduleKey({ ...e, payload: e.payload as Record<string, unknown> })}:${e.effectiveDate}`,
+      ),
+  );
+  for (const next of wanted) {
+    const key = scheduleKey(next);
+    if (emittedAuto.has(`${key}:${next.effectiveDate}`)) continue;
+    const index = pending.findIndex(
+      (e) => scheduleKey({ ...e, payload: e.payload as Record<string, unknown> }) === key,
+    );
+    if (index >= 0) {
+      const [event] = pending.splice(index, 1);
+      await replaceScheduled(tx, event.id, next);
+    } else {
+      missing.push(next);
+    }
+  }
+  for (const next of missing) {
+    const index = next.payload.auto
+      ? -1
+      : pending.findIndex((e) => !(e.payload as Record<string, unknown>).auto);
+    if (index >= 0) {
+      const [event] = pending.splice(index, 1);
+      await replaceScheduled(tx, event.id, next);
+    } else await recordEvents(tx, [next]);
+  }
+  for (const unused of pending) await replaceScheduled(tx, unused.id);
+}
+
+export async function recordOrgCorrectionEvents(tx: Tx, before: OrgFact, after: OrgFact) {
+  if (!before.active) return;
+  const existing = await listEvents(tx, {
+    changeId: after.changeId,
+    subjectId: after.orgId,
+    phase: "effective",
+  });
+  const facts = await tx
+    .select()
+    .from(orgFacts)
+    .where(and(eq(orgFacts.changeId, after.changeId), eq(orgFacts.orgId, after.orgId)));
+  const emitted = await emittedFacts(tx, existing, facts, before);
+  const [change] = await tx.select().from(changes).where(eq(changes.id, after.changeId));
+  const wanted: NewEvent[] = [];
+  const subject = {
+    subjectType: "org" as const,
+    subjectId: after.orgId,
+    kind: "org" as const,
+    phase: "effective" as const,
+    changeId: after.changeId,
+  };
+  for (const [date, group] of Map.groupBy(
+    facts.filter((f) => !emitted.has(f.id)),
+    (f) => f.effectiveFrom,
+  )) {
+    if (change.kind === "migration") continue;
+    const l = await lookups(tx, date);
+    const prior = l.orgsPrev.get(after.orgId);
+    wanted.push({
+      ...subject,
+      effectiveDate: date,
+      payload: {
+        name: l.orgsNow.get(after.orgId)?.name ?? prior?.name ?? "",
+        title: change.title,
+        batch: change.kind === "batch",
+        factIds: group.map((f) => f.id),
+        items: orgItems(group, prior, l),
+      },
+    });
+  }
+  for (const fact of facts) {
+    if (fact.dimension !== "existence" || fact.textValue !== "open" || !fact.effectiveTo) continue;
+    const date = addDays(fact.effectiveTo, 1);
+    const l = await lookups(tx, date);
+    wanted.push({
+      ...subject,
+      effectiveDate: date,
+      payload: {
+        name: l.orgRef(after.orgId)?.name ?? "",
+        auto: true,
+        orgFactId: fact.id,
+        items: [{ item: "closed" }],
+      },
+    });
+  }
+  await syncSchedule(tx, existing, wanted);
+  const items: Record<string, unknown>[] = [];
+  for (const key of ["textValue", "codeId", "effectiveFrom", "effectiveTo"] as const) {
+    if (before[key] !== after[key])
+      items.push({ item: key, before: before[key], after: after[key] });
+  }
+  if (items.length)
+    await recordEvents(tx, [
+      {
+        ...subject,
+        phase: "corrected",
+        effectiveDate: after.effectiveFrom,
+        payload: { factId: after.id, items },
+      },
+    ]);
+  await emitDue(tx, { today: await todayOf(tx), changeId: after.changeId, check: autoEventCheck });
 }

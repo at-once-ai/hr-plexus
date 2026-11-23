@@ -81,6 +81,10 @@ export async function correctCreditUsage(
   if (tooLong(reason, LIMITS.text))
     throw new SubscriptionError(tooLongMessage("사유", LIMITS.text));
   checkCredits(input.credits, "바로잡을 크레딧");
+  // 원기록은 수정 권한이 없으므로 같은 원기록의 정정만 트랜잭션 잠금으로 직렬화한다.
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(app_tenant_id()::text || ':credit:' || ${input.usageId}::uuid::text, 0))`,
+  );
   const [original] = await tx
     .select()
     .from(creditUsages)

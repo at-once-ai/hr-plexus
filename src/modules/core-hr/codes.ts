@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { LIMITS } from "@/lib/input";
 import { requirePermission } from "@/modules/auth";
-import { checkLengths } from "./errors";
+import { CoreHrError, checkLengths } from "./errors";
 import { autoCodeOf } from "./org-codes";
 import { codes } from "./schema";
 import { BEGINNING, type Tx } from "./tenant";
@@ -48,4 +48,30 @@ export async function closeCode(tx: Tx, codeId: string, lastDay: string) {
 
 export async function listCodes(tx: Tx) {
   return tx.select().from(codes);
+}
+
+// 겸직에 지정하는 코드는 해당 조직에서 맡은 직책이다.
+export async function validateFactCodes(
+  tx: Tx,
+  facts: { dimension: string; codeId: string | null; effectiveFrom: string }[],
+) {
+  if (!facts.some((fact) => fact.codeId)) return;
+  const byId = new Map((await listCodes(tx)).map((code) => [code.id, code]));
+  for (const { dimension, codeId, effectiveFrom } of facts) {
+    if (!codeId) continue;
+    const kind =
+      dimension === "unit" ? "org_unit" : dimension === "concurrent" ? "duty" : dimension;
+    const code = byId.get(codeId);
+    if (
+      !code ||
+      code.kind !== kind ||
+      code.validFrom > effectiveFrom ||
+      (code.validTo && code.validTo < effectiveFrom)
+    ) {
+      throw new CoreHrError(
+        "CODE_NOT_VALID",
+        `효력일(${effectiveFrom})에 이 항목에 쓸 수 없는 코드입니다.`,
+      );
+    }
+  }
 }

@@ -382,11 +382,44 @@ describe("다. 취소·정정", () => {
     expect(items.sort()).toEqual(["duty", "job"]);
   });
 
+  it("같은 건에서 한 항목의 날짜를 고쳐도 다른 항목은 원래 날짜와 값을 유지한다", async () => {
+    const c = await setup();
+    const { changeId } = await c.sys((tx) =>
+      approved(tx, "2026-12-01", (ch) =>
+        addPersonnelAction(tx, ch, c.p1, { gradeId: c.codes.manager, dutyId: c.codes.teamLead }),
+      ),
+    );
+    await c.sys(async (tx) => {
+      const fact = (await employeeHistory(tx, c.p1)).find(
+        (f) => f.changeId === changeId && f.dimension === "grade",
+      );
+      if (!fact) throw new Error("직급 이력이 필요합니다.");
+      await correctEmpFact(
+        tx,
+        fact.factId,
+        { codeId: c.codes.senior, effectiveFrom: "2026-12-03" },
+        { reason: "직급과 효력일 오기" },
+      );
+    });
+    const scheduled = (await c.events({ changeId, phase: "effective" })).filter(
+      (e) => e.status === "scheduled",
+    );
+    expect(scheduled).toHaveLength(2);
+    expect(scheduled.find((e) => e.effectiveDate === "2026-12-03")?.payload).toMatchObject({
+      items: [{ item: "grade", after: { id: c.codes.senior } }],
+    });
+    expect(scheduled.find((e) => e.effectiveDate === "2026-12-01")?.payload).toMatchObject({
+      items: [{ item: "duty" }],
+    });
+  });
+
   it("아직 효력 발생 전인 발령의 효력일을 정정하면 새 효력일에 효력 발생 이벤트가 나간다", async () => {
     const c = await setup();
     const { changeId } = await transfer(c, "2026-11-05", c.p1, c.orgs.team2);
     await c.sys(async (tx) => {
-      const fact = (await employeeHistory(tx, c.p1)).find((f) => f.changeId === changeId);
+      const fact = (await employeeHistory(tx, c.p1)).find(
+        (f) => f.changeId === changeId && f.dimension === "primary_org",
+      );
       await correctEmpFact(
         tx,
         fact?.factId as string,
@@ -419,7 +452,7 @@ describe("라. 전달", () => {
     expect(new Set(received.onboarding.map((e) => e.id)).size).toBe(2);
   });
 
-  it("받는 모듈이 처리에 실패하면 정해진 간격으로 다시 시도하고, 5번 실패하면 전달 실패 목록에 남는다. 다른 모듈은 계속 받는다", async () => {
+  it("받는 모듈이 처리에 실패하면 정해진 간격으로 다시 시도하고, 총 6번 실패하면 전달 실패 목록에 남는다. 다른 모듈은 계속 받는다", async () => {
     const c = await setup();
     const { changeId } = await c.sys((tx) =>
       approved(tx, "2026-11-20", (ch) => addPersonnelAction(tx, ch, c.p1, { orgId: c.orgs.team2 })),
@@ -432,7 +465,7 @@ describe("라. 전달", () => {
     // 1분이 지나기 전에는 다시 시도하지 않는다
     expect(await c.deliver(at(0.5))).toEqual({ delivered: 0, failed: 0 });
     let minute = 0;
-    for (const wait of [1, 5, 30, 120]) {
+    for (const wait of [1, 5, 30, 120, 720]) {
       minute += wait;
       expect((await c.deliver(at(minute))).failed).toBe(1);
     }
@@ -440,7 +473,7 @@ describe("라. 전달", () => {
     expect(rows).toEqual([
       expect.objectContaining({
         subscriber: "급여 시험",
-        attempts: 5,
+        attempts: 6,
         lastError: "급여 시험 처리 실패",
       }),
     ]);

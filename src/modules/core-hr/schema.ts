@@ -4,6 +4,7 @@ import {
   boolean,
   check,
   date,
+  foreignKey,
   index,
   jsonb,
   pgEnum,
@@ -42,7 +43,14 @@ export const codes = pgTable(
     // 과거 이력 이관 건이 넣은 과거 코드. 건을 되돌리면 함께 지운다(PRD 14.4-12)
     changeId: uuid("change_id").references((): AnyPgColumn => changes.id),
   },
-  (t) => [uniqueIndex("codes_tenant_kind_code").on(t.tenantId, t.kind, t.code)],
+  (t) => [
+    uniqueIndex("codes_tenant_kind_code").on(t.tenantId, t.kind, t.code),
+    uniqueIndex("codes_tenant_id_key").on(t.tenantId, t.id),
+    foreignKey({
+      columns: [t.tenantId, t.changeId],
+      foreignColumns: [changes.tenantId, changes.id],
+    }),
+  ],
 );
 
 // 승인 단위(건). 발령 한 건, 조직 변경 한 건, 조직개편 일괄 건 모두 여기에 묶인다(PRD 14.4-4, 14.4-9).
@@ -63,19 +71,23 @@ export const changeStatus = pgEnum("change_status", [
   "cancelled",
 ]);
 
-export const changes = pgTable("changes", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  tenantId: tenantId(),
-  kind: changeKind("kind").notNull(),
-  status: changeStatus("status").notNull().default("pending"),
-  effectiveDate: date("effective_date", { mode: "string" }).notNull(),
-  title: text("title"),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  // 작성자·확정자는 로그인 사용자 ID(시스템 처리는 비어 있음, PRD 14.4-10)
-  createdBy: uuid("created_by").default(currentUser),
-  decidedAt: timestamp("decided_at", { withTimezone: true }),
-  decidedBy: text("decided_by"),
-});
+export const changes = pgTable(
+  "changes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    kind: changeKind("kind").notNull(),
+    status: changeStatus("status").notNull().default("pending"),
+    effectiveDate: date("effective_date", { mode: "string" }).notNull(),
+    title: text("title"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    // 작성자·확정자는 로그인 사용자 ID(시스템 처리는 비어 있음, PRD 14.4-10)
+    createdBy: uuid("created_by").default(currentUser),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decidedBy: text("decided_by"),
+  },
+  (t) => [uniqueIndex("changes_tenant_id_key").on(t.tenantId, t.id)],
+);
 
 export const organizations = pgTable(
   "organizations",
@@ -89,6 +101,7 @@ export const organizations = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    uniqueIndex("organizations_tenant_id_key").on(t.tenantId, t.id),
     uniqueIndex("organizations_one_root").on(t.tenantId).where(sql`${t.isRoot}`),
     uniqueIndex("organizations_code").on(t.tenantId, t.code),
   ],
@@ -127,6 +140,26 @@ export const orgFacts = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    foreignKey({
+      name: "org_facts_orgId_tenant_fk",
+      columns: [t.tenantId, t.orgId],
+      foreignColumns: [organizations.tenantId, organizations.id],
+    }),
+    foreignKey({
+      name: "org_facts_refOrgId_tenant_fk",
+      columns: [t.tenantId, t.refOrgId],
+      foreignColumns: [organizations.tenantId, organizations.id],
+    }),
+    foreignKey({
+      name: "org_facts_changeId_tenant_fk",
+      columns: [t.tenantId, t.changeId],
+      foreignColumns: [changes.tenantId, changes.id],
+    }),
+    foreignKey({
+      name: "org_facts_codeId_tenant_fk",
+      columns: [t.tenantId, t.codeId],
+      foreignColumns: [codes.tenantId, codes.id],
+    }),
     uniqueIndex("org_facts_one_per_day")
       .on(t.orgId, t.dimension, t.effectiveFrom)
       .where(sql`${t.active}`),
@@ -149,7 +182,10 @@ export const employees = pgTable(
     createdBy: uuid("created_by").default(currentUser),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("employees_emp_no").on(t.tenantId, t.empNo).where(sql`${t.registered}`)],
+  (t) => [
+    uniqueIndex("employees_tenant_id_key").on(t.tenantId, t.id),
+    uniqueIndex("employees_emp_no").on(t.tenantId, t.empNo).where(sql`${t.registered}`),
+  ],
 );
 
 // 사원 이력. 항목(slot)별로 바뀐 것만 기록한다(PRD 14.4-9).
@@ -190,6 +226,26 @@ export const empFacts = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    foreignKey({
+      name: "emp_facts_employeeId_tenant_fk",
+      columns: [t.tenantId, t.employeeId],
+      foreignColumns: [employees.tenantId, employees.id],
+    }),
+    foreignKey({
+      name: "emp_facts_orgId_tenant_fk",
+      columns: [t.tenantId, t.orgId],
+      foreignColumns: [organizations.tenantId, organizations.id],
+    }),
+    foreignKey({
+      name: "emp_facts_changeId_tenant_fk",
+      columns: [t.tenantId, t.changeId],
+      foreignColumns: [changes.tenantId, changes.id],
+    }),
+    foreignKey({
+      name: "emp_facts_codeId_tenant_fk",
+      columns: [t.tenantId, t.codeId],
+      foreignColumns: [codes.tenantId, codes.id],
+    }),
     uniqueIndex("emp_facts_one_per_day")
       .on(t.employeeId, t.slot, t.effectiveFrom)
       .where(sql`${t.active}`),

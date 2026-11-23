@@ -1,5 +1,6 @@
 import { getDb } from "@/db/client";
-import { AccessDeniedError, todayOf, withSession } from "@/modules/auth";
+import { isCalendarDate } from "@/lib/input";
+import { AccessDeniedError, canSeeEmployee, todayOf, withSession } from "@/modules/auth";
 import {
   employeeAsOf,
   employeeCorrections,
@@ -16,7 +17,6 @@ import { codeOptions, orgOptions, STATUS_LABELS, STATUS_TONES } from "../../opti
 export const dynamic = "force-dynamic";
 export const metadata = { title: "사원 정보 · HR 플랫폼" };
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const DIMENSIONS: Record<string, string> = {
@@ -49,6 +49,14 @@ export default async function EmployeePage({
   const shell = await loadShell();
   const { id } = await params;
   const q = await searchParams;
+  if (q.date && !isCalendarDate(q.date)) {
+    return (
+      <main className="page">
+        <h1>조회 날짜 확인</h1>
+        <p className="alert">달력에 있는 날짜를 입력하세요.</p>
+      </main>
+    );
+  }
   if (!UUID.test(id)) {
     return (
       <main className="page">
@@ -58,21 +66,23 @@ export default async function EmployeePage({
   }
   const data = await withSession(getDb(), shell.session, async (tx) => {
     const today = await todayOf(tx);
-    const date = q.date && DATE.test(q.date) ? q.date : today;
+    const date = q.date && isCalendarDate(q.date) ? q.date : today;
     const view = await employeeAsOf(tx, id, date);
     if (!view) return { date, view: null } as const;
     const hris = await isSubscribed(tx, "hris");
-    const history = hris || shell.hr ? await employeeHistory(tx, id) : [];
+    const currentAccess = await canSeeEmployee(tx, id);
+    const history = currentAccess && (hris || shell.hr) ? await employeeHistory(tx, id) : [];
     const codes = new Map((await listCodes(tx)).map((c) => [c.id, c.name]));
     const orgNames = await loadOrgNames(tx);
-    const hrTools = shell.hr
-      ? {
-          corrections: await employeeCorrections(tx, id),
-          orgs: await orgOptions(tx, today),
-          codes: await codeOptions(tx, today),
-        }
-      : null;
-    return { date, view, hris, history, codes, orgNames, hrTools } as const;
+    const hrTools =
+      currentAccess && shell.hr
+        ? {
+            corrections: await employeeCorrections(tx, id),
+            orgs: await orgOptions(tx, today),
+            codes: await codeOptions(tx, today),
+          }
+        : null;
+    return { date, view, currentAccess, hris, history, codes, orgNames, hrTools } as const;
   }).catch((error: unknown) => {
     if (error instanceof AccessDeniedError) return { denied: true } as const;
     throw error;
@@ -168,7 +178,10 @@ export default async function EmployeePage({
         </dl>
       </section>
 
-      {data.hris && (
+      {!data.currentAccess && (data.hris || shell.hr) && (
+        <p className="alert">현재 이력과 정정 내역을 열람할 권한이 없습니다.</p>
+      )}
+      {data.currentAccess && data.hris && (
         <section className="panel" aria-labelledby="timeline">
           <h2 id="timeline">이력 타임라인</h2>
           <p className="muted">확정된 발령을 날짜순으로 모았습니다(HRIS).</p>

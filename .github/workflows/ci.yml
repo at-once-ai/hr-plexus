@@ -19,6 +19,30 @@ permissions:
   contents: read
 
 jobs:
+  postgres:
+    name: PostgreSQL 격리와 동시성
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: hr_plexus_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432/tcp
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:postgres
+        env:
+          POSTGRES_TEST_URL: postgresql://postgres@localhost:${{ job.services.postgres.ports[5432] }}/hr_plexus_test
+          BCRYPT_COST: 4
   check:
     name: 검사와 전체 시험
     runs-on: ubuntu-latest
@@ -39,5 +63,9 @@ jobs:
         run: npm run design:contrast
       - name: 라이브러리 점검
         run: npm run deps:check
+      - name: 운영 빌드
+        run: npm run build
+        env:
+          PGLITE_DATA_DIR: ${{ runner.temp }}/hr-build
       - name: 전체 시험
         run: npx vitest run --reporter=verbose

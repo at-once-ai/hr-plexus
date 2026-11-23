@@ -1,3 +1,4 @@
+import { isCalendarDate } from "@/lib/input";
 import {
   AUDIT_GROUPS,
   type AuditGroupKey,
@@ -14,7 +15,6 @@ import { adminView, NOT_ADMIN } from "../admin";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "감사 로그 · HR 플랫폼" };
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // 내용 칸: 상세 값을 짧은 글로(HTML로 넣지 않고 글자로만 보여 준다)
@@ -29,11 +29,19 @@ type Search = { from?: string; to?: string; group?: string; actor?: string; page
 // 감사 로그 조회(1-1 D10): 기간·종류·처리자, 100건씩. 내려받기는 만들지 않는다.
 export default async function AuditPage({ searchParams }: { searchParams: Promise<Search> }) {
   const q = await searchParams;
+  if ([q.from, q.to].some((value) => value && !isCalendarDate(value))) {
+    return (
+      <main className="page">
+        <h1>조회 날짜 확인</h1>
+        <p className="alert">달력에 있는 날짜를 입력하세요.</p>
+      </main>
+    );
+  }
   const { timezone } = await loadShell();
   const data = await adminView(async (tx) => {
     const today = await todayOf(tx);
-    const from = q.from && DATE.test(q.from) ? q.from : addDays(today, -6);
-    const to = q.to && DATE.test(q.to) ? q.to : today;
+    const from = q.from && isCalendarDate(q.from) ? q.from : addDays(today, -6);
+    const to = q.to && isCalendarDate(q.to) ? q.to : today;
     const group = AUDIT_GROUPS.find((g) => g.key === q.group)?.key as AuditGroupKey | undefined;
     const actor = q.actor && UUID.test(q.actor) ? q.actor : undefined;
     const page = Math.max(1, Math.min(10_000, Number.parseInt(q.page ?? "1", 10) || 1));

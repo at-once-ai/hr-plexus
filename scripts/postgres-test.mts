@@ -1,0 +1,330 @@
+import assert from "node:assert/strict";
+import { eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import pg from "pg";
+import { postgresTestUrl } from "@/config/env";
+import type { Db, Tx } from "@/db/client";
+import { MIGRATIONS_FOLDER } from "@/db/migrate";
+import { assignRole, login, removeRole, withContext } from "@/modules/auth";
+import { users } from "@/modules/auth/schema";
+import {
+  addOrgUpdate,
+  addPersonnelAction,
+  cancelChange,
+  confirmChange,
+  correctEmpFact,
+  correctEmployee,
+  createChange,
+  employeeHistory,
+  removeChangeEmployee,
+} from "@/modules/core-hr";
+import { employees } from "@/modules/core-hr/schema";
+import { emitDue, listEvents } from "@/modules/events";
+import {
+  changeEndDate,
+  correctCreditUsage,
+  recordCreditUsage,
+  startSubscription,
+} from "@/modules/subscription";
+import { setupAuthCompany, TODAY } from "@/test/auth-fixture";
+
+async function oneSucceeds(jobs: Promise<unknown>[], reason: RegExp) {
+  const results = await Promise.allSettled(jobs);
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  const failure = results.find((r) => r.status === "rejected");
+  assert.match(String(failure?.reason), reason);
+}
+
+const pool = new pg.Pool({ connectionString: postgresTestUrl(), max: 5, statement_timeout: 20000 });
+
+// 상대 트랜잭션이 실제 DB 잠금에서 기다리는 것을 확인해야 경합 시험으로 인정한다.
+async function blockedRace(
+  holder: (ready: () => void, gate: Promise<void>) => Promise<unknown>,
+  contender: (markPid: (tx: Tx) => Promise<void>) => Promise<unknown>,
+) {
+  let signal!: () => void;
+  let release!: () => void;
+  let gotPid!: (pid: number) => void;
+  const held = new Promise<void>((resolve) => {
+    signal = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const pidReady = new Promise<number>((resolve) => {
+    gotPid = resolve;
+  });
+  const first = holder(signal, gate);
+  let second: Promise<unknown> | undefined;
+  let results: PromiseSettledResult<unknown>[] = [];
+  try {
+    await Promise.race([held, first]);
+    second = contender(async (tx) => {
+      const result = await tx.execute(sql`select pg_backend_pid() as pid`);
+      gotPid(Number(result.rows[0].pid));
+    });
+    const pid = await Promise.race([
+      pidReady,
+      second.then(() => {
+        throw new Error("경합 준비 전에 작업이 끝났습니다.");
+      }),
+    ]);
+    const deadline = Date.now() + 10000;
+    let blocked = false;
+    while (Date.now() < deadline) {
+      const state = await pool.query("select cardinality(pg_blocking_pids($1)) > 0 as blocked", [
+        pid,
+      ]);
+      if (state.rows[0].blocked) {
+        blocked = true;
+        break;
+      }
+      await pool.query("select pg_sleep(0.01)");
+    }
+    assert.ok(blocked, "상대 트랜잭션의 실제 잠금 대기를 확인해야 합니다.");
+  } finally {
+    release();
+    results = await Promise.allSettled(second ? [first, second] : [first]);
+  }
+  return results;
+}
+try {
+  const postgres = drizzle(pool);
+  await migrate(postgres, { migrationsFolder: MIGRATIONS_FOLDER });
+  // 두 드라이버의 쿼리·트랜잭션 공통 경로를 실행한다. 앱 기본 연결은 PGlite다.
+  const db = postgres as unknown as Db;
+  const c = await setupAuthCompany(db);
+  const other = await setupAuthCompany(db);
+  const result = await c.run((tx) =>
+    tx.select().from(employees).where(eq(employees.id, other.people.a1)),
+  );
+  assert.equal(result.length, 0);
+  await c.run((tx) => assignRole(tx, c.users.a1, { role: "sysadmin" }));
+  await oneSucceeds(
+    [c.users.a1, c.users.admin].map((id) => c.run((tx) => removeRole(tx, id, "sysadmin"))),
+    /마지막 시스템 관리자/,
+  );
+
+  const attempts = await Promise.allSettled(
+    Array.from({ length: 3 }, () => login(db, { email: c.email("a1"), password: "시험 오류" })),
+  );
+  assert.ok(attempts.every((r) => r.status === "rejected" && r.reason.code === "LOGIN_FAILED"));
+  const [account] = await c.run((tx) => tx.select().from(users).where(eq(users.id, c.users.a1)));
+  assert.equal(account.failedAttempts, 3);
+
+  const start = () =>
+    withContext(
+      db,
+      c.tenantId,
+      { kind: "system" },
+      (tx) => startSubscription(tx, { module: "hr_ops", startDate: TODAY, basis: "병렬 시험" }),
+      { today: TODAY },
+    );
+  await oneSucceeds([start(), start()], /겹칩니다/);
+  const usage = await c.as("a1", (tx) =>
+    recordCreditUsage(tx, { module: "hr_ops", feature: "시험", credits: 10 }),
+  );
+  const correct = () =>
+    c.run((tx) =>
+      correctCreditUsage(tx, { usageId: usage.id, credits: 10, reason: "중복 정정 시험" }),
+    );
+  await oneSucceeds([correct(), correct()], /남은 크레딧/);
+  const sum = await c.run((tx) =>
+    tx.execute(sql`select sum(credits)::int as total from credit_usages`),
+  );
+  assert.equal(sum.rows[0].total, 0);
+
+  // 동시 기간 변경도 등록과 같은 고객사 잠금을 사용해야 한다.
+  const period = (startDate: string, endDate: string) =>
+    withContext(
+      db,
+      c.tenantId,
+      { kind: "system" },
+      (tx) =>
+        startSubscription(tx, { module: "hris", startDate, endDate, basis: "기간 변경 경쟁 시험" }),
+      { today: TODAY },
+    );
+  const p1 = await period("2027-01-01", "2027-01-31");
+  const periods = await blockedRace(
+    (ready, gate) =>
+      c.run(async (tx) => {
+        await changeEndDate(tx, {
+          subscriptionId: p1.id,
+          endDate: "2027-03-15",
+          reason: "동시 연장",
+        });
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      c.run(async (tx) => {
+        await mark(tx);
+        return startSubscription(tx, {
+          module: "hris",
+          startDate: "2027-02-01",
+          endDate: "2027-02-28",
+          basis: "빈 구간 동시 등록",
+        });
+      }),
+  );
+  assert.equal(periods[0].status, "fulfilled");
+  assert.equal(periods[1].status, "rejected");
+  if (periods[1].status === "rejected") assert.match(String(periods[1].reason), /겹칩니다/);
+
+  // 서로 다른 조직 행의 동시 확정도 시점 검증 전에 직렬화한다(write skew 방지).
+  const pendingOrg = async (org: string, parent: string) =>
+    c.as("hrAll", async (tx) => {
+      const id = await createChange(tx, { kind: "org", effectiveDate: "2027-01-01" });
+      await addOrgUpdate(tx, id, org, { parentId: parent });
+      return id;
+    });
+  const orgA = await pendingOrg(c.orgs.team1, c.orgs.team2);
+  const orgB = await pendingOrg(c.orgs.team2, c.orgs.team1);
+  const trees = await blockedRace(
+    (ready, gate) =>
+      c.as("hrAll", async (tx) => {
+        await confirmChange(tx, orgA);
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      c.as("hrAll", async (tx) => {
+        await mark(tx);
+        return confirmChange(tx, orgB);
+      }),
+  );
+  assert.equal(trees[0].status, "fulfilled");
+  assert.equal(trees[1].status, "rejected");
+  if (trees[1].status === "rejected") assert.match(String(trees[1].reason), /순환/);
+
+  const original = await c.run((tx) =>
+    tx.select().from(employees).where(eq(employees.id, c.people.a2)),
+  );
+  const names = await blockedRace(
+    (ready, gate) =>
+      c.as("hrAll", async (tx) => {
+        await correctEmployee(tx, c.people.a2, { name: "동시 이름 A" }, { reason: "동시 정정" });
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      c.as("hrAll", async (tx) => {
+        await mark(tx);
+        return correctEmployee(tx, c.people.a2, { name: "동시 이름 B" }, { reason: "동시 정정" });
+      }),
+  );
+  assert.ok(names.every((r) => r.status === "fulfilled"));
+  const corrections = await c.run((tx) =>
+    tx.execute(
+      sql`select before_value, after_value from corrections where target_id = ${c.people.a2} and field = 'name'`,
+    ),
+  );
+  const edits = corrections.rows as { before_value: string; after_value: string }[];
+  const first = edits.find((r) => r.before_value === original[0].name);
+  assert.ok(first);
+  assert.equal(edits.filter((r) => r.before_value === first.after_value).length, 1);
+
+  // 정정이 고객사 잠금을 보유한 상태에서 발생 처리를 시작한다.
+  const eventChange = await c.as("hrAll", async (tx) => {
+    const id = await createChange(tx, { kind: "personnel", effectiveDate: "2027-02-01" });
+    await addPersonnelAction(tx, id, c.people.b1, { gradeId: c.codes.senior });
+    await confirmChange(tx, id);
+    return id;
+  });
+  const fact = (await c.as("hrAll", (tx) => employeeHistory(tx, c.people.b1))).find(
+    (f) => f.changeId === eventChange,
+  );
+  assert.ok(fact);
+  const correctionFirst = await blockedRace(
+    (ready, gate) =>
+      c.as("hrAll", async (tx) => {
+        await correctEmpFact(
+          tx,
+          fact.factId,
+          { effectiveFrom: "2027-03-01" },
+          { reason: "발생 경합" },
+        );
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      c.run(async (tx) => {
+        await mark(tx);
+        return emitDue(tx, { today: "2027-02-01", changeId: eventChange });
+      }),
+  );
+  assert.ok(correctionFirst.every((r) => r.status === "fulfilled"));
+  const future = await c.run((tx) => listEvents(tx, { changeId: eventChange, phase: "effective" }));
+  assert.equal(future.filter((e) => e.status === "emitted").length, 0);
+  assert.ok(future.some((e) => e.status === "scheduled" && e.effectiveDate === "2027-03-01"));
+  // 반대 순서에서도 이미 발생한 이벤트는 보존하고 정정 이벤트만 추가한다.
+  const emissionFirst = await blockedRace(
+    (ready, gate) =>
+      c.run(async (tx) => {
+        await emitDue(tx, { today: "2027-03-01", changeId: eventChange });
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      c.as("hrAll", async (tx) => {
+        await mark(tx);
+        return correctEmpFact(
+          tx,
+          fact.factId,
+          { effectiveFrom: "2027-04-01" },
+          { reason: "발생 후 정정 경합" },
+        );
+      }),
+  );
+  assert.ok(emissionFirst.every((r) => r.status === "fulfilled"));
+  const emitted = await c.run((tx) =>
+    listEvents(tx, { changeId: eventChange, phase: "effective" }),
+  );
+  assert.equal(emitted.filter((e) => e.status === "emitted").length, 1);
+  assert.equal(emitted.filter((e) => e.status === "scheduled").length, 0);
+
+  const editable = await c.as("hrAll", async (tx) => {
+    const id = await createChange(tx, { kind: "personnel", effectiveDate: "2027-05-01" });
+    await addPersonnelAction(tx, id, c.people.a1, { gradeId: c.codes.senior });
+    return id;
+  });
+  const editing = await blockedRace(
+    (ready, gate) =>
+      c.as("hrAll", async (tx) => {
+        await confirmChange(tx, editable);
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      c.as("hrAll", async (tx) => {
+        await mark(tx);
+        return removeChangeEmployee(tx, editable, c.people.a1);
+      }),
+  );
+  assert.equal(editing[0].status, "fulfilled");
+  assert.equal(editing[1].status, "rejected");
+  if (editing[1].status === "rejected") assert.equal(editing[1].reason.code, "CHANGE_NOT_PENDING");
+
+  const cancelling = await blockedRace(
+    (ready, gate) =>
+      c.as("hrAll", async (tx) => {
+        const move = await createChange(tx, { kind: "personnel", effectiveDate: "2026-10-15" });
+        await addPersonnelAction(tx, move, c.people.a1, { orgId: c.orgs.marketing });
+        await confirmChange(tx, move);
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      c.as("hrSales", async (tx) => {
+        await mark(tx);
+        return cancelChange(tx, editable);
+      }),
+  );
+  assert.equal(cancelling[0].status, "fulfilled");
+  assert.equal(cancelling[1].status, "rejected");
+  if (cancelling[1].status === "rejected") assert.equal(cancelling[1].reason.code, "FORBIDDEN");
+  console.log("실제 PostgreSQL 마이그레이션·고객사 격리·동시성 11종 통과(경합 대기 실측 포함)");
+} finally {
+  await pool.end();
+}

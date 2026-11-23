@@ -73,7 +73,11 @@ export async function login(
     account.tenant_id,
     SYSTEM,
     async (tx): Promise<{ error: AuthError } | { token: string; session: Session }> => {
-      const [user] = await tx.select().from(users).where(eq(users.id, account.user_id));
+      const [user] = await tx
+        .select()
+        .from(users)
+        .where(eq(users.id, account.user_id))
+        .for("update");
       const audit = (action: string, detail: Record<string, unknown> = {}) =>
         recordAudit(tx, {
           action,

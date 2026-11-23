@@ -1,4 +1,5 @@
 import { getDb } from "@/db/client";
+import { isCalendarDate } from "@/lib/input";
 import { todayOf, withSession } from "@/modules/auth";
 import { employeeList } from "@/modules/core-hr";
 import { loadShell } from "../../shell";
@@ -7,7 +8,6 @@ import { STATUS_LABELS, STATUS_TONES } from "../options";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "사원 · HR 플랫폼" };
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Search = { date?: string; org?: string; status?: string; q?: string; page?: string };
@@ -16,9 +16,17 @@ type Search = { date?: string; org?: string; status?: string; q?: string; page?:
 export default async function EmployeesPage({ searchParams }: { searchParams: Promise<Search> }) {
   const shell = await loadShell();
   const q = await searchParams;
+  if (q.date && !isCalendarDate(q.date)) {
+    return (
+      <main className="page">
+        <h1>조회 날짜 확인</h1>
+        <p className="alert">달력에 있는 날짜를 입력하세요.</p>
+      </main>
+    );
+  }
   const data = await withSession(getDb(), shell.session, async (tx) => {
     const today = await todayOf(tx);
-    const date = q.date && DATE.test(q.date) ? q.date : today;
+    const date = q.date && isCalendarDate(q.date) ? q.date : today;
     const status = q.status === "active" || q.status === "leave" ? q.status : undefined;
     const org = q.org && UUID.test(q.org) ? q.org : undefined;
     const search = (q.q ?? "").slice(0, 100);

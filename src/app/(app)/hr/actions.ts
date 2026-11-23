@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { Tx } from "@/db/client";
 import { getDb } from "@/db/client";
-import { LIMITS, tooLong } from "@/lib/input";
+import { isCalendarDate, LIMITS, tooLong } from "@/lib/input";
 import { AuthError, withSession } from "@/modules/auth";
 import {
   addConcurrent,
@@ -37,7 +37,6 @@ import type { SettingsState } from "../settings/actions";
 export type HrState = SettingsState;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 class InputError extends Error {}
 
@@ -73,7 +72,8 @@ function optionalId(form: FormData, name: string) {
 
 function date(form: FormData, name: string, label: string) {
   const value = text(form, name, 10);
-  if (!DATE.test(value)) throw new InputError(`${label}을(를) 2026-11-01 같은 날짜로 입력하세요.`);
+  if (!isCalendarDate(value))
+    throw new InputError(`${label}을(를) 2026-11-01 같은 날짜로 입력하세요.`);
   return value;
 }
 
@@ -186,7 +186,7 @@ export async function addLineAction(_: HrState, form: FormData): Promise<HrState
           addConcurrent(tx, changeId, await employeeOf(tx, form), {
             orgId,
             dutyId: code("dutyId"),
-            endDate: DATE.test(endDate) ? endDate : undefined,
+            endDate: isCalendarDate(endDate) ? endDate : undefined,
           }),
         );
         return done(changeId, "겸직을 넣었습니다.");
@@ -279,7 +279,7 @@ export async function correctFactAction(_: HrState, form: FormData): Promise<HrS
     const from = text(form, "effectiveFrom", 10);
     if (orgId) values.orgId = orgId;
     if (codeId) values.codeId = codeId;
-    if (DATE.test(from)) values.effectiveFrom = from;
+    if (isCalendarDate(from)) values.effectiveFrom = from;
     if (Object.keys(values).length === 0) throw new InputError("바꿀 값을 고르세요.");
     await asUser((tx) => correctEmpFact(tx, factId, values, { reason }));
     revalidatePath(`/hr/employees/${employeeId}`);

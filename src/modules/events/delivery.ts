@@ -6,9 +6,9 @@ import { subscribedToday } from "./store";
 import { type EventMessage, subscriber, subscriberNames } from "./subscribers";
 
 // 전달(PRD 14.4-11): 받는 모듈마다 정확히 한 번, 같은 대상의 이벤트는 발생 순서대로.
-// 실패하면 1분·5분·30분·2시간·12시간 뒤 다시 시도하고, 5번 실패하면 전달 실패로 둔다.
+// 실패하면 1분·5분·30분·2시간·12시간 뒤 다시 시도하고, 총 6번 실패하면 전달 실패로 둔다.
 export const RETRY_MINUTES = [1, 5, 30, 120, 720];
-export const MAX_ATTEMPTS = RETRY_MINUTES.length;
+export const MAX_ATTEMPTS = RETRY_MINUTES.length + 1;
 
 const SYSTEM = { kind: "system" } as const;
 
@@ -100,7 +100,9 @@ async function deliverOne(db: Db, tenantId: string, item: Pending, now: Date) {
           attempts,
           status: failed ? "failed" : "pending",
           lastError: String((error as Error)?.message ?? error).slice(0, 1000),
-          nextAttemptAt: new Date(now.getTime() + RETRY_MINUTES[attempts - 1] * 60_000),
+          nextAttemptAt: failed
+            ? now
+            : new Date(now.getTime() + RETRY_MINUTES[attempts - 1] * 60_000),
         })
         .where(eq(deliveries.id, item.delivery_id));
     });
@@ -174,13 +176,16 @@ export async function listDeliveries(tx: Tx, filter: { status?: string } = {}) {
 // 전달 실패(또는 재시도 대기) 건을 다시 보낸다. 구독 종료로 중단된 건은 보내지 않는다.
 export async function redeliver(tx: Tx, deliveryId: string) {
   await requirePermission(tx, "admin", { action: "event.redeliver" });
-  await tx
+  const updated = await tx
     .update(deliveries)
     .set({ status: "pending", attempts: 0, lastError: null })
-    .where(and(eq(deliveries.id, deliveryId), inArray(deliveries.status, ["pending", "failed"])));
+    .where(and(eq(deliveries.id, deliveryId), inArray(deliveries.status, ["pending", "failed"])))
+    .returning({ id: deliveries.id });
+  if (!updated.length) return false;
   await recordAudit(tx, {
     action: "event.redeliver",
     targetType: "delivery",
     targetId: deliveryId,
   });
+  return true;
 }

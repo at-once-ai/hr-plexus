@@ -17,6 +17,7 @@ export {
   type NewEvent,
   type RescheduleFilter,
   recordEvents,
+  replaceScheduled,
   reschedule,
   subscribedToday,
   voidScheduled,

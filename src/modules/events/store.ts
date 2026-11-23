@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray, lte, type SQL, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
+import { lockTimeline } from "@/db/timeline-lock";
 import { deliveries, events } from "./schema";
 import { subscriberModules } from "./subscribers";
 
@@ -51,7 +52,7 @@ export async function recordEvents(tx: Tx, list: NewEvent[]) {
 }
 
 // 예정 이벤트를 효력일·기록 순서대로 발생시키고 전달 기록을 만든다.
-async function emit(tx: Tx, ids: string[]) {
+async function emit(tx: Tx, ids: string[], today?: string) {
   if (ids.length === 0) return;
   const idList = sql.join(
     ids.map((id) => sql`${id}::uuid`),
@@ -60,12 +61,14 @@ async function emit(tx: Tx, ids: string[]) {
   const emitted = await tx.execute(sql`
     with ordered as (
       select id from events
-      where id in (${idList}) and status = 'scheduled'
+       where id in (${idList}) and status = 'scheduled'
+         and ${today ? sql`effective_date <= ${today}::date` : sql`true`}
       order by effective_date, seq
     ),
     numbered as (select id, nextval('event_emit_seq') as n from ordered)
     update events e set status = 'emitted', emit_seq = numbered.n, emitted_at = now()
-    from numbered where e.id = numbered.id
+    from numbered where e.id = numbered.id and e.status = 'scheduled'
+      and ${today ? sql`e.effective_date <= ${today}::date` : sql`true`}
     returning e.id, e.only_module
   `);
   const rows = emitted.rows as { id: string; only_module: string | null }[];
@@ -105,6 +108,7 @@ export async function emitDue(
   tx: Tx,
   opts: { today: string; changeId?: string; check?: EmitCheck },
 ) {
+  await lockTimeline(tx);
   const conditions: SQL[] = [eq(events.status, "scheduled"), lte(events.effectiveDate, opts.today)];
   if (opts.changeId) conditions.push(eq(events.changeId, opts.changeId));
   const due = await tx
@@ -121,12 +125,13 @@ export async function emitDue(
   if (dropped.length > 0) {
     await tx.update(events).set({ status: "void" }).where(inArray(events.id, dropped));
   }
-  await emit(tx, ready);
+  await emit(tx, ready, opts.today);
   return { emitted: ready.length, dropped: dropped.length };
 }
 
 // 건 취소: 아직 발생하지 않은 효력 발생 이벤트를 무효로 한다.
 export async function voidScheduled(tx: Tx, changeId: string) {
+  await lockTimeline(tx);
   await tx
     .update(events)
     .set({ status: "void" })
@@ -144,6 +149,7 @@ export type RescheduleFilter = {
 };
 
 export async function reschedule(tx: Tx, filter: RescheduleFilter, newDate: string | null) {
+  await lockTimeline(tx);
   const conditions: SQL[] = [eq(events.status, "scheduled")];
   if (filter.changeId) conditions.push(eq(events.changeId, filter.changeId));
   if (filter.subjectId) conditions.push(eq(events.subjectId, filter.subjectId));
@@ -174,4 +180,23 @@ export async function listEvents(
     .from(events)
     .where(conditions.length ? and(...conditions) : sql`true`)
     .orderBy(sql`${events.emitSeq} nulls last`, asc(events.seq));
+}
+
+// 발생 처리가 먼저 끝났다면 이력을 보존한다.
+export async function replaceScheduled(tx: Tx, id: string, replacement?: NewEvent) {
+  await lockTimeline(tx);
+  const [updated] = await tx
+    .update(events)
+    .set(
+      replacement
+        ? {
+            effectiveDate: replacement.effectiveDate,
+            kind: replacement.kind,
+            payload: replacement.payload,
+          }
+        : { status: "void" },
+    )
+    .where(and(eq(events.id, id), eq(events.status, "scheduled")))
+    .returning({ id: events.id });
+  return !!updated;
 }

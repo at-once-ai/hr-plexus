@@ -17,6 +17,7 @@ import {
   unlockUser,
   withSession,
 } from "@/modules/auth";
+import { redeliver } from "@/modules/events";
 import { requireSession } from "../../session";
 
 // 설정 화면의 서버 처리(1-1). 권한 확인은 각 기능이 다시 한다(시스템 관리자가 아니면 거부·기록).
@@ -156,6 +157,20 @@ export async function directoryAction(_: SettingsState, form: FormData): Promise
     await asAdmin((tx) => setDirectoryPublic(tx, value));
     revalidatePath("/settings/company");
     return { ok: value ? "조직도를 전사에 공개했습니다." : "조직도 전사 공개를 껐습니다." };
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+export async function redeliverAction(_: SettingsState, form: FormData): Promise<SettingsState> {
+  try {
+    const id = text(form, "deliveryId", 36);
+    if (!UUID.test(id)) return { error: "전달 건을 확인하세요." };
+    const updated = await asAdmin((tx) => redeliver(tx, id));
+    revalidatePath("/settings/deliveries");
+    return updated
+      ? { ok: "다음 전달 처리에서 다시 보냅니다." }
+      : { error: "재전송할 수 없는 건입니다." };
   } catch (error) {
     return failed(error);
   }

@@ -1,6 +1,9 @@
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
-import { asSystem, requireEmployeeInScope, requirePermission } from "@/modules/auth";
+import { lockTimeline } from "@/db/timeline-lock";
+import { hasOption } from "@/lib/input";
+import { asSystem, recordView, requireEmployeeInScope, requirePermission } from "@/modules/auth";
+import { changeScope } from "./change-scope";
 import { listCodes } from "./codes";
 import { CoreHrError } from "./errors";
 import { employeesAsOf, flattenOrgChart, loadOrgStates, orgChartAsOf } from "./queries";
@@ -34,11 +37,11 @@ type ChangeStatus = keyof typeof CHANGE_STATUS_LABELS;
 
 export async function listChanges(tx: Tx, filter: { status?: string; page?: number } = {}) {
   await requirePermission(tx, "hr", { action: "change.list" });
+  const scope = await changeScope(tx);
   const page = Math.max(1, Math.floor(filter.page ?? 1));
-  const status =
-    filter.status && filter.status in CHANGE_STATUS_LABELS
-      ? (filter.status as "pending" | "confirmed" | "rejected" | "cancelled")
-      : undefined;
+  const status = hasOption(CHANGE_STATUS_LABELS, filter.status)
+    ? (filter.status as "pending" | "confirmed" | "rejected" | "cancelled")
+    : undefined;
   const rows = await tx
     .select({
       id: changes.id,
@@ -51,17 +54,23 @@ export async function listChanges(tx: Tx, filter: { status?: string; page?: numb
       decidedAt: changes.decidedAt,
     })
     .from(changes)
-    .where(and(ne(changes.kind, "system"), status ? eq(changes.status, status) : sql`true`))
+    .where(
+      and(
+        scope.allowed,
+        ne(changes.kind, "system"),
+        status ? eq(changes.status, status) : sql`true`,
+      ),
+    )
     .orderBy(desc(changes.createdAt))
     .limit(PAGE + 1)
     .offset((page - 1) * PAGE);
   const pendingCount = await tx
     .select({ n: sql<number>`count(*)::int` })
     .from(changes)
-    .where(and(eq(changes.status, "pending"), ne(changes.kind, "system")));
+    .where(and(scope.allowed, eq(changes.status, "pending"), ne(changes.kind, "system")));
   const emails = await userEmails(
     tx,
-    rows.map((r) => r.createdBy),
+    rows.map((r) => (scope.mixed.has(r.id) ? null : r.createdBy)),
   );
   // 건마다 사원 수·조직 수(범위 안에서 보이는 것만)
   const ids = rows.map((r) => r.id);
@@ -87,11 +96,14 @@ export async function listChanges(tx: Tx, filter: { status?: string; page?: numb
   return {
     rows: rows.slice(0, PAGE).map((r) => ({
       ...r,
+      title: scope.mixed.has(r.id) ? null : r.title,
+      createdBy: scope.mixed.has(r.id) ? null : r.createdBy,
       employeeCount: counts.get(r.id)?.employees ?? 0,
-      orgCount: counts.get(r.id)?.orgs ?? 0,
+      orgCount: scope.all ? (counts.get(r.id)?.orgs ?? 0) : 0,
       kindLabel: CHANGE_KIND_LABELS[r.kind] ?? r.kind,
       statusLabel: CHANGE_STATUS_LABELS[r.status] ?? r.status,
-      createdByEmail: r.createdBy ? (emails.get(r.createdBy) ?? null) : null,
+      createdByEmail:
+        !scope.mixed.has(r.id) && r.createdBy ? (emails.get(r.createdBy) ?? null) : null,
     })),
     hasMore: rows.length > PAGE,
     page,
@@ -102,10 +114,11 @@ export async function listChanges(tx: Tx, filter: { status?: string; page?: numb
 // 메뉴에 보이는 승인대기 건 수(HR 담당자만, 범위 안에서 보이는 건)
 export async function pendingChangeCount(tx: Tx) {
   await requirePermission(tx, "hr", { action: "change.list" });
+  const scope = await changeScope(tx);
   const [row] = await tx
     .select({ n: sql<number>`count(*)::int` })
     .from(changes)
-    .where(and(eq(changes.status, "pending"), ne(changes.kind, "system")));
+    .where(and(scope.allowed, eq(changes.status, "pending"), ne(changes.kind, "system")));
   return row?.n ?? 0;
 }
 
@@ -129,7 +142,11 @@ export type ChangeLine = { label: string; value: string };
 // 건 상세: 사원별·조직별로 항목을 사람이 읽는 글로 정리한다.
 export async function changeDetail(tx: Tx, changeId: string) {
   await requirePermission(tx, "hr", { action: "change.view" });
-  const [change] = await tx.select().from(changes).where(eq(changes.id, changeId));
+  const scope = await changeScope(tx, changeId);
+  const [change] = await tx
+    .select()
+    .from(changes)
+    .where(and(scope.allowed, eq(changes.id, changeId)));
   if (!change) throw new CoreHrError("CHANGE_NOT_FOUND", "발령을 찾을 수 없습니다.");
 
   const codes = new Map((await listCodes(tx)).map((c) => [c.id, c.name]));
@@ -138,7 +155,9 @@ export async function changeDetail(tx: Tx, changeId: string) {
   const orgNames = new Map(
     [...(await loadOrgStates(tx, date)).values()].map((o) => [o.orgId, o.name]),
   );
-  const own = await tx.select().from(orgFacts).where(eq(orgFacts.changeId, changeId));
+  const own = scope.all
+    ? await tx.select().from(orgFacts).where(eq(orgFacts.changeId, changeId))
+    : [];
   for (const f of own)
     if (f.dimension === "name" && f.textValue) orgNames.set(f.orgId, f.textValue);
   const ownOrgIds = [...new Set(own.map((f) => f.orgId))];
@@ -260,6 +279,19 @@ export async function changeDetail(tx: Tx, changeId: string) {
     orgs.set(f.orgId, o);
   }
 
+  for (const targetId of people.keys()) {
+    await recordView(tx, {
+      action: "view.change",
+      targetType: "employee",
+      targetId,
+      detail: { changeId },
+    });
+  }
+  if (scope.mixed.has(changeId)) {
+    change.title = null;
+    change.createdBy = null;
+    change.decidedBy = null;
+  }
   const emails = await userEmails(tx, [change.createdBy, change.decidedBy]);
   return {
     change: {
@@ -288,6 +320,7 @@ async function pendingOf(tx: Tx, changeId: string) {
 
 // 사원 한 명의 항목을 건에서 뺀다. 이 건으로 입사하려던 사원(아직 등록 전)은 함께 지운다.
 export async function removeChangeEmployee(tx: Tx, changeId: string, employeeId: string) {
+  await lockTimeline(tx);
   await requirePermission(tx, "hr", { action: "change.edit" });
   await pendingOf(tx, changeId);
   await requireEmployeeInScope(tx, employeeId, { action: "change.edit" });
@@ -308,6 +341,7 @@ export async function removeChangeEmployee(tx: Tx, changeId: string, employeeId:
 
 // 조직 하나의 항목을 건에서 뺀다. 이 건으로 신설하려던 조직은 함께 지운다.
 export async function removeChangeOrg(tx: Tx, changeId: string, orgId: string) {
+  await lockTimeline(tx);
   await requirePermission(tx, "hr.all", { action: "change.edit" });
   await pendingOf(tx, changeId);
   const used = await tx

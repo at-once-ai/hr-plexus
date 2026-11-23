@@ -1,4 +1,5 @@
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { lockTimeline } from "@/db/timeline-lock";
 import { LIMITS } from "@/lib/input";
 import {
   AccessDeniedError,
@@ -10,12 +11,12 @@ import {
   todayOf,
 } from "@/modules/auth";
 import { recordCancelEvents, recordConfirmEvents } from "./change-events";
-import { listCodes } from "./codes";
+import { validateFactCodes } from "./codes";
 import { addDays } from "./dates";
 import { CoreHrError, checkLengths } from "./errors";
 import { assignOrgCodes, autoEmpNosByDate, existingEmpNos } from "./org-codes";
 import { type EmployeeState, loadEmployeeStates, loadOrgStates, type OrgState } from "./queries";
-import { changes, empFacts, employees, organizations, orgFacts } from "./schema";
+import { changes, codes, empFacts, employees, organizations, orgFacts } from "./schema";
 import type { Tx } from "./tenant";
 
 // 승인 절차(PRD 14.4-4): 건을 만들고(승인대기) 항목을 담은 뒤 확정·반려·취소한다.
@@ -37,6 +38,7 @@ export async function createChange(
     title?: string;
   },
 ) {
+  await lockTimeline(tx);
   checkLengths([["발령 제목", input.title, LIMITS.name]]);
   const all = input.kind === "org" || input.kind === "migration";
   await requirePermission(tx, all ? "hr.all" : "hr", { action: "change.create" });
@@ -51,6 +53,7 @@ async function getChange(tx: Tx, changeId: string): Promise<Change> {
 }
 
 async function pendingChange(tx: Tx, changeId: string) {
+  await lockTimeline(tx);
   const change = await getChange(tx, changeId);
   if (change.status !== "pending") {
     throw new CoreHrError("CHANGE_NOT_PENDING", "승인대기 상태인 발령만 바꿀 수 있습니다.");
@@ -69,6 +72,7 @@ async function getRootOrgId(tx: Tx) {
 // 한 건 안에 같은 대상의 같은 항목이 두 번 들어가지 않게 한다.
 async function insertEmpFacts(tx: Tx, change: Change, facts: NewEmpFact[]) {
   if (facts.length === 0) return;
+  await validateTenantRefs(tx, facts);
   const keys = new Set<string>();
   const keyOf = (f: { employeeId: string; slot: string; effectiveFrom?: string }) =>
     `${f.employeeId}|${f.slot}|${f.effectiveFrom ?? change.effectiveDate}`;
@@ -100,6 +104,7 @@ async function insertEmpFacts(tx: Tx, change: Change, facts: NewEmpFact[]) {
 
 async function insertOrgFacts(tx: Tx, change: Change, facts: NewOrgFact[]) {
   if (facts.length === 0) return;
+  await validateTenantRefs(tx, facts);
   const existing = await tx
     .select({ orgId: orgFacts.orgId, dimension: orgFacts.dimension })
     .from(orgFacts)
@@ -140,6 +145,7 @@ export type HireInput = {
 };
 
 export async function addHires(tx: Tx, changeId: string, inputs: HireInput[]) {
+  await lockTimeline(tx);
   await requirePermission(tx, "hr", { action: "change.hire" });
   const change = await pendingChange(tx, changeId);
   for (const orgId of new Set(inputs.map((i) => i.orgId))) {
@@ -218,6 +224,7 @@ export async function addHire(tx: Tx, changeId: string, input: HireInput) {
 // ---- 발령 ----
 
 async function guardEmployee(tx: Tx, employeeId: string) {
+  await lockTimeline(tx);
   await requirePermission(tx, "hr", { action: "change.personnel" });
   await requireEmployeeInScope(tx, employeeId, { action: "change.personnel" });
 }
@@ -274,6 +281,7 @@ export async function addPersonnelAction(
   if (action.leaveEndDate && action.leaveEndDate < change.effectiveDate) {
     throw new CoreHrError("INVALID_ACTION", "휴직 종료일은 효력일보다 빠를 수 없습니다.");
   }
+  if (action.status === "active") await validateReturn(tx, employeeId, change.effectiveDate);
   if (action.status) {
     facts.push({
       ...base,
@@ -335,6 +343,7 @@ export async function addOrgCreate(
     endDate?: string;
   },
 ) {
+  await lockTimeline(tx);
   await requirePermission(tx, "hr.all", { action: "change.org" });
   checkLengths([["조직 이름", input.name, LIMITS.name]]);
   const change = await pendingChange(tx, changeId);
@@ -364,6 +373,7 @@ export async function addOrgUpdate(
   orgId: string,
   input: { name?: string; parentId?: string; unitId?: string },
 ) {
+  await lockTimeline(tx);
   await requirePermission(tx, "hr.all", { action: "change.org" });
   checkLengths([["조직 이름", input.name, LIMITS.name]]);
   const change = await pendingChange(tx, changeId);
@@ -380,6 +390,7 @@ export async function addOrgUpdate(
 }
 
 export async function addOrgClose(tx: Tx, changeId: string, orgId: string) {
+  await lockTimeline(tx);
   await requirePermission(tx, "hr.all", { action: "change.org" });
   const change = await pendingChange(tx, changeId);
   if (orgId === (await getRootOrgId(tx))) {
@@ -427,12 +438,26 @@ const decider = (decidedBy?: string) =>
   decidedBy ?? sql`nullif(current_setting('app.user_id', true), '')`;
 
 export async function confirmChange(tx: Tx, changeId: string, opts: { decidedBy?: string } = {}) {
+  await lockTimeline(tx);
   await authorizeDecision(tx, changeId, "change.confirm");
   // 규칙 검사는 고객사 전체를 봐야 하므로 권한 확인 뒤 시스템 문맥으로 처리한다.
   // 저장점 안에서 처리해, 규칙 위반이면 이 건의 확정만 되돌린다.
   await asSystem(tx, () =>
     tx.transaction(async (sp) => {
       await pendingChange(sp, changeId);
+      const returns = await sp
+        .select({ id: empFacts.employeeId, date: empFacts.effectiveFrom })
+        .from(empFacts)
+        .innerJoin(employees, eq(empFacts.employeeId, employees.id))
+        .where(
+          and(
+            eq(empFacts.changeId, changeId),
+            eq(empFacts.dimension, "status"),
+            eq(empFacts.textValue, "active"),
+            eq(employees.registered, true),
+          ),
+        );
+      for (const row of returns) await validateReturn(sp, row.id, row.date);
       try {
         await sp.update(empFacts).set({ active: true }).where(eq(empFacts.changeId, changeId));
         await sp.update(orgFacts).set({ active: true }).where(eq(orgFacts.changeId, changeId));
@@ -463,6 +488,7 @@ export async function confirmChange(tx: Tx, changeId: string, opts: { decidedBy?
 }
 
 export async function rejectChange(tx: Tx, changeId: string, opts: { decidedBy?: string } = {}) {
+  await lockTimeline(tx);
   await authorizeDecision(tx, changeId, "change.reject");
   await asSystem(tx, async () => {
     await pendingChange(tx, changeId);
@@ -479,6 +505,7 @@ export async function cancelChange(
   changeId: string,
   opts: { today?: string; decidedBy?: string } = {},
 ) {
+  await lockTimeline(tx);
   await authorizeDecision(tx, changeId, "change.cancel");
   await asSystem(tx, () =>
     tx.transaction(async (sp) => {
@@ -487,7 +514,14 @@ export async function cancelChange(
         throw new CoreHrError("CHANGE_NOT_CONFIRMED", "확정된 발령만 취소할 수 있습니다.");
       }
       const today = opts.today ?? (await todayOf(sp));
-      if (change.effectiveDate <= today) {
+      const impact = await sp.execute(sql`
+        select min(d)::text as date from (
+          select effective_from as d from emp_facts where change_id = ${changeId}
+          union all select effective_from from org_facts where change_id = ${changeId}
+        ) facts
+      `);
+      const from = (impact.rows[0] as { date: string | null }).date ?? change.effectiveDate;
+      if (from <= today) {
         throw new CoreHrError(
           "ALREADY_EFFECTIVE",
           "효력일이 지난 확정 발령은 취소할 수 없습니다. 원래대로 돌리는 발령을 새로 내거나 정정하세요.",
@@ -528,6 +562,7 @@ export async function cancelChange(
           and not exists (select 1 from emp_facts f where f.employee_id = employees.id and f.active)
       `);
       await validateClosures(sp, await touchedOrgIds(sp, changeId), new DateCache(sp));
+      await validateTimeline(sp, from, new DateCache(sp));
       await sp
         .update(changes)
         .set({ status: "cancelled", decidedAt: new Date(), decidedBy: decider(opts.decidedBy) })
@@ -598,17 +633,7 @@ async function validateConfirmed(tx: Tx, changeId: string) {
   const eFacts = await tx.select().from(empFacts).where(eq(empFacts.changeId, changeId));
   const oFacts = await tx.select().from(orgFacts).where(eq(orgFacts.changeId, changeId));
 
-  // 코드는 효력일에 사용 중이어야 한다.
-  const codes = new Map((await listCodes(tx)).map((c) => [c.id, c]));
-  for (const f of [...eFacts, ...oFacts]) {
-    if (!f.codeId) continue;
-    const code = codes.get(f.codeId);
-    if (!code || code.validFrom > date || (code.validTo && code.validTo < date)) {
-      throw new CoreHrError("CODE_NOT_VALID", `효력일(${date})에 쓸 수 없는 코드입니다.`, {
-        codeId: f.codeId,
-      });
-    }
-  }
+  await validateFactCodes(tx, [...eFacts, ...oFacts]);
 
   // 발령 대상 사원은 효력일에 입사해 있어야 하고, 배치 조직은 효력일에 있어야 한다.
   for (const f of eFacts) {
@@ -635,7 +660,7 @@ async function validateConfirmed(tx: Tx, changeId: string) {
       throw new CoreHrError("ORG_NOT_OPEN", "효력일에 없는 조직은 바꿀 수 없습니다.");
     }
   }
-  validateOrgTree(orgs);
+  await validateTimeline(tx, date, cache);
 }
 
 // 그 날의 모든 조직은 상위 조직이 있어야 하고, 상하 관계가 돌면 안 된다.
@@ -704,5 +729,115 @@ export async function validateClosures(tx: Tx, orgIds: string[], cache: DateCach
         { orgId: f.orgId, children: children.map((o) => o.name) },
       );
     }
+  }
+}
+
+async function validateReturn(tx: Tx, employeeId: string, date: string) {
+  const previous = await loadEmployeeStates(tx, addDays(date, -1), [employeeId]);
+  if (previous.get(employeeId)?.status !== "leave") {
+    throw new CoreHrError(
+      "INVALID_ACTION",
+      "복직은 휴직 중인 사원만 가능합니다. 퇴사자는 별도 재입사 절차가 필요합니다.",
+    );
+  }
+}
+
+// 효력 시작일과 종료 다음 날에만 상태가 바뀐다. 이력을 옮길 때는 원래 시작일도 포함한다.
+export async function validateTimeline(tx: Tx, from: string, cache: DateCache) {
+  const statuses = await tx
+    .select({ fact: empFacts, kind: changes.kind })
+    .from(empFacts)
+    .innerJoin(changes, eq(changes.id, empFacts.changeId))
+    .where(
+      and(
+        eq(empFacts.active, true),
+        eq(empFacts.dimension, "status"),
+        sql`${empFacts.effectiveFrom} >= ${from}`,
+      ),
+    );
+  for (const { fact, kind } of statuses) {
+    const previous = (await cache.peopleAt(addDays(fact.effectiveFrom, -1))).get(fact.employeeId);
+    if (previous?.status === "terminated" && fact.textValue !== "terminated") {
+      throw new CoreHrError(
+        "INVALID_ACTION",
+        "퇴사자는 일반 발령으로 휴직·복직할 수 없습니다. 별도 재입사 절차가 필요합니다.",
+      );
+    }
+    // 이관의 기준일 스냅샷은 재직 상태를 다시 명시할 수 있다. 일반 복직과 구분한다.
+    if (
+      kind !== "migration" &&
+      kind !== "history" &&
+      previous &&
+      fact.textValue === "active" &&
+      previous.status !== "leave"
+    ) {
+      throw new CoreHrError("INVALID_ACTION", "복직은 휴직 중인 사원만 가능합니다.");
+    }
+  }
+  const boundaries = await tx.execute(sql`
+    select distinct d::text as date from (
+      select ${from}::date as d
+      union all select effective_from from org_facts where active and dimension in ('parent','existence')
+      union all select effective_to + 1 from org_facts where active and dimension in ('parent','existence')
+      union all select effective_from from emp_facts where active and dimension in ('status','primary_org')
+      union all select effective_to + 1 from emp_facts where active and dimension in ('status','primary_org')
+    ) b where d >= ${from}::date order by date
+  `);
+  for (const { date } of boundaries.rows as { date: string }[]) {
+    const orgs = await cache.orgsAt(date);
+    validateOrgTree(orgs);
+    const previous = await cache.peopleAt(addDays(date, -1));
+    for (const person of (await cache.peopleAt(date)).values()) {
+      if (
+        previous.get(person.employeeId)?.status === "terminated" &&
+        person.status !== "terminated"
+      ) {
+        throw new CoreHrError(
+          "INVALID_ACTION",
+          "퇴사 뒤 재직·휴직 상태를 되살릴 수 없습니다. 별도 재입사 절차가 필요합니다.",
+        );
+      }
+      if (
+        person.status !== "terminated" &&
+        (!person.primaryOrgId || !orgs.has(person.primaryOrgId))
+      ) {
+        throw new CoreHrError(
+          "ORG_NOT_OPEN",
+          `${date}에 재직·휴직 사원의 유효한 주 소속이 필요합니다.`,
+        );
+      }
+    }
+  }
+}
+
+async function validateTenantRefs(
+  tx: Tx,
+  facts: { orgId?: string | null; refOrgId?: string | null; codeId?: string | null }[],
+) {
+  const orgIds = new Set(
+    facts.flatMap((f) => [f.orgId, f.refOrgId].filter((id): id is string => !!id)),
+  );
+  if (
+    orgIds.size &&
+    (
+      await tx
+        .select({ id: organizations.id })
+        .from(organizations)
+        .where(inArray(organizations.id, [...orgIds]))
+    ).length !== orgIds.size
+  ) {
+    throw new CoreHrError("ORG_NOT_OPEN", "지정할 수 없는 조직입니다.");
+  }
+  const ids = new Set(facts.flatMap((f) => (f.codeId ? [f.codeId] : [])));
+  if (
+    ids.size &&
+    (
+      await tx
+        .select({ id: codes.id })
+        .from(codes)
+        .where(inArray(codes.id, [...ids]))
+    ).length !== ids.size
+  ) {
+    throw new CoreHrError("CODE_NOT_VALID", "지정할 수 없는 코드입니다.");
   }
 }

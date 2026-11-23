@@ -14,6 +14,7 @@ import {
   employeeList,
   listChanges,
   orgChartAsOf,
+  pendingChangeCount,
   removeChangeEmployee,
   removeChangeOrg,
 } from ".";
@@ -83,6 +84,33 @@ describe("변경 건 목록·상세", () => {
     const d = await c.as("hrSales", (tx) => changeDetail(tx, id));
     expect(d.people.map((p) => p.employeeId)).toEqual([c.people.a1]);
     expect(d.hiddenCount).toBe(1);
+    expect(d.change.createdBy).toBeNull();
+    expect(d.change.createdByEmail).toBeNull();
+    const list = await c.as("hrSales", (tx) => listChanges(tx));
+    expect(list.rows.find((r) => r.id === id)?.createdBy).toBeNull();
+    const audit = await c.run((tx) =>
+      tx.execute(
+        sql`select target_id from audit_logs where action = 'view.change' and actor_user_id = ${c.users.hrSales}`,
+      ),
+    );
+    expect(audit.rows).toEqual([{ target_id: c.people.a1 }]);
+    const previous = await c.as("hrSales", (tx) => pendingChangeCount(tx));
+    const outside = await c.as("hrAll", async (tx) => {
+      const change = await createChange(tx, {
+        kind: "personnel",
+        effectiveDate: "2026-12-01",
+        title: "범위 밖 사원",
+      });
+      await addPersonnelAction(tx, change, c.people.m1, { gradeId: c.codes.manager });
+      return change;
+    });
+    expect(await c.as("hrSales", (tx) => pendingChangeCount(tx))).toBe(previous);
+    await expect(c.as("hrSales", (tx) => changeDetail(tx, outside))).rejects.toMatchObject({
+      code: "CHANGE_NOT_FOUND",
+    });
+    expect(
+      (await c.as("hrSales", (tx) => listChanges(tx))).rows.some((r) => r.id === outside),
+    ).toBe(false);
   });
 });
 
