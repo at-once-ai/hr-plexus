@@ -68,7 +68,7 @@ AI 엔진:   규정 Q&A · 데이터 질의 · 문서 생성 · 보상·인건�
 
 | 날짜 | 구분 | 내용 |
 |---|---|---|
-| 2026-11-24 | 계획 | 1-4 증명서 발급 [D1~D10 추천안·P1~P20 검증 계획](docs/phase1-4-plan.md) 작성. 재직/경력·퇴사자HR대행·직인·발급본 보존·최소 공개 진위 확인을 일괄 검토하며 사용자 승인 전 PRD/기능 구현 없음 |
+| 2026-11-24 | 계획 | 1-4 증명서 발급 [D1~D10 추천안·P1~P20 검증 계획](docs/phase1-4-plan.md)·[Draft PR #5](https://github.com/at-once-ai/hr-plexus/pull/5) 작성. 재직/경력·퇴사자HR대행·직인·발급본 보존·최소 공개 진위 확인을 일괄 검토하며 사용자 승인 전 PRD/기능 구현 없음 |
 | 2026-11-24 | 병합 | 1-3 [PR #4](https://github.com/at-once-ai/hr-plexus/pull/4) main 병합(`799f7cb`)·최종 CI 성공 확인. 다음 작업은 1-4 증명서 발급 상세 결정안 작성이며 실제 수집/출시 승인은 별도 |
 | 2026-11-24 | 검증 | 1-3 코드 `5ef63ed`의 [GitHub CI](https://github.com/at-once-ai/hr-plexus/actions/runs/45317198563) 전체 성공: 코드/보안·타입·대비·의존성·운영 빌드·전체 시험·PostgreSQL. [PR #4](https://github.com/at-once-ai/hr-plexus/pull/4) 사용자 검토 대기 |
 | 2026-11-24 | 개발 완료 | 1-3 인사기록카드·수집 설정·HR/본인 권한·암호화 이력·가족/계좌 요청·키 교체 명령 구현. 전체319개·PostgreSQL 경쟁16종·브라우저9건+모바일2건·빌드 통과, 사용자 확인 대기. 상세 [계획/검증](docs/phase1-3-plan.md) |
