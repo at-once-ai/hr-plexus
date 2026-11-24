@@ -19,6 +19,7 @@
     "events:daily": "tsx scripts/events-daily.mts",
     "subscription": "tsx scripts/subscription.mts",
     "tenant": "tsx scripts/tenant.mts",
+    "record:keys": "tsx scripts/record-keys.mts",
     "migration:sample": "tsx scripts/migration-demo.mts standard 50",
     "migration:demo": "tsx scripts/migration-demo.mts",
     "deps:check": "tsx scripts/deps-check.mts",

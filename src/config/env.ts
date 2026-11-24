@@ -10,6 +10,32 @@ export class EnvError extends Error {
 
 type Source = Record<string, string | undefined>;
 
+export type RecordKeys = { active: string; keys: Map<string, Buffer> };
+export function recordKeys(source: Source = process.env): RecordKeys {
+  try {
+    const active = source.HRIS_ACTIVE_KEY_VERSION ?? "";
+    if (!/^[a-zA-Z0-9_-]{1,40}$/.test(active)) throw new Error();
+    const input: unknown = JSON.parse(source.HRIS_ENCRYPTION_KEYS ?? "");
+    if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error();
+    const keys = new Map<string, Buffer>();
+    for (const [version, value] of Object.entries(input)) {
+      if (
+        !/^[a-zA-Z0-9_-]{1,40}$/.test(version) ||
+        typeof value !== "string" ||
+        !/^[A-Za-z0-9+/]{43}=$/.test(value)
+      )
+        throw new Error();
+      const key = Buffer.from(value, "base64");
+      if (key.length !== 32 || key.toString("base64") !== value) throw new Error();
+      keys.set(version, key);
+    }
+    if (!keys.has(active) || keys.size > 20) throw new Error();
+    return { active, keys };
+  } catch {
+    throw new EnvError(["HRIS_ENCRYPTION_KEYS", "HRIS_ACTIVE_KEY_VERSION"]);
+  }
+}
+
 export function postgresTestUrl(source: Source = process.env) {
   if (!source.POSTGRES_TEST_URL) throw new EnvError(["POSTGRES_TEST_URL"]);
   const url = new URL(source.POSTGRES_TEST_URL);

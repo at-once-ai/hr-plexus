@@ -2,6 +2,17 @@
 // 새 종류를 남기면 여기에 이름을 더한다. 없는 종류는 원래 값을 그대로 보여 준다.
 
 export const AUDIT_LABELS: Record<string, string> = {
+  "record.settings": "카드 수집 항목 변경",
+  "record.list": "인사기록카드 목록 열람",
+  "record.view": "인사기록카드 열람",
+  "record.history": "인사기록카드 이력 열람",
+  "record.change": "인사기록카드 수정",
+  "record.request": "인사기록카드 변경 요청",
+  "record.request_view": "인사기록카드 요청 열람",
+  "record.approved": "인사기록카드 요청 승인",
+  "record.rejected": "인사기록카드 요청 반려",
+  "record.cancelled": "인사기록카드 요청 취소",
+  "record.keys_rotate": "인사기록카드 키 교체",
   "login.success": "로그인",
   "login.fail": "로그인 실패",
   "login.lock": "로그인 잠김",
@@ -49,6 +60,7 @@ export const AUDIT_LABELS: Record<string, string> = {
 
 // 화면 거르기용 묶음. 앞부분이 같은 종류를 함께 고른다.
 export const AUDIT_GROUPS = [
+  { key: "record", label: "인사기록카드", prefixes: ["record."] },
   { key: "login", label: "로그인·보안", prefixes: ["login.", "logout", "password.", "access."] },
   { key: "account", label: "계정·역할", prefixes: ["account.", "role."] },
   { key: "settings", label: "회사 설정", prefixes: ["settings."] },
