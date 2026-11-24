@@ -2,6 +2,15 @@
 // 새 종류를 남기면 여기에 이름을 더한다. 없는 종류는 원래 값을 그대로 보여 준다.
 
 export const AUDIT_LABELS: Record<string, string> = {
+  "certificate.settings": "증명서 발급기관·직인 변경",
+  "certificate.preview": "증명서 미리보기",
+  "certificate.issue": "증명서 발급",
+  "certificate.download": "증명서 원본 다운로드",
+  "certificate.view": "증명서 상세 열람",
+  "certificate.revoke": "증명서 취소",
+  "certificate.list": "증명서 발급 대장 조회",
+  "certificate.targets": "증명서 발급 대상 조회",
+  "certificate.keys_rotate": "증명서·직인 키 교체",
   "record.settings": "카드 수집 항목 변경",
   "record.list": "인사기록카드 목록 열람",
   "record.view": "인사기록카드 열람",
@@ -60,6 +69,7 @@ export const AUDIT_LABELS: Record<string, string> = {
 
 // 화면 거르기용 묶음. 앞부분이 같은 종류를 함께 고른다.
 export const AUDIT_GROUPS = [
+  { key: "certificate", label: "증명서 발급", prefixes: ["certificate."] },
   { key: "record", label: "인사기록카드", prefixes: ["record."] },
   { key: "login", label: "로그인·보안", prefixes: ["login.", "logout", "password.", "access."] },
   { key: "account", label: "계정·역할", prefixes: ["account.", "role."] },
@@ -82,6 +92,7 @@ export function auditLabel(action: string) {
 }
 
 const TARGET_LABELS: Record<string, string> = {
+  certificate: "증명서",
   user: "계정",
   employee: "사원",
   org: "조직",

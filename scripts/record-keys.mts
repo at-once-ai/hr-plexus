@@ -5,6 +5,7 @@ import { createDb } from "@/db/client";
 import { lockTimeline } from "@/db/timeline-lock";
 import { withContext } from "@/modules/auth";
 import { type Address, recordCards, type Sealed, UUID, unseal } from "@/modules/hris";
+import { certificateService } from "@/modules/hris/certificates";
 
 const [command, tenant, ...extra] = process.argv.slice(2);
 if (!["rotate", "verify"].includes(command) || !tenant || !UUID.test(tenant) || extra.length) {
@@ -20,9 +21,12 @@ try {
       const result = await withContext(db, tenant, { kind: "system" }, (tx) =>
         recordCards.rotate(tx, 100),
       );
-      total += result.versions + result.requests;
+      const certs = await withContext(db, tenant, { kind: "system" }, (tx) =>
+        certificateService.rotate(tx, 100),
+      );
+      total += result.versions + result.requests + certs.issuers + certs.documents;
       console.log(`고객사 ${tenant}: 처리 누계 ${total}건`);
-      if (!result.versions && !result.requests) break;
+      if (!result.versions && !result.requests && !certs.issuers && !certs.documents) break;
     }
   }
   await withContext(db, tenant, { kind: "system" }, async (tx) => {
@@ -71,7 +75,10 @@ try {
         count++;
       }
     }
-    console.log(`고객사 ${tenant}: 전체 암호문 ${count}건 활성 키 복호화 검증 통과`);
+    count += await certificateService.verifyKeys(tx);
+    console.log(
+      `고객사 ${tenant}: 카드·증명서·직인 전체 암호문 ${count}건 활성 키 복호화 검증 통과`,
+    );
   });
 } catch {
   console.error(

@@ -10,6 +10,21 @@ export class EnvError extends Error {
 
 type Source = Record<string, string | undefined>;
 
+export function certificateVerificationConfig(source: Source = process.env) {
+  const proxyToken = source.CERTIFICATE_VERIFY_PROXY_TOKEN ?? "";
+  const rate = source.CERTIFICATE_RATE_LIMIT_KEY ?? "";
+  if (
+    ![proxyToken, rate].every(
+      (s) =>
+        /^[A-Za-z0-9+/]{43}=$/.test(s) &&
+        Buffer.from(s, "base64").length === 32 &&
+        Buffer.from(s, "base64").toString("base64") === s,
+    )
+  )
+    throw new EnvError(["CERTIFICATE_VERIFY_PROXY_TOKEN", "CERTIFICATE_RATE_LIMIT_KEY"]);
+  return { proxyToken, rateKey: Buffer.from(rate, "base64") };
+}
+
 export type RecordKeys = { active: string; keys: Map<string, Buffer> };
 export function recordKeys(source: Source = process.env): RecordKeys {
   try {

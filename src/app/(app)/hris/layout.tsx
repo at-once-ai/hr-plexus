@@ -13,6 +13,8 @@ export default function HrisLayout({ children }: { children: ReactNode }) {
           <Link href="/hris/me">내 카드</Link>
           {" · "}
           <Link href="/hris/requests">변경 요청</Link>
+          {" · "}
+          <Link href="/hris/certificates">증명서</Link>
         </nav>
       </header>
       {children}

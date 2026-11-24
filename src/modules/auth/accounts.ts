@@ -1,6 +1,7 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { tenants } from "@/db/tenants";
+import { lockTimeline } from "@/db/timeline-lock";
 import { LIMITS, tooLong, tooLongMessage } from "@/lib/input";
 import { requirePermission } from "./access";
 import { recordAudit } from "./audit";
@@ -93,6 +94,7 @@ export async function assignRole(
   userId: string,
   input: { role: AssignableRole; scope?: "all" | "orgs"; orgIds?: string[] },
 ) {
+  await lockTimeline(tx);
   await requirePermission(tx, "admin", {
     action: "role.assign",
     targetType: "user",
@@ -124,6 +126,7 @@ export async function assignRole(
 }
 
 export async function removeRole(tx: Tx, userId: string, role: AssignableRole) {
+  await lockTimeline(tx);
   await requirePermission(tx, "admin", {
     action: "role.remove",
     targetType: "user",
@@ -210,6 +213,7 @@ export async function unlockUser(tx: Tx, userId: string) {
 
 // 임시 비밀번호 재발급: 한 번만 돌려주고, 다음 로그인 때 바꾸게 하며, 기존 세션은 모두 끝낸다.
 export async function resetPassword(tx: Tx, userId: string) {
+  await lockTimeline(tx);
   await requirePermission(tx, "admin", {
     action: "account.reset_password",
     targetType: "user",
@@ -239,6 +243,7 @@ export async function resetPassword(tx: Tx, userId: string) {
 
 // 사용 중지(로그인 불가, 세션 종료). 계정은 지우지 않는다.
 export async function disableUser(tx: Tx, userId: string) {
+  await lockTimeline(tx);
   await requirePermission(tx, "admin", {
     action: "account.disable",
     targetType: "user",
@@ -259,6 +264,7 @@ export async function disableUser(tx: Tx, userId: string) {
 
 // 다시 사용
 export async function enableUser(tx: Tx, userId: string) {
+  await lockTimeline(tx);
   await requirePermission(tx, "admin", {
     action: "account.enable",
     targetType: "user",

@@ -4,10 +4,11 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
+import sharp from "sharp";
 import { postgresTestUrl } from "@/config/env";
 import type { Db, Tx } from "@/db/client";
 import { MIGRATIONS_FOLDER } from "@/db/migrate";
-import { assignRole, login, removeRole, withContext } from "@/modules/auth";
+import { assignRole, disableUser, login, removeRole, withContext } from "@/modules/auth";
 import { users } from "@/modules/auth/schema";
 import {
   addOrgUpdate,
@@ -23,9 +24,11 @@ import {
 import { employees } from "@/modules/core-hr/schema";
 import { emitDue, listEvents } from "@/modules/events";
 import { FIELD_KEYS, RecordCards } from "@/modules/hris";
+import { Certificates, certificateHash } from "@/modules/hris/certificates";
 import {
   changeEndDate,
   correctCreditUsage,
+  listPeriods,
   recordCreditUsage,
   startSubscription,
 } from "@/modules/subscription";
@@ -448,8 +451,213 @@ try {
       }),
   );
   assertRace(scopeEdit, "NOT_FOUND");
+  const cc = await setupAuthCompany(db);
+  await withContext(
+    db,
+    cc.tenantId,
+    { kind: "system" },
+    (tx) =>
+      startSubscription(tx, { module: "hris", startDate: TODAY, basis: "증명서 합성 경쟁 시험" }),
+    { today: TODAY },
+  );
+  const certs = new Certificates(() => ({
+    active: "synthetic",
+    keys: new Map([["synthetic", cardKey]]),
+  }));
+  const stamp = await sharp({ create: { width: 16, height: 16, channels: 4, background: "red" } })
+    .png()
+    .toBuffer();
+  const issuer = {
+    name: "합성 발급기관",
+    representative: "합성 대표",
+    address: "",
+    enabled: true,
+    reason: "시험",
+  };
+  await cc.as("hrAll", (tx) => certs.configure(tx, 0, issuer, stamp));
+  const ci = { kind: "employment", fields: [], purpose: "", recipient: "" };
+  let cp = await cc.as("hrAll", (tx) => certs.preview(tx, cc.people.a1, ci));
+  const requestKey = crypto.randomUUID();
+  const delegation = { confirmed: true, reason: "합성 대행" };
+  const doubleIssue = await blockedRace(
+    (ready, gate) =>
+      cc.as("hrAll", async (tx) => {
+        const id = await certs.issue(tx, cc.people.a1, ci, cp.expected, requestKey, delegation);
+        ready();
+        await gate;
+        return id;
+      }),
+    (mark) =>
+      cc.as("hrAll", async (tx) => {
+        await mark(tx);
+        return certs.issue(tx, cc.people.a1, ci, cp.expected, requestKey, delegation);
+      }),
+  );
+  assert.equal(doubleIssue[0].status, "fulfilled");
+  assert.equal(doubleIssue[1].status, "fulfilled");
+  const certId = doubleIssue[0].status === "fulfilled" ? String(doubleIssue[0].value) : "";
+  if (doubleIssue[1].status === "fulfilled") assert.equal(doubleIssue[1].value, certId);
+  assert.equal((await cc.as("hrAll", (tx) => certs.list(tx))).rows.length, 1);
+  cp = await cc.as("hrAll", (tx) => certs.preview(tx, cc.people.a1, ci));
+  const correctingCertificate = await blockedRace(
+    (ready, gate) =>
+      cc.as("hrAll", async (tx) => {
+        await correctEmployee(tx, cc.people.a1, { name: "합성 이름 정정" }, { reason: "시험" });
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      cc.as("hrAll", async (tx) => {
+        await mark(tx);
+        return certs.issue(tx, cc.people.a1, ci, cp.expected, crypto.randomUUID(), delegation);
+      }),
+  );
+  assertRace(correctingCertificate, "CONFLICT");
+  cp = await cc.as("hrAll", (tx) => certs.preview(tx, cc.people.a1, ci));
+  const changingIssuer = await blockedRace(
+    (ready, gate) =>
+      cc.as("hrAll", async (tx) => {
+        await certs.configure(tx, 1, { ...issuer, representative: "변경 합성 대표" });
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      cc.as("hrSales", async (tx) => {
+        await mark(tx);
+        return certs.issue(tx, cc.people.a1, ci, cp.expected, crypto.randomUUID(), delegation);
+      }),
+  );
+  assertRace(changingIssuer, "CONFLICT");
+  const revokeDownload = await blockedRace(
+    (ready, gate) =>
+      cc.as("hrAll", async (tx) => {
+        await certs.revoke(tx, certId, "합성 취소");
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      cc.as("a1", async (tx) => {
+        await mark(tx);
+        return certs.download(tx, certId);
+      }),
+  );
+  assertRace(revokeDownload, "REVOKED");
+  cp = await cc.as("hrSales", (tx) => certs.preview(tx, cc.people.a1, ci));
+  const scopeCertificate = await blockedRace(
+    (ready, gate) =>
+      cc.as("hrAll", async (tx) => {
+        const id = await createChange(tx, { kind: "personnel", effectiveDate: "2026-10-15" });
+        await addPersonnelAction(tx, id, cc.people.a1, { orgId: cc.orgs.marketing });
+        await confirmChange(tx, id);
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      cc.as("hrSales", async (tx) => {
+        await mark(tx);
+        return certs.issue(tx, cc.people.a1, ci, cp.expected, crypto.randomUUID(), delegation);
+      }),
+  );
+  assertRace(scopeCertificate, "NOT_FOUND");
+  const hash = await cc.run((tx) =>
+    tx.execute(sql`select verification_hash from hr_certificates where id=${certId}`),
+  );
+  const limitResults = await Promise.all(
+    Array.from({ length: 6 }, () =>
+      db.execute(
+        sql`select app_verify_certificate(${String(hash.rows[0].verification_hash)},${certificateHash("합성 경쟁IP")},null) as result`,
+      ),
+    ),
+  );
+  assert.equal(
+    limitResults.filter((r) => (r.rows[0].result as { limited?: boolean })?.limited).length,
+    1,
+  );
+  assert.equal(
+    limitResults.filter((r) => (r.rows[0].result as { status?: string })?.status === "revoked")
+      .length,
+    5,
+  );
+  cp = await cc.as("hrAll", (tx) => certs.preview(tx, cc.people.a1, ci));
+  const protectedId = await cc.as("hrAll", (tx) =>
+    certs.issue(tx, cc.people.a1, ci, cp.expected, crypto.randomUUID(), delegation),
+  );
+  const revokeRoleDownload = await blockedRace(
+    (ready, gate) =>
+      cc.as("admin", async (tx) => {
+        await removeRole(tx, cc.users.hrAll, "hr");
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      cc.as("hrAll", async (tx) => {
+        await mark(tx);
+        return certs.download(tx, protectedId);
+      }),
+  );
+  assertRace(revokeRoleDownload, "NOT_FOUND");
+  await cc.run((tx) => assignRole(tx, cc.users.hrAll, { role: "hr", scope: "all" }));
+  const disableDownload = await blockedRace(
+    (ready, gate) =>
+      cc.as("admin", async (tx) => {
+        await disableUser(tx, cc.users.a1);
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      cc.as("a1", async (tx) => {
+        await mark(tx);
+        return certs.download(tx, protectedId);
+      }),
+  );
+  assertRace(disableDownload, "NOT_FOUND");
+  await cc.as("hrAll", async (tx) => {
+    const movedRetirement = await createChange(tx, {
+      kind: "personnel",
+      effectiveDate: "2026-10-01",
+    });
+    await addPersonnelAction(tx, movedRetirement, cc.people.b1, {
+      status: "terminated",
+      orgId: cc.orgs.marketing,
+    });
+    await confirmChange(tx, movedRetirement);
+  });
+  const retiredTarget = await cc.as("hrSales", (tx) => certs.targets(tx, "라영업"));
+  assert.ok(retiredTarget.rows.some((p) => p.id === cc.people.b1));
+  const [certificatePeriod] = await cc.run((tx) => listPeriods(tx));
+  const expiryDownload = await blockedRace(
+    (ready, gate) =>
+      withContext(
+        db,
+        cc.tenantId,
+        { kind: "system" },
+        async (tx) => {
+          await changeEndDate(tx, {
+            subscriptionId: certificatePeriod.id,
+            endDate: TODAY,
+            reason: "증명서 구독 종료 경쟁",
+          });
+          ready();
+          await gate;
+        },
+        { today: TODAY },
+      ),
+    (mark) =>
+      cc.as(
+        "hrAll",
+        async (tx) => {
+          await mark(tx);
+          return certs.download(tx, protectedId);
+        },
+        { today: "2026-10-31" },
+      ),
+  );
+  assert.equal(expiryDownload[0].status, "fulfilled");
+  assert.equal(expiryDownload[1].status, "rejected");
+  if (expiryDownload[1].status === "rejected")
+    assert.match(String(expiryDownload[1].reason), /구독/);
   console.log(
-    "실제 PostgreSQL 마이그레이션·고객사 격리·동시성 16종 통과(기반11+카드5, 경합 대기 실측 포함)",
+    "실제 PostgreSQL 격리·동시성25종 통과(기반11+카드5+증명서9, 퇴사/소속변경 경계 조회 및 구독종료 경쟁 추가 확인)",
   );
 } finally {
   await pool.end();
