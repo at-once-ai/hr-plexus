@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
@@ -21,6 +22,7 @@ import {
 } from "@/modules/core-hr";
 import { employees } from "@/modules/core-hr/schema";
 import { emitDue, listEvents } from "@/modules/events";
+import { FIELD_KEYS, RecordCards } from "@/modules/hris";
 import {
   changeEndDate,
   correctCreditUsage,
@@ -324,7 +326,131 @@ try {
   assert.equal(cancelling[0].status, "fulfilled");
   assert.equal(cancelling[1].status, "rejected");
   if (cancelling[1].status === "rejected") assert.equal(cancelling[1].reason.code, "FORBIDDEN");
-  console.log("실제 PostgreSQL 마이그레이션·고객사 격리·동시성 11종 통과(경합 대기 실측 포함)");
+  const cards = await setupAuthCompany(db);
+  await withContext(
+    db,
+    cards.tenantId,
+    { kind: "system" },
+    (tx) =>
+      startSubscription(tx, {
+        module: "hris",
+        startDate: TODAY,
+        basis: "합성 카드 경쟁 시험",
+      }),
+    { today: TODAY },
+  );
+  const store = new RecordCards(() => ({
+    active: "synthetic",
+    keys: new Map([["synthetic", cardKey]]),
+  }));
+  const cardKey = randomBytes(32);
+  await cards.as("admin", (tx) =>
+    store.configure(tx, 0, Object.fromEntries(FIELD_KEYS.map((k) => [k, true]))),
+  );
+  const bankRows = (number: string) => [{ bankName: "합성 은행", number, holder: "합성 예금주" }];
+  const assertRace = (results: PromiseSettledResult<unknown>[], code: string) => {
+    assert.equal(results[0].status, "fulfilled");
+    assert.equal(results[1].status, "rejected");
+    if (results[1].status === "rejected") assert.equal(results[1].reason.code, code);
+  };
+  const cardEdit = await blockedRace(
+    (ready, gate) =>
+      cards.as("hrAll", async (tx) => {
+        await store.save(
+          tx,
+          cards.people.a1.toUpperCase(),
+          "bank",
+          0,
+          bankRows("000000001"),
+          "첫 수정",
+        );
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      cards.as("hrSales", async (tx) => {
+        await mark(tx);
+        return store.save(tx, cards.people.a1, "bank", 0, bankRows("000000002"), "경쟁 수정");
+      }),
+  );
+  assertRace(cardEdit, "CONFLICT");
+  let requestId = await cards.as("a1", (tx) =>
+    store.request(tx, cards.people.a1, "bank", 1, bankRows("000000003"), "승인 경쟁"),
+  );
+  const approvals = await blockedRace(
+    (ready, gate) =>
+      cards.as("hrAll", async (tx) => {
+        await store.decide(tx, requestId, "approved");
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      cards.as("hrSales", async (tx) => {
+        await mark(tx);
+        return store.decide(tx, requestId, "approved");
+      }),
+  );
+  assertRace(approvals, "FINAL");
+  assert.equal((await cards.as("hrAll", (tx) => store.history(tx, cards.people.a1))).length, 2);
+  requestId = await cards.as("a1", (tx) =>
+    store.request(tx, cards.people.a1, "bank", 2, bankRows("000000004"), "설정 경쟁"),
+  );
+  const settingApproval = await blockedRace(
+    (ready, gate) =>
+      cards.as("admin", async (tx) => {
+        await store.configure(tx, 1, { "bank.number": false });
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      cards.as("hrAll", async (tx) => {
+        await mark(tx);
+        return store.decide(tx, requestId, "approved");
+      }),
+  );
+  assertRace(settingApproval, "DISABLED");
+  await assert.rejects(
+    cards.as("hrAll", (tx) =>
+      tx.execute(
+        sql`update hr_card_requests set status = 'approved', reviewed_by = app_user_id(), reviewed_at = now() where id = ${requestId}`,
+      ),
+    ),
+    /Failed query/,
+  );
+  await cards.as("admin", (tx) => store.configure(tx, 2, { "bank.number": true }));
+  const editingApproval = await blockedRace(
+    (ready, gate) =>
+      cards.as("hrAll", async (tx) => {
+        await store.save(tx, cards.people.a1, "bank", 2, bankRows("000000005"), "원본 변경");
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      cards.as("hrSales", async (tx) => {
+        await mark(tx);
+        return store.decide(tx, requestId, "approved");
+      }),
+  );
+  assertRace(editingApproval, "CONFLICT");
+  const scopeEdit = await blockedRace(
+    (ready, gate) =>
+      cards.as("hrAll", async (tx) => {
+        const move = await createChange(tx, { kind: "personnel", effectiveDate: "2026-10-15" });
+        await addPersonnelAction(tx, move, cards.people.a1, { orgId: cards.orgs.marketing });
+        await confirmChange(tx, move);
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      cards.as("hrSales", async (tx) => {
+        await mark(tx);
+        return store.save(tx, cards.people.a1, "bank", 3, bankRows("000000006"), "범위 변경 경쟁");
+      }),
+  );
+  assertRace(scopeEdit, "NOT_FOUND");
+  console.log(
+    "실제 PostgreSQL 마이그레이션·고객사 격리·동시성 16종 통과(기반11+카드5, 경합 대기 실측 포함)",
+  );
 } finally {
   await pool.end();
 }

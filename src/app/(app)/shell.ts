@@ -17,7 +17,8 @@ export const ROLE_NAMES: Record<RoleName, string> = {
 };
 
 // 업무 모듈 화면 주소. 1단계는 아직 화면이 없어 모두 "준비 중" 안내로 간다.
-export const moduleHref = (module: ModuleCode) => `/modules/${module}`;
+export const moduleHref = (module: ModuleCode) =>
+  module === "hris" ? "/hris" : `/modules/${module}`;
 
 export const loadShell = cache(async () => {
   const session = await requireSession();
