@@ -1,5 +1,6 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
+import { lockTimeline } from "@/db/timeline-lock";
 import { LIMITS, tooLong, tooLongMessage } from "@/lib/input";
 import {
   AccessDeniedError,
@@ -73,6 +74,7 @@ async function overlaps(
 
 // 빈 기간 목록에도 잠금이 필요하므로 고객사별로 등록·변경·취소를 직렬화한다.
 async function lockPeriods(tx: Tx) {
+  await lockTimeline(tx);
   await tx.execute(
     sql`select pg_advisory_xact_lock(hashtextextended(app_tenant_id()::text || ':subscriptions', 0))`,
   );

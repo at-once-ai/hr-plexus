@@ -14,17 +14,19 @@
 ## 현재 상태 (세션을 시작하면 먼저 확인)
 
 - 마지막 작업일: 2026-11-24
-- PRD: v1.27.1 확정
+- PRD: v1.28.1 확정
 - 진행 중: **0단계 완료.** 1단계 계획 확정(PRD 14.7). 1-1·1-1b·1-2 완료(사용자 확인 2026-11-01). **1-2b 완료**(사용자 PDF 확인 2026-11-13, 입력 검증·범위 밖 인원 비공개 보완, 과거 이력 이관 시험 시간 초과 보완, 전체 시험 27개 파일 278개·check·typecheck 통과).
 - **Astra 기반 보완 H1~H6 개발·검증 완료, 사용자 확인 대기**(2026-11-24, PRD 14.8). 로컬·GitHub CI 전체28개 파일299개·실제 PostgreSQL18 동시성11종·브라우저9건·빌드·check·typecheck·contrast 통과, 취약점0. 독립 재검토 지적 보완 후 승인 가능 판단. 코드 커밋 `fd5c8b5`, CI `45241840958` 성공. 이후 검증 기록 커밋은 문서만이므로 CI 미실행. 상세 `docs/phase1-hardening-plan.md`.
-- **1-3 개발 완료, 사용자 확인 대기**(2026-11-24): 사용자 D1~D10 승인·PRD 선커밋 후 구현. PRD v1.27.1, 전체29개 파일319개·PostgreSQL16종·브라우저9건+최종모바일2건·키 교체 명령·백업 복구·build/check/typecheck 통과, 취약점0. 독립 지적2건 수정·재현시험 통과, 수정 후 독립 재검토는 도구 오류로 미실행. 상세 `docs/phase1-3-plan.md`, 브랜치 `plan/phase1-3-record-card`·PR#4. 최신 main의 TypeScript7 및 의존성 업데이트 보존.
+- **1-3 개발·검증·PR#4 병합 완료**(2026-11-24, 병합 `799f7cb`): 사용자 D1~D10 승인·PRD 선커밋 후 구현. PRD v1.27.1, 전체29개 파일319개·PostgreSQL16종·브라우저9건+최종모바일2건·키 교체 명령·백업 복구·build/check/typecheck 통과, 취약점0. 최종 문서 커밋의 CI `45318518856`도 성공. 독립 지적2건 수정·재현시험 통과, 수정 후 독립 재검토는 도구 오류로 미실행. 상세 `docs/phase1-3-plan.md`. 병합과 별도로 실제 개인정보 수집/출시는 미승인.
+- **1-4 개발 완료, 사용자 확인 대기**(2026-11-24): 승인 PRD 선커밋 `d6ab0ba` 후 구현. PRD v1.28.1. 최종31개 파일333개 모두 통과(직렬・873.12초), 신규14시험·실제PG25종·브라우저11건+로컬프록시1건·PDF 한글/PDFium 시각·키교체 명령/옛 키 제거·별도 복구 통과. 최종 독립 재검토에서 기존 지적 해결·새 확정 차단 결함 없음. 전체시험 `.data/test-1-4-final-r2.log`. 앞선15:08 시험은 검색 RLS 수정 때문에 직접 중단했으며 통과 결과가 아님. Draft PR#5·브랜치 `plan/phase1-4-certificates`. 실제 수집/직인·법무/운영 승인은 별도.
 - 다음 할 일:
-  0. 기반 보완의 사용자 확인(운영 빌드 `http://localhost:3100`, 별도 합성 DB)을 받고 1-3으로 넘어간다. 승인 범위 개발·검증·코드 푸시·CI는 완료했다. 외부 계약·수집 근거·담당 지정은 확정된 것으로 간주하지 않는다. 운영 앱 DB는 아직 PGlite이며 실제 PostgreSQL 운영 전환은1-10이다.
-  1. 1-3 HRIS ② 인사기록카드 사용자 확인과 Draft PR#4 검토·병합 대기. 코드 `5ef63ed`, GitHub CI `45317198563` 전체 성공(코드/보안·타입·대비·의존성·빌드·전체시험·PostgreSQL). 로컬 최종319개 모두 통과(직렬, 시험 시간 제한 유지). 개발 승인은 실제 수집·법무·보관/파기·운영 키 책임 승인을 대신하지 않음. 기존 `.data/pglite-1-1` DB는 변경하지 않는다. 1-4 시작 전 증명서 직인·퇴사자 대행 확인 결정을 일괄 확인. 1-5 다음에1-5b 본격 UX 디자인.
+  0. 기반 보완・1-3의 실제 수집/출시 전 외부 계약·수집 근거·법무·보관/파기·운영 키 책임 확정은 별도다. 운영 앱 DB는 아직 PGlite이며 실제 PostgreSQL 운영 전환은1-10이다.
+  1. 1-4 코드/문서 커밋·푸시 → PR#5의 계획 전용 설명을 구현/검증 내용으로 갱신 → CI 확인 → 사용자 확인/검토. 실제 운영 프록시·동일PG 다중 앱·스케줄러·고객 직인/법무는 별도 미확정. 기존 `.data/pglite-1-1` 및1-3 DB 유지.1-5 다음에1-5b 본격 UX 디자인.
   2. 현재 deps:check 취약점0건. PGlite0.6.0 메이저 업데이트는 별도 검토. TypeScript7은 main/PR#1에서 이미 반영되어 유지. exceljs 새 판이 나오면 올림.
 - 시험 메모(2026-11-13): 전체 시험은 이 PC에서 개발 서버·브라우저를 켠 채 돌리면 메모리 부족으로 60초 시간 초과가 연쇄로 난다. 서버·브라우저를 끄고 `--maxWorkers=2`로 돌리면 약 11분(`.data/test-*.log`). 엑셀 저장은 `migration/workbook-output.ts`의 `writeWorkbook`을 쓴다.
 - 운영 도구(2026-11-01, Claude Code 다시 시작 뒤부터 사용): 세션 시작은 `/start-session`, 세부 작업 마무리는 `/finish-task`(검사 → `security-prd-reviewer` 독립 검토 → 기록 4곳 → 커밋). 커밋 전 훅(`.githooks/pre-commit`)이 check·typecheck를 돌림. GitHub 자동 시험 `.github/workflows/ci.yml`. 조사는 `external-decision-researcher`(외부 결정 비교표), `ux-reference-researcher`(1-5b). 화면 확인은 Playwright MCP(창 크기 조절·PDF 저장 가능). 이 프로젝트에서는 claude.ai 연결 도구(Google·Notion 등)와 동기화 플러그인을 꺼 둠(`.claude/settings.local.json`, 이 PC 전용). GitHub는 MCP 대신 이미 로그인된 `gh` 명령으로 자동 시험 결과·이슈를 본다(`gh run list --workflow ci.yml`).
 - 개발 메모:
+  - 증명서: `src/modules/hris/certificates/`(서버index.ts/화면client.ts), `/hris/certificates`·`/certificate-verify`. 승인 설계 `docs/phase1-4-plan.md`, 운영/신뢰프록시/공유제한 `docs/certificate-operations.md`. 카드와 문서/직인 모두 기존 `record:keys rotate/verify` 대상. 별도합성DB `.data/pglite-certificates-ui-20261124-r3`; 계정 `.data/certificate-ui.json`, 합성키/프록시 `.data/certificate-ui-env.json`(출력/Git금지). 확인용 앱3100·로컬합성프록시3101 실행 중. 전사HR `hr@c1-b0ff41dc.test`, 본인 `a1@c1-b0ff41dc.test`, 관리자 `admin@c1-b0ff41dc.test`(fixture PASSWORD). 공개 확인은3101/certificate-verify 사용. 브라우저/PDF 결과 `.data/certificate-*`, 전체시험 `.data/test-1-4-final-r2.log`.
   - 인사기록카드: `src/modules/hris/`(브라우저 공개창구 `client.ts`, 서버 `index.ts`), `/hris`·`/settings/record-cards`. 키 설정은 env.ts의 `recordKeys`만 사용. `npm run record:keys -- rotate/verify <고객사-ID>`, 운영 절차 `docs/record-card-keys.md`. 실제 키/개인정보는 사용하지 않았다. 확인용 별도 합성 DB `.data/pglite-records-ui-20261124-r2`, 시험 키는 `.data/record-ui-env.json`(출력·Git 추가 금지). 서버는3100번에서 실행 중. 합성계정 전사HR `hr@c1-b9211cdb.test`, 관리자 `admin@c1-b9211cdb.test`, 본인 `a1@c1-b9211cdb.test`(비밀번호는 fixture PASSWORD). 브라우저 시험 `.data/record-ui.cjs`, 결과 `.data/record-ui-results.json`, 최종모바일/no-store확인 `.data/record-ui-smoke.cjs`, 전체시험 `.data/test-1-3-final-serial.log`.
   - 실행: `npm run dev`, 테스트: `npm test`, 타입 검사: `npm run typecheck`, 코드 검사: `npm run check`
   - 개발 DB: `npm run db:migrate`, 샘플 회사: `npm run db:seed` (인원 지정: `npm run db:seed -- 1000`)

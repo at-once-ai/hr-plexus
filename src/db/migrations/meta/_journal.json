@@ -113,6 +113,20 @@
       "when": 1795482432336,
       "tag": "0015_hr_record_policies",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1795498130685,
+      "tag": "0016_hr_certificates",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795498145948,
+      "tag": "0017_hr_certificate_policies",
+      "breakpoints": true
     }
   ]
 }
