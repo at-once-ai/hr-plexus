@@ -10,6 +10,48 @@ export class EnvError extends Error {
 
 type Source = Record<string, string | undefined>;
 
+// 운영사 키는 HRIS와 별도 변수/키 수명으로 관리한다(PRD14.11).
+export function operatorKeys(source: Source = process.env): RecordKeys {
+  try {
+    return recordKeys({
+      HRIS_ACTIVE_KEY_VERSION: source.OPERATOR_ACTIVE_KEY_VERSION,
+      HRIS_ENCRYPTION_KEYS: source.OPERATOR_ENCRYPTION_KEYS,
+    });
+  } catch {
+    throw new EnvError(["OPERATOR_ACTIVE_KEY_VERSION", "OPERATOR_ENCRYPTION_KEYS"]);
+  }
+}
+
+export function operatorNetworkConfig(source: Source = process.env) {
+  const names = ["OPERATOR_PROXY_TOKEN", "OPERATOR_RATE_LIMIT_KEY"] as const;
+  const values = names.map((name) => source[name] ?? "");
+  if (
+    !values.every(
+      (s) =>
+        /^[A-Za-z0-9+/]{43}=$/.test(s) &&
+        Buffer.from(s, "base64").length === 32 &&
+        Buffer.from(s, "base64").toString("base64") === s,
+    )
+  )
+    throw new EnvError([...names]);
+  return { proxyToken: values[0], rateKey: Buffer.from(values[1], "base64") };
+}
+
+export function operatorOrigin(source: Source = process.env): string | null {
+  const value = source.OPERATOR_ORIGIN;
+  if (!value) {
+    if (isProduction(source)) throw new EnvError(["OPERATOR_ORIGIN"]);
+    return null;
+  }
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.origin !== value) throw new Error();
+    return url.origin;
+  } catch {
+    throw new EnvError(["OPERATOR_ORIGIN"]);
+  }
+}
+
 export function certificateVerificationConfig(source: Source = process.env) {
   const proxyToken = source.CERTIFICATE_VERIFY_PROXY_TOKEN ?? "";
   const rate = source.CERTIFICATE_RATE_LIMIT_KEY ?? "";
