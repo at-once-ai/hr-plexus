@@ -420,7 +420,7 @@ export async function operatorPostgresCases(db: Db, blockedRace: Race, coreTenan
     .select()
     .from(auditLogs)
     .where(
-      sql`${auditLogs.tenantId} = ${opened.tenantId} and ${auditLogs.action} = 'account.invite.send'`,
+      sql`${auditLogs.tenantId} = ${opened.tenantId} and ${auditLogs.action} = 'account.invite.send' and ${auditLogs.detail}->>'reason' = ${resetReason}`,
     );
   assert.ok(resetLog);
   assert.equal(JSON.stringify(resetLog).includes(opened.adminEmail), false);
@@ -430,9 +430,11 @@ export async function operatorPostgresCases(db: Db, blockedRace: Race, coreTenan
     .where(eq(operatorActionRequests.requestKey, resetKey));
   assert.deepEqual(resetRequest.result, { status: "already_processed" });
   assert.equal(JSON.stringify(resetRequest).includes(issued.token), false);
-  const [tokenRecord] = await db.execute(
-    sql`select token_hash from auth_email_tokens where user_id = ${opened.adminUserId} and purpose = 'invite' order by created_at desc limit 1`,
-  ).then((result) => result.rows as { token_hash: string }[]);
+  const [tokenRecord] = await db
+    .execute(
+      sql`select token_hash from auth_email_tokens where user_id = ${opened.adminUserId} and purpose = 'invite' order by created_at desc limit 1`,
+    )
+    .then((result) => result.rows as { token_hash: string }[]);
   assert.notEqual(tokenRecord.token_hash, issued.token);
   assert.match(tokenRecord.token_hash, /^[a-f0-9]{64}$/);
   await consumeEmailToken(db, {
@@ -440,7 +442,10 @@ export async function operatorPostgresCases(db: Db, blockedRace: Race, coreTenan
     purpose: "invite",
     password: "first-admin-password-77",
   });
-  const [endedAfterUse] = await db.select().from(sessions).where(eq(sessions.id, customerSessionId));
+  const [endedAfterUse] = await db
+    .select()
+    .from(sessions)
+    .where(eq(sessions.id, customerSessionId));
   assert.ok(endedAfterUse.endedAt);
   const duplicateName = `PG 합성 중복 표시 ${randomUUID()}`;
   await db.insert(tenants).values({
