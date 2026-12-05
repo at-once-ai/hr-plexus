@@ -212,7 +212,7 @@ export class OperatorAuthentication {
       const kind = user.mustChangePassword || !user.secret ? "enroll" : "login";
       const { token } = await this.createSession(tx, user, kind, now);
       await this.audit(tx, "operator.auth.password", now, user.id);
-      return { token, stage: kind };
+      return { token, stage: kind, passwordChangeRequired: Boolean(user.mustChangePassword) };
     });
   }
 
