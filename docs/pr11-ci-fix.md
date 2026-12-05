@@ -21,6 +21,6 @@
 - 전체 Vitest: 35개 파일 372개 모두 통과(831.67초). 로그 `.data/pr11-vitest.log`.
 - 운영 빌드: 독립 `npm ci` 설치와 동일 소스 복사본에서 `npm run build` 통과. 최초 시도는 worktree 외부 node_modules junction 해석 제한으로 실패했고 코드 수정 없이 독립 설치로 해결했다. 로그 `.data/pr11-build-independent.log`.
 - 의존성 검사: 심각0·높음0·보통6(기존 ExcelJS 전이 의존성 PRD14.6 예외).
-- GitHub CI: 수정 커밋 푸시 후 확인 예정.
+- GitHub CI: 최신 커밋 `f7531b272f1a55cb71980b1a1acacc319f711f3b`에서 전체 검사·시험과 PostgreSQL 격리/동시성 작업 모두 통과. 실행 [47524109378](https://github.com/at-once-ai/hr-plexus/actions/runs/47524109378).
 
 실제 SES 발송, 브라우저 확인, 1-6 전체 기능의 출시 승인은 이 CI 수정의 완료 범위가 아니다. PR은 자동 병합하지 않는다.
