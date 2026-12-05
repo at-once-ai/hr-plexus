@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 type Entry = {
@@ -43,16 +42,13 @@ export function OperatorAudit() {
   }, [load]);
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   return (
-    <main className="page">
+    <main className="page wide">
       <header className="page-head">
         <div>
           <p className="eyebrow">HR PLEXUS · OPERATOR</p>
           <h1>운영사 감사</h1>
           <p>추가 전용 · 50건씩 · 내보내기 없음. 이 화면의 열람도 기록됩니다.</p>
         </div>
-        <Link className="btn secondary" href="/operator">
-          고객사로
-        </Link>
       </header>
       {error && (
         <p className="alert" role="alert">
