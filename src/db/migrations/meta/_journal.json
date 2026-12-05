@@ -148,6 +148,13 @@
       "when": 1796424904495,
       "tag": "0020_operator_tenant_list",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796500000000,
+      "tag": "0021_operator_tenant_metrics",
+      "breakpoints": true
     }
   ]
 }

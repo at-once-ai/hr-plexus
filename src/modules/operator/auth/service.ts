@@ -46,6 +46,9 @@ export type OperatorTenantListItem = {
   today: string;
   status: OperatorTenantStatus;
   modules: string[];
+  headcount: number;
+  accounts: number;
+  creditsThisMonth: number;
 };
 export type OperatorTenantList = {
   items: OperatorTenantListItem[];
@@ -209,7 +212,7 @@ export class OperatorAuthentication {
       const kind = user.mustChangePassword || !user.secret ? "enroll" : "login";
       const { token } = await this.createSession(tx, user, kind, now);
       await this.audit(tx, "operator.auth.password", now, user.id);
-      return { token, stage: kind };
+      return { token, stage: kind, passwordChangeRequired: Boolean(user.mustChangePassword) };
     });
   }
 
@@ -447,8 +450,7 @@ export class OperatorAuthentication {
     });
   }
 
-  // 첫 웹 조회 경계: 고객사 설정·구독 상태만 DB 제한 함수에서 반환한다.
-  // 사원/계정/크레딧/감사 등 업무 행은 조회하지 않는다.
+  // 인증 후 목록 함수와 별도 집계 함수만 호출한다. 인사·계정·크레딧 원본 행은 응답하지 않는다.
   async listTenants(
     token: string,
     filter: OperatorTenantListFilter = {},
@@ -469,9 +471,13 @@ export class OperatorAuthentication {
       throw fail();
     return this.withSession(token, async (tx) => {
       const result = await tx.execute(sql`
-        select tenant_id, name, opened_on::text, timezone, tenant_today::text,
-          status, modules, total_count
-        from operator_list_tenants(${search}, ${status}, ${(page - 1) * 50}, 50)
+        select t.tenant_id, t.name, t.opened_on::text, t.timezone, t.tenant_today::text,
+          t.status, t.modules, t.total_count,
+          m.headcount, m.account_count, m.credits_this_month
+        from operator_list_tenants(${search}, ${status}, ${(page - 1) * 50}, 50) t
+        left join lateral (
+          select * from operator_tenant_metrics(t.tenant_id) where t.tenant_id is not null
+        ) m on true
       `);
       const rows = result.rows as {
         tenant_id: string | null;
@@ -482,6 +488,9 @@ export class OperatorAuthentication {
         status: OperatorTenantStatus;
         modules: ModuleCode[];
         total_count: number | string;
+        headcount: number | string | null;
+        account_count: number | string | null;
+        credits_this_month: number | string | null;
       }[];
       const items = rows.flatMap((row) =>
         row.tenant_id === null
@@ -495,6 +504,9 @@ export class OperatorAuthentication {
                 today: row.tenant_today,
                 status: row.status,
                 modules: row.modules.map(moduleLabel),
+                headcount: Number(row.headcount ?? 0),
+                accounts: Number(row.account_count ?? 0),
+                creditsThisMonth: Number(row.credits_this_month ?? 0),
               },
             ],
       );
