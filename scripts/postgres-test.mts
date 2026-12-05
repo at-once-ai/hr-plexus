@@ -33,6 +33,7 @@ import {
   startSubscription,
 } from "@/modules/subscription";
 import { setupAuthCompany, TODAY } from "@/test/auth-fixture";
+import { operatorPostgresCases } from "./operator-postgres-cases.mjs";
 
 async function oneSucceeds(jobs: Promise<unknown>[], reason: RegExp) {
   const results = await Promise.allSettled(jobs);
@@ -659,6 +660,7 @@ try {
   console.log(
     "실제 PostgreSQL 격리·동시성25종 통과(기반11+카드5+증명서9, 퇴사/소속변경 경계 조회 및 구독종료 경쟁 추가 확인)",
   );
+  await operatorPostgresCases(db, blockedRace);
 } finally {
   await pool.end();
 }
