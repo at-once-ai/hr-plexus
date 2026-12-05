@@ -8,3 +8,10 @@ export class OperatorError extends Error {
     this.name = "OperatorError";
   }
 }
+
+export class OperatorActionError extends Error {
+  constructor(message = "요청 상태가 바뀌었습니다. 내용을 다시 확인하세요.") {
+    super(message);
+    this.name = "OperatorActionError";
+  }
+}

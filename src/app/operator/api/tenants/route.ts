@@ -2,7 +2,7 @@ import { OperatorRequestError, operatorApi, operatorCookieToken } from "../share
 
 export const dynamic = "force-dynamic";
 
-const STATUSES = ["all", "active", "scheduled", "inactive", "preparing"] as const;
+const STATUSES = ["all", "active", "scheduled", "inactive", "preparing", "archived"] as const;
 
 export async function GET(request: Request) {
   return operatorApi(request, false, async (auth) => {

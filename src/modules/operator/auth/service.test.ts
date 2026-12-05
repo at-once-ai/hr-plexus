@@ -1,15 +1,21 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { TOTP } from "otpauth";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { operatorKeys, operatorNetworkConfig, operatorOrigin } from "@/config/env";
 import * as schema from "@/db/schema";
 import { tenants } from "@/db/tenants";
-import { moduleSubscriptions } from "@/modules/subscription/schema";
+import { auditLogs, sessions, users } from "@/modules/auth/schema";
+import { organizations, orgFacts } from "@/modules/core-hr/schema";
+import { events } from "@/modules/events/schema";
+import { openTenant } from "@/modules/operator/tenants";
+import { creditUsages, moduleSubscriptions } from "@/modules/subscription/schema";
 import { createTestDb } from "@/test/db";
 import {
+  operatorActionRequests,
+  operatorAnnouncements,
   operatorAudit,
   operatorRateLimits,
   operatorRecoveryCodes,
@@ -93,6 +99,9 @@ describe("운영사 전용 인증 경계", () => {
       sql`select * from operator_recovery_codes`,
       sql`select * from operator_rate_limits`,
       sql`select * from operator_audit`,
+      sql`select * from operator_action_requests`,
+      sql`select * from operator_announcements`,
+      sql`select * from operator_announcement_requests`,
       sql`delete from operator_users`,
       sql`insert into operator_audit(action, created_at) values ('fake', now())`,
     ])
@@ -118,6 +127,18 @@ describe("운영사 전용 인증 경계", () => {
       db.transaction(async (tx) => {
         await tx.execute(sql`set local role operator_auth`);
         await tx.execute(sql`select * from tenants`);
+      }),
+    ).rejects.toMatchObject({ cause: { code: "42501" } });
+    await expect(
+      db.transaction(async (tx) => {
+        await tx.execute(sql`set local role operator_auth`);
+        await tx.execute(sql`select * from module_subscriptions`);
+      }),
+    ).rejects.toMatchObject({ cause: { code: "42501" } });
+    await expect(
+      db.transaction(async (tx) => {
+        await tx.execute(sql`set local role operator_subscription_reader`);
+        await tx.execute(sql`select basis from module_subscriptions`);
       }),
     ).rejects.toMatchObject({ cause: { code: "42501" } });
     for (const query of [
@@ -201,8 +222,545 @@ describe("운영사 전용 인증 경계", () => {
       creditsThisMonth: 0,
     });
     expect(JSON.stringify(found)).not.toMatch(/email|empNo|employeeId|usage|audit|basis|password/i);
+    const periods = await f.auth.listTenantSubscriptions(session.token, ids[0]);
+    expect(periods).toEqual([
+      {
+        id: expect.any(String),
+        module: "hris",
+        startDate: "2000-01-01",
+        endDate: null,
+        version: 1,
+      },
+      { id: expect.any(String), module: "attendance", startDate: today, endDate: null, version: 1 },
+    ]);
+    expect(JSON.stringify(periods)).not.toMatch(/basis|tenant|email|employee|user|credit/i);
+    await expect(
+      f.auth.listTenantSubscriptions(session.token, "not-a-tenant-id"),
+    ).rejects.toThrow();
+    await expect(f.auth.listTenantSubscriptions("invalid-token", ids[0])).rejects.toThrow();
     await expect(f.auth.listTenants(session.token, { page: 0 })).rejects.toThrow();
     await expect(f.auth.listTenants(session.token, { search: "x".repeat(101) })).rejects.toThrow();
+  });
+
+  test("중요 구독 변경은 재인증·고객사 시스템 문맥·양쪽 감사와 한 트랜잭션으로 처리한다", async () => {
+    const f = await fixture();
+    const enrolled = await f.enroll();
+    const tenantId = randomUUID();
+    await db
+      .insert(tenants)
+      .values({ id: tenantId, name: "합성 구독 변경", timezone: "Asia/Seoul" });
+    const { rows } = await db.execute(
+      sql`select (now() at time zone 'Asia/Seoul')::date::text as today`,
+    );
+    const today = (rows[0] as { today: string }).today;
+    const requestKey = randomUUID();
+    const input = {
+      module: "hris",
+      startDate: today,
+      endDate: null,
+      basis: "합성 계약 참조",
+      expectedVersion: 0,
+    };
+    await expect(
+      f.auth.startTenantSubscription(enrolled.token, tenantId, requestKey, input),
+    ).rejects.toThrow();
+    f.tick(30_000);
+    const reauth = await f.auth.reauthenticate(
+      enrolled.token,
+      password,
+      f.code(enrolled.secret),
+      f.headers,
+    );
+    const result = await f.auth.startTenantSubscription(reauth.token, tenantId, requestKey, input);
+    await expect(
+      f.auth.startTenantSubscription(reauth.token, tenantId, requestKey, input),
+    ).resolves.toEqual(result);
+    await expect(
+      f.auth.startTenantSubscription(reauth.token, tenantId, requestKey, {
+        ...input,
+        basis: "다른 요청 본문",
+      }),
+    ).rejects.toThrow();
+    const concurrentKey = randomUUID();
+    const concurrentInput = {
+      ...input,
+      module: "attendance",
+      endDate: today,
+      basis: "동시 중복 제출",
+    };
+    const [concurrentA, concurrentB] = await Promise.all([
+      f.auth.startTenantSubscription(reauth.token, tenantId, concurrentKey, concurrentInput),
+      f.auth.startTenantSubscription(reauth.token, tenantId, concurrentKey, concurrentInput),
+    ]);
+    expect(concurrentA).toEqual(concurrentB);
+    expect(await db.select().from(events).where(eq(events.changeId, concurrentA.id))).toHaveLength(
+      1,
+    );
+    expect(result.id).toEqual(expect.any(String));
+    const [period] = await db
+      .select()
+      .from(moduleSubscriptions)
+      .where(eq(moduleSubscriptions.id, result.id));
+    expect(period).toMatchObject({ tenantId, module: "hris", startDate: today });
+    const [event] = await db.select().from(events).where(eq(events.changeId, result.id));
+    expect(event).toMatchObject({ tenantId, kind: "subscription", status: "emitted" });
+    const [tenantAudit] = await db
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.targetId, result.id));
+    expect(tenantAudit).toMatchObject({
+      tenantId,
+      action: "subscription.start",
+      detail: {
+        operator: true,
+        operatorId: expect.any(String),
+        operatorWorkId: expect.any(String),
+      },
+    });
+    const tenantAuditDetail = tenantAudit.detail as Record<string, unknown>;
+    const [operatorEntry] = await db
+      .select()
+      .from(operatorAudit)
+      .where(eq(operatorAudit.id, tenantAuditDetail.operatorWorkId as string));
+    expect(operatorEntry).toMatchObject({
+      actorId: expect.any(String),
+      action: "operator.subscription.start",
+      targetId: tenantId,
+    });
+    const changed = await f.auth.changeTenantSubscriptionEndDate(
+      reauth.token,
+      tenantId,
+      randomUUID(),
+      {
+        subscriptionId: result.id,
+        endDate: today,
+        reason: "합성 기간 변경",
+        expectedVersion: 1,
+      },
+    );
+    expect(changed).toEqual({ ok: true });
+    const [updatedPeriod] = await db
+      .select()
+      .from(moduleSubscriptions)
+      .where(eq(moduleSubscriptions.id, result.id));
+    expect(updatedPeriod).toMatchObject({ endDate: today, version: 2 });
+    await expect(
+      f.auth.changeTenantSubscriptionEndDate(reauth.token, tenantId, randomUUID(), {
+        subscriptionId: result.id,
+        endDate: today,
+        reason: "오래된 화면",
+        expectedVersion: 1,
+      }),
+    ).rejects.toThrow();
+
+    const tomorrowDate = new Date(`${today}T00:00:00Z`);
+    tomorrowDate.setUTCDate(tomorrowDate.getUTCDate() + 1);
+    const tomorrow = tomorrowDate.toISOString().slice(0, 10);
+    const reservation = await f.auth.startTenantSubscription(reauth.token, tenantId, randomUUID(), {
+      module: "attendance",
+      startDate: tomorrow,
+      basis: "합성 예약",
+      expectedVersion: 0,
+    });
+    await expect(
+      f.auth.cancelTenantSubscriptionReservation(reauth.token, tenantId, randomUUID(), {
+        subscriptionId: reservation.id,
+        reason: "합성 예약 취소",
+        expectedVersion: 1,
+      }),
+    ).resolves.toEqual({ ok: true });
+    const [cancelledEvent] = await db
+      .select()
+      .from(events)
+      .where(eq(events.changeId, reservation.id));
+    expect(cancelledEvent.status).toBe("void");
+    await expect(
+      f.auth.startTenantSubscription(reauth.token, randomUUID(), randomUUID(), {
+        module: "hris",
+        startDate: today,
+        basis: "롤백 시험",
+      }),
+    ).rejects.toThrow();
+  });
+
+  test("첫 관리자만 재발급하고 비밀번호 원문을 저장하거나 재표시하지 않는다", async () => {
+    const f = await fixture();
+    const enrolled = await f.enroll();
+    f.tick(30_000);
+    const reauth = await f.auth.reauthenticate(
+      enrolled.token,
+      password,
+      f.code(enrolled.secret),
+      f.headers,
+    );
+    const opened = await openTenant(db, {
+      name: "합성 첫 관리자 재발급",
+      adminEmail: `${randomUUID()}@reset.test`,
+      timezone: "Asia/Seoul",
+      confirmDuplicateName: true,
+    });
+    const sessionId = randomUUID();
+    const sessionNow = new Date("2026-12-05T00:00:00Z");
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`select set_config('app.tenant_id', ${opened.tenantId}, true)`);
+      await tx.execute(sql`select set_config('app.actor', 'system', true)`);
+      await tx.execute(sql`set local role app_user`);
+      await tx.insert(sessions).values({
+        id: sessionId,
+        userId: opened.adminUserId,
+        tokenHash: "a".repeat(64),
+        createdAt: sessionNow,
+        lastSeenAt: sessionNow,
+      });
+    });
+    const requestKey = randomUUID();
+    const reason = "합성 운영 확인 요청";
+    const issued = await f.auth.resetTenantFirstAdminPassword(
+      reauth.token,
+      opened.tenantId,
+      requestKey,
+      reason,
+    );
+    expect(issued.status).toBe("issued");
+    if (issued.status !== "issued") throw new Error("임시 비밀번호 발급 시험 실패");
+    expect(issued.temporaryPassword).not.toBe(opened.temporaryPassword);
+    const [admin] = await db.select().from(users).where(eq(users.id, opened.adminUserId));
+    expect(admin).toMatchObject({ mustChangePassword: true, employeeId: null, disabledAt: null });
+    expect(admin.passwordHash).not.toBe(issued.temporaryPassword);
+    const [endedSession] = await db.select().from(sessions).where(eq(sessions.id, sessionId));
+    expect(endedSession.endedAt).not.toBeNull();
+    const [resetAudit] = await db
+      .select()
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.targetId, opened.adminUserId),
+          eq(auditLogs.action, "account.reset_password"),
+        ),
+      );
+    expect(resetAudit).toMatchObject({
+      action: "account.reset_password",
+      detail: {
+        operator: true,
+        reason,
+        operatorId: expect.any(String),
+        operatorWorkId: expect.any(String),
+      },
+    });
+    expect(JSON.stringify(resetAudit)).not.toContain(opened.adminEmail);
+    const replay = await f.auth.resetTenantFirstAdminPassword(
+      reauth.token,
+      opened.tenantId,
+      requestKey,
+      reason,
+    );
+    expect(replay).toEqual({ status: "already_processed" });
+    const [storedRequest] = await db
+      .select()
+      .from(operatorActionRequests)
+      .where(eq(operatorActionRequests.requestKey, requestKey));
+    expect(JSON.stringify(storedRequest)).not.toContain(issued.temporaryPassword);
+    const resetAudits = await db
+      .select()
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.targetId, opened.adminUserId),
+          eq(auditLogs.action, "account.reset_password"),
+        ),
+      );
+    expect(resetAudits).toHaveLength(1);
+  });
+
+  test("고객사 표시 이름만 예상 버전·동명 경고 확인·양쪽 감사와 함께 변경한다", async () => {
+    const f = await fixture();
+    const enrolled = await f.enroll();
+    f.tick(30_000);
+    const reauth = await f.auth.reauthenticate(
+      enrolled.token,
+      password,
+      f.code(enrolled.secret),
+      f.headers,
+    );
+    const target = await openTenant(db, {
+      name: "합성 표시 이름 이전",
+      adminEmail: `${randomUUID()}@rename.test`,
+      timezone: "Asia/Seoul",
+      confirmDuplicateName: true,
+    });
+    await db.insert(tenants).values({
+      id: randomUUID(),
+      name: "합성 표시 이름 이후",
+      timezone: "Asia/Seoul",
+    });
+    const input = {
+      name: "합성 표시 이름 이후",
+      reason: "합성 명칭 변경 확인",
+      expectedVersion: 1,
+      confirmDuplicateName: false,
+    };
+    await expect(
+      f.auth.renameTenant(reauth.token, target.tenantId, randomUUID(), input),
+    ).rejects.toThrow("동명이인임을 확인한 뒤 다시 제출하세요.");
+    const requestKey = randomUUID();
+    const renamed = await f.auth.renameTenant(reauth.token, target.tenantId, requestKey, {
+      ...input,
+      confirmDuplicateName: true,
+    });
+    expect(renamed).toEqual({ name: input.name, version: 2, duplicateNameCount: 1 });
+    await expect(
+      f.auth.renameTenant(reauth.token, target.tenantId, requestKey, {
+        ...input,
+        confirmDuplicateName: true,
+      }),
+    ).resolves.toEqual(renamed);
+    await expect(
+      f.auth.renameTenant(reauth.token, target.tenantId, randomUUID(), {
+        ...input,
+        expectedVersion: 1,
+        confirmDuplicateName: true,
+      }),
+    ).rejects.toThrow("다른 요청에서 바뀌었습니다.");
+    const [tenant] = await db.select().from(tenants).where(eq(tenants.id, target.tenantId));
+    expect(tenant).toMatchObject({ name: input.name, nameVersion: 2 });
+    const [root] = await db
+      .select()
+      .from(organizations)
+      .where(eq(organizations.tenantId, target.tenantId));
+    const [rootName] = await db
+      .select()
+      .from(orgFacts)
+      .where(and(eq(orgFacts.orgId, root.id), eq(orgFacts.dimension, "name")));
+    expect(rootName.textValue).toBe("합성 표시 이름 이전");
+    const [renameAudit] = await db
+      .select()
+      .from(auditLogs)
+      .where(
+        and(eq(auditLogs.targetId, target.tenantId), eq(auditLogs.action, "tenant.name_change")),
+      );
+    expect(renameAudit).toMatchObject({
+      detail: {
+        before: "합성 표시 이름 이전",
+        after: input.name,
+        reason: input.reason,
+        duplicateNameCount: 1,
+        operator: true,
+        operatorId: expect.any(String),
+        operatorWorkId: expect.any(String),
+      },
+    });
+  });
+
+  test("크레딧 조회는 최소 건별 응답만 반환하고 정정은 원기록을 보존한다", async () => {
+    const f = await fixture();
+    const enrolled = await f.enroll();
+    f.tick(30_000);
+    const reauth = await f.auth.reauthenticate(
+      enrolled.token,
+      password,
+      f.code(enrolled.secret),
+      f.headers,
+    );
+    const tenant = await openTenant(db, {
+      name: "합성 크레딧 콘솔",
+      adminEmail: `${randomUUID()}@credits.test`,
+      timezone: "Asia/Seoul",
+      confirmDuplicateName: true,
+    });
+    const billingMonth = "2026-12-01";
+    const useId = randomUUID();
+    await db.insert(creditUsages).values({
+      id: useId,
+      tenantId: tenant.tenantId,
+      kind: "use",
+      module: "hris",
+      feature: "개인 이력서 비공개 원문",
+      credits: 12,
+      userId: tenant.adminUserId,
+      billingMonth,
+      occurredAt: new Date("2026-12-02T00:00:00Z"),
+    });
+    const listed = await f.auth.listTenantCredits(reauth.token, tenant.tenantId, "2026-12", 1);
+    expect(listed).toMatchObject({
+      month: "2026-12",
+      total: 1,
+      items: [
+        {
+          id: useId,
+          kind: "use",
+          module: "hris",
+          feature: "기타 기능",
+          credits: 12,
+          correctsId: null,
+        },
+      ],
+    });
+    expect(JSON.stringify(listed)).not.toMatch(/adminEmail|userId|reason|비공개 원문/i);
+    const key = randomUUID();
+    const corrected = await f.auth.correctTenantCredit(reauth.token, tenant.tenantId, key, {
+      usageId: useId,
+      credits: 5,
+      expectedRemaining: 12,
+      reason: "합성 크레딧 정정",
+    });
+    await expect(
+      f.auth.correctTenantCredit(reauth.token, tenant.tenantId, key, {
+        usageId: useId,
+        credits: 5,
+        expectedRemaining: 12,
+        reason: "합성 크레딧 정정",
+      }),
+    ).resolves.toEqual(corrected);
+    await expect(
+      f.auth.correctTenantCredit(reauth.token, tenant.tenantId, randomUUID(), {
+        usageId: useId,
+        credits: 1,
+        expectedRemaining: 12,
+        reason: "오래된 화면 정정 시도",
+      }),
+    ).rejects.toThrow("다른 요청에서 바로잡혔습니다");
+    const [original] = await db.select().from(creditUsages).where(eq(creditUsages.id, useId));
+    expect(original).toMatchObject({ kind: "use", credits: 12 });
+    const updated = await f.auth.listTenantCredits(reauth.token, tenant.tenantId, "2026-12", 1);
+    expect(updated.items).toHaveLength(2);
+    expect(updated.months).toContainEqual({
+      month: "2026-12",
+      module: "hris",
+      used: 12,
+      corrected: -5,
+      total: 7,
+    });
+  });
+
+  test("사용 흔적 없는 개통 초기 상태만 감사 보존 정리하고 로그인·구독 접근을 차단한다", async () => {
+    const f = await fixture();
+    const enrolled = await f.enroll();
+    f.tick(30_000);
+    const reauth = await f.auth.reauthenticate(
+      enrolled.token,
+      password,
+      f.code(enrolled.secret),
+      f.headers,
+    );
+    const opened = await openTenant(db, {
+      name: "합성 정리 보관 대상",
+      adminEmail: `${randomUUID()}@archive.test`,
+      timezone: "Asia/Seoul",
+      confirmDuplicateName: true,
+    });
+    const result = await f.auth.archiveTenant(
+      reauth.token,
+      opened.tenantId,
+      randomUUID(),
+      "합성 잘못 개통 확인",
+    );
+    expect(result.status).toBe("archived");
+    const [archived] = await db.select().from(tenants).where(eq(tenants.id, opened.tenantId));
+    expect(archived.archivedAt).toBeInstanceOf(Date);
+    const [admin] = await db.select().from(users).where(eq(users.id, opened.adminUserId));
+    expect(admin.disabledAt).toBeInstanceOf(Date);
+    const listing = await f.auth.listTenants(reauth.token, { search: opened.tenantId });
+    expect(listing.items[0]).toMatchObject({
+      status: "archived",
+      headcount: 0,
+      accounts: 0,
+      creditsThisMonth: 0,
+    });
+    await expect(f.auth.listTenantSubscriptions(reauth.token, opened.tenantId)).resolves.toEqual(
+      [],
+    );
+    const { rows: archivedLogin } = await db.execute(
+      sql`select * from auth_find_user(${opened.adminEmail})`,
+    );
+    expect(archivedLogin).toHaveLength(0);
+
+    const used = await openTenant(db, {
+      name: "합성 사용 흔적 보관 거부",
+      adminEmail: `${randomUUID()}@archive.test`,
+      timezone: "Asia/Seoul",
+      confirmDuplicateName: true,
+    });
+    await db.insert(moduleSubscriptions).values({
+      tenantId: used.tenantId,
+      module: "hris",
+      startDate: "2026-12-01",
+      basis: "합성 흔적",
+    });
+    await expect(
+      f.auth.archiveTenant(reauth.token, used.tenantId, randomUUID(), "합성 부적격 시험"),
+    ).rejects.toThrow("초기 흔적만 확인되어야");
+    const [stillActive] = await db.select().from(tenants).where(eq(tenants.id, used.tenantId));
+    expect(stillActive.archivedAt).toBeNull();
+  });
+
+  test("공지 초안은 멱등·재인증 게시/철회되고 게시본 내용은 불변이다", async () => {
+    const f = await fixture();
+    const enrolled = await f.enroll();
+    const draftKey = randomUUID();
+    const input = {
+      kind: "maintenance" as const,
+      title: "합성 점검 공지",
+      body: "인증 후 본문은 일반 텍스트로 표시됩니다.\n외부 링크나 실행 가능한 문법은 없습니다.",
+      maintenanceStart: "2026-12-10T01:00:00+09:00",
+      maintenanceEnd: "2026-12-10T02:00:00+09:00",
+    };
+    const draft = await f.auth.createAnnouncementDraft(enrolled.token, draftKey, input);
+    expect(draft).toMatchObject({
+      status: "draft",
+      version: 1,
+      title: input.title,
+      body: input.body,
+    });
+    expect(draft).not.toHaveProperty("createdBy");
+    await expect(f.auth.createAnnouncementDraft(enrolled.token, draftKey, input)).resolves.toEqual(
+      draft,
+    );
+    await expect(
+      f.auth.createAnnouncementDraft(enrolled.token, draftKey, { ...input, title: "다른 초안" }),
+    ).rejects.toThrow("다른 공지에 이미 사용");
+    f.tick(30_000);
+    const reauth = await f.auth.reauthenticate(
+      enrolled.token,
+      password,
+      f.code(enrolled.secret),
+      f.headers,
+    );
+    const published = await f.auth.publishAnnouncement(reauth.token, randomUUID(), {
+      announcementId: draft.id,
+      expectedVersion: 1,
+    });
+    expect(published).toMatchObject({ status: "published", version: 2, title: input.title });
+    await expect(
+      db
+        .update(operatorAnnouncements)
+        .set({ title: "게시 이후 수정" })
+        .where(eq(operatorAnnouncements.id, draft.id)),
+    ).rejects.toThrow();
+    await expect(
+      f.auth.publishAnnouncement(reauth.token, randomUUID(), {
+        announcementId: draft.id,
+        expectedVersion: 1,
+      }),
+    ).rejects.toThrow("버전이 바뀌었습니다");
+    const withdrawn = await f.auth.withdrawAnnouncement(reauth.token, randomUUID(), {
+      announcementId: draft.id,
+      expectedVersion: 2,
+    });
+    expect(withdrawn).toMatchObject({ status: "withdrawn", version: 3, body: input.body });
+    const list = await f.auth.listAnnouncements(reauth.token);
+    expect(list.items[0]).toMatchObject({ id: draft.id, status: "withdrawn", version: 3 });
+    expect(JSON.stringify(list)).not.toContain("createdBy");
+    const audit = await f.auth.listOperatorAudit(reauth.token, 1);
+    expect(audit.items.some((entry) => entry.action === "operator.audit.view")).toBe(true);
+    expect(audit.items.some((entry) => entry.action === "operator.announcement.publish")).toBe(
+      true,
+    );
+    await expect(
+      db.transaction(async (tx) => {
+        await tx.execute(sql`set local role app_user`);
+        await tx.execute(sql`select * from operator_announcements`);
+      }),
+    ).rejects.toMatchObject({ cause: { code: "42501" } });
   });
 
   test("최초 비밀번호 변경과 인증 앱 등록 전에는 업무 세션이 없다", async () => {

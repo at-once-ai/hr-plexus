@@ -93,6 +93,8 @@ export type StartInput = {
   module: string;
   startDate: string;
   endDate?: string | null;
+  // 새 기간은 버전 0 상태에서 한 번만 생성할 수 있다.
+  expectedVersion?: number;
   // 근거(계약 번호 등)
   basis: string;
 };
@@ -101,6 +103,8 @@ export type StartInput = {
 export async function startSubscription(tx: Tx, input: StartInput) {
   await requireOperator(tx, "subscription.start");
   await lockPeriods(tx);
+  if (input.expectedVersion !== undefined && input.expectedVersion !== 0)
+    throw new SubscriptionError("구독 상태가 바뀌었습니다. 새로고침 후 다시 확인하세요.");
   const module = checkModule(input.module);
   checkDate(input.startDate, "시작일");
   const endDate = input.endDate || null;
@@ -150,7 +154,12 @@ export async function startSubscription(tx: Tx, input: StartInput) {
 // 아직 끝나지 않은 기간만, 오늘 이후 날짜로만 바꾼다.
 export async function changeEndDate(
   tx: Tx,
-  input: { subscriptionId: string; endDate: string | null; reason: string },
+  input: {
+    subscriptionId: string;
+    endDate: string | null;
+    reason: string;
+    expectedVersion?: number;
+  },
 ) {
   await requireOperator(tx, "subscription.end_change");
   await lockPeriods(tx);
@@ -158,6 +167,10 @@ export async function changeEndDate(
   const endDate = input.endDate || null;
   if (endDate) checkDate(endDate, "종료일");
   const period = await getPeriod(tx, input.subscriptionId);
+  if (input.expectedVersion !== undefined && input.expectedVersion !== period.version)
+    throw new SubscriptionError(
+      "구독 기간이 다른 요청에서 바뀌었습니다. 새로고침 후 다시 확인하세요.",
+    );
   const today = await todayOf(tx);
   if (period.endDate !== null && period.endDate < today) {
     throw new SubscriptionError("이미 끝난 기간은 바꿀 수 없습니다. 다시 쓰려면 새 기간을 여세요.");
@@ -173,8 +186,10 @@ export async function changeEndDate(
   }
   await tx
     .update(moduleSubscriptions)
-    .set({ endDate })
-    .where(eq(moduleSubscriptions.id, period.id));
+    .set({ endDate, version: period.version + 1 })
+    .where(
+      and(eq(moduleSubscriptions.id, period.id), eq(moduleSubscriptions.version, period.version)),
+    );
   await recordAudit(tx, {
     action: "subscription.end_change",
     targetType: "subscription",
@@ -190,11 +205,18 @@ export async function changeEndDate(
 }
 
 // 운영사: 시작 전인 예약 취소(계약 무산 등)
-export async function cancelReservation(tx: Tx, input: { subscriptionId: string; reason: string }) {
+export async function cancelReservation(
+  tx: Tx,
+  input: { subscriptionId: string; reason: string; expectedVersion?: number },
+) {
   await requireOperator(tx, "subscription.cancel");
   await lockPeriods(tx);
   const reason = checkText(input.reason, "사유");
   const period = await getPeriod(tx, input.subscriptionId);
+  if (input.expectedVersion !== undefined && input.expectedVersion !== period.version)
+    throw new SubscriptionError(
+      "구독 기간이 다른 요청에서 바뀌었습니다. 새로고침 후 다시 확인하세요.",
+    );
   if (period.startDate <= (await todayOf(tx))) {
     throw new SubscriptionError(
       "이미 시작한 기간은 취소할 수 없습니다. 종료일을 앞당겨 해지하세요.",

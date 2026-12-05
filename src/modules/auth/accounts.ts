@@ -212,7 +212,11 @@ export async function unlockUser(tx: Tx, userId: string) {
 }
 
 // 임시 비밀번호 재발급: 한 번만 돌려주고, 다음 로그인 때 바꾸게 하며, 기존 세션은 모두 끝낸다.
-export async function resetPassword(tx: Tx, userId: string) {
+export async function resetPassword(
+  tx: Tx,
+  userId: string,
+  options: { includeEmailInAudit?: boolean; auditDetail?: Record<string, unknown> } = {},
+) {
   await lockTimeline(tx);
   await requirePermission(tx, "admin", {
     action: "account.reset_password",
@@ -236,7 +240,10 @@ export async function resetPassword(tx: Tx, userId: string) {
     action: "account.reset_password",
     targetType: "user",
     targetId: userId,
-    detail: { email: user.email },
+    detail: {
+      ...(options.includeEmailInAudit === false ? {} : { email: user.email }),
+      ...(options.auditDetail ?? {}),
+    },
   });
   return { temporaryPassword };
 }
