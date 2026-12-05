@@ -6,7 +6,11 @@ import { accountLinkEmail } from "./templates";
 describe("1-6 메일 공급자 경계", () => {
   it("개발/시험 기본값은 외부 발송 없는 mock이고 운영 기본값은 차단", async () => {
     expect(emailDeliveryConfig({ NODE_ENV: "test" }).mode).toBe("mock");
+    expect(emailDeliveryConfig({ NODE_ENV: "test", EMAIL_DELIVERY_MODE: "" }).mode).toBe("mock");
     expect(emailDeliveryConfig({ NODE_ENV: "production" }).mode).toBe("disabled");
+    expect(emailDeliveryConfig({ NODE_ENV: "production", EMAIL_DELIVERY_MODE: "" }).mode).toBe(
+      "disabled",
+    );
     await expect(
       sendEmail({ to: "recipient@example.test", subject: "test", text: "secret", html: "secret" }),
     ).resolves.toBe("mocked");

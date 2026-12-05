@@ -444,6 +444,7 @@ describe("운영사 전용 인증 경계", () => {
         and(
           eq(auditLogs.targetId, opened.adminUserId),
           eq(auditLogs.action, "account.invite.send"),
+          sql`${auditLogs.detail}->>'reason' = ${reason}`,
         ),
       );
     expect(inviteAudit).toMatchObject({

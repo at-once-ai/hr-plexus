@@ -56,7 +56,7 @@ export type EmailDeliveryMode = "mock" | "ses" | "disabled";
 
 export function emailDeliveryConfig(source: Source = process.env) {
   const production = isProduction(source);
-  const rawMode = source.EMAIL_DELIVERY_MODE ?? (production ? "disabled" : "mock");
+  const rawMode = source.EMAIL_DELIVERY_MODE?.trim() || (production ? "disabled" : "mock");
   if (rawMode !== "mock" && rawMode !== "ses" && rawMode !== "disabled") {
     throw new EnvError(["EMAIL_DELIVERY_MODE(형식 오류)"]);
   }

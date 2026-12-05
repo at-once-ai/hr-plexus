@@ -794,7 +794,7 @@ export class OperatorAuthentication {
       action,
       requestKey,
       requestHash,
-      async (tx, _actorId, _workId, now) => {
+      async (tx) => {
         const { rows } = await tx.execute(sql`
           select detail->>'adminUserId' as user_id
           from audit_logs
@@ -830,7 +830,7 @@ export class OperatorAuthentication {
         if (eligible.length !== 1)
           throw new OperatorActionError("고객사 관리자 계정 절차로 확인해 주세요.");
         const purpose = eligible[0].mustChangePassword ? "invite" : "reset";
-        const issued = await issueEmailToken(tx, userId, purpose, this.now());
+        const issued = await issueEmailToken(tx, userId, purpose);
         await recordAudit(tx, {
           action: purpose === "invite" ? "account.invite.send" : "password.reset.request",
           targetType: "user",
