@@ -7,7 +7,7 @@ import type { Db, Tx } from "@/db/client";
 import { tenants } from "@/db/tenants";
 import { lockTimeline } from "@/db/timeline-lock";
 import { LIMITS, tooLong } from "@/lib/input";
-import { passwordProblem, recordAudit, resetPassword } from "@/modules/auth";
+import { issueEmailToken, passwordProblem, recordAudit } from "@/modules/auth";
 import { userRoles, users } from "@/modules/auth/schema";
 import { type ModuleCode, moduleLabel } from "@/modules/subscription";
 import { correctCreditUsage } from "@/modules/subscription/credits";
@@ -777,7 +777,10 @@ export class OperatorAuthentication {
     tenantId: string,
     requestKey: string,
     reason: string,
-  ): Promise<{ status: "issued"; temporaryPassword: string } | { status: "already_processed" }> {
+  ): Promise<
+    | { status: "issued"; email: string; token: string; purpose: "invite" | "reset" }
+    | { status: "already_processed" }
+  > {
     const cleanReason = typeof reason === "string" ? reason.trim() : "";
     if (!cleanReason || tooLong(cleanReason, LIMITS.text))
       throw new OperatorActionError("사유를 확인하세요. 개인정보는 입력하지 마세요.");
@@ -791,7 +794,7 @@ export class OperatorAuthentication {
       action,
       requestKey,
       requestHash,
-      async (tx) => {
+      async (tx, _actorId, _workId, now) => {
         const { rows } = await tx.execute(sql`
           select detail->>'adminUserId' as user_id
           from audit_logs
@@ -807,7 +810,11 @@ export class OperatorAuthentication {
         const userId = (rows[0] as { user_id: string | null }).user_id;
         if (!userId) throw new OperatorActionError("처리 대상 계정을 확인할 수 없습니다.");
         const eligible = await tx
-          .select({ id: users.id })
+          .select({
+            id: users.id,
+            email: users.email,
+            mustChangePassword: users.mustChangePassword,
+          })
           .from(users)
           .innerJoin(userRoles, eq(userRoles.userId, users.id))
           .where(
@@ -822,11 +829,20 @@ export class OperatorAuthentication {
           .for("update");
         if (eligible.length !== 1)
           throw new OperatorActionError("고객사 관리자 계정 절차로 확인해 주세요.");
-        const reset = await resetPassword(tx, userId, {
-          includeEmailInAudit: false,
-          auditDetail: { operator: true, reason: cleanReason },
+        const purpose = eligible[0].mustChangePassword ? "invite" : "reset";
+        const issued = await issueEmailToken(tx, userId, purpose, this.now());
+        await recordAudit(tx, {
+          action: purpose === "invite" ? "account.invite.send" : "password.reset.request",
+          targetType: "user",
+          targetId: userId,
+          detail: { operator: true, reason: cleanReason },
         });
-        return { status: "issued" as const, temporaryPassword: reset.temporaryPassword };
+        return {
+          status: "issued" as const,
+          email: eligible[0].email,
+          token: issued.token,
+          purpose,
+        };
       },
       () => ({ status: "already_processed" }),
     );
@@ -1092,7 +1108,8 @@ export class OperatorAuthentication {
           organizations: 1,
           org_facts: 3,
           changes: 1,
-          audits: 4,
+          // Opening tenant, account creation, invitation issue, root organization, and bootstrap events.
+          audits: 5,
           credits: 0,
         };
         if (Object.entries(expected).some(([key, value]) => Number(counts[key]) !== value))
@@ -1165,17 +1182,19 @@ export class OperatorAuthentication {
         const allowedAudit = new Set([
           "tenant.open",
           "account.create",
+          "account.invite.send",
           "role.assign",
           "change.create",
         ]);
         if (
-          auditRows.length !== 4 ||
+          auditRows.length !== 5 ||
           auditRows.some((raw) => !allowedAudit.has((raw as { action: string }).action))
         )
           throw new OperatorActionError("허용된 개통 감사 외 이력이 있어 정리 보관할 수 없습니다.");
         const expectedAuditTargets = new Map([
           ["tenant.open", { type: "tenant", id: tenantId }],
           ["account.create", { type: "user", id: opening.admin_user_id }],
+          ["account.invite.send", { type: "user", id: opening.admin_user_id }],
           ["role.assign", { type: "user", id: opening.admin_user_id }],
         ]);
         const { rows: openingChanges } = await tx.execute(sql`

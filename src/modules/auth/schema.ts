@@ -76,6 +76,26 @@ export const sessions = pgTable(
   (t) => [uniqueIndex("sessions_token").on(t.tokenHash)],
 );
 
+export const emailTokens = pgTable(
+  "auth_email_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    purpose: text("purpose").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("auth_email_tokens_hash").on(t.tokenHash),
+    index("auth_email_tokens_user_purpose").on(t.userId, t.purpose, t.createdAt),
+  ],
+);
+
 // 감사 로그(PRD 14.4-10). 앱은 추가만 할 수 있다(고치기·지우기 권한 없음).
 export const auditLogs = pgTable(
   "audit_logs",

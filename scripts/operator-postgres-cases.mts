@@ -5,6 +5,7 @@ import { TOTP } from "otpauth";
 import { operatorKeys, operatorNetworkConfig } from "@/config/env";
 import type { Db, Tx } from "@/db/client";
 import { tenants } from "@/db/tenants";
+import { consumeEmailToken } from "@/modules/auth";
 import { auditLogs, sessions, users } from "@/modules/auth/schema";
 import { headcountAsOf, withTenant } from "@/modules/core-hr";
 import { organizations, orgFacts } from "@/modules/core-hr/schema";
@@ -397,8 +398,9 @@ export async function operatorPostgresCases(db: Db, blockedRace: Race, coreTenan
     resetReason,
   );
   assert.equal(issued.status, "issued");
-  if (issued.status !== "issued") throw new Error("첫 관리자 임시 비밀번호 시험 실패");
-  assert.notEqual(issued.temporaryPassword, opened.temporaryPassword);
+  if (issued.status !== "issued") throw new Error("첫 관리자 이메일 링크 시험 실패");
+  assert.match(issued.token, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(issued.purpose, "invite");
   const replay = await auth.resetTenantFirstAdminPassword(
     passwordResetReauth.token,
     opened.tenantId,
@@ -408,17 +410,17 @@ export async function operatorPostgresCases(db: Db, blockedRace: Race, coreTenan
   assert.deepEqual(replay, { status: "already_processed" });
   const [resetUser] = await db.select().from(users).where(eq(users.id, opened.adminUserId));
   assert.equal(resetUser.mustChangePassword, true);
-  assert.notEqual(resetUser.passwordHash, issued.temporaryPassword);
+  assert.notEqual(resetUser.passwordHash, issued.token);
   const [endedCustomerSession] = await db
     .select()
     .from(sessions)
     .where(eq(sessions.id, customerSessionId));
-  assert.ok(endedCustomerSession.endedAt);
+  assert.equal(endedCustomerSession.endedAt, null);
   const [resetLog] = await db
     .select()
     .from(auditLogs)
     .where(
-      sql`${auditLogs.tenantId} = ${opened.tenantId} and ${auditLogs.action} = 'account.reset_password'`,
+      sql`${auditLogs.tenantId} = ${opened.tenantId} and ${auditLogs.action} = 'account.invite.send'`,
     );
   assert.ok(resetLog);
   assert.equal(JSON.stringify(resetLog).includes(opened.adminEmail), false);
@@ -427,7 +429,19 @@ export async function operatorPostgresCases(db: Db, blockedRace: Race, coreTenan
     .from(operatorActionRequests)
     .where(eq(operatorActionRequests.requestKey, resetKey));
   assert.deepEqual(resetRequest.result, { status: "already_processed" });
-  assert.equal(JSON.stringify(resetRequest).includes(issued.temporaryPassword), false);
+  assert.equal(JSON.stringify(resetRequest).includes(issued.token), false);
+  const [tokenRecord] = await db.execute(
+    sql`select token_hash from auth_email_tokens where user_id = ${opened.adminUserId} and purpose = 'invite' order by created_at desc limit 1`,
+  ).then((result) => result.rows as { token_hash: string }[]);
+  assert.notEqual(tokenRecord.token_hash, issued.token);
+  assert.match(tokenRecord.token_hash, /^[a-f0-9]{64}$/);
+  await consumeEmailToken(db, {
+    token: issued.token,
+    purpose: "invite",
+    password: "first-admin-password-77",
+  });
+  const [endedAfterUse] = await db.select().from(sessions).where(eq(sessions.id, customerSessionId));
+  assert.ok(endedAfterUse.endedAt);
   const duplicateName = `PG 합성 중복 표시 ${randomUUID()}`;
   await db.insert(tenants).values({
     id: randomUUID(),

@@ -16,7 +16,7 @@ const ASSIGNABLE = [
   { role: "interviewer", label: "면접관(2단계 ATS에서 사용)", needsEmployee: false },
 ] as const;
 
-// 계정 상세(1-1 D5~D8): 역할 주기·빼기, 잠금 해제, 임시 비밀번호 재발급, 사용 중지·다시 사용
+// 계정 상세(1-1 D5~D8, 1-6): 역할 관리, 초대/비밀번호 메일, 잠금·사용 상태
 export default async function AccountPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const data = await adminView(async (tx) => {
@@ -166,19 +166,32 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
           </ActionForm>
         </section>
         <section>
-          <h3>임시 비밀번호 재발급</h3>
-          <p className="muted">
-            새 임시 비밀번호를 한 번만 보여 줍니다. 지금 로그인한 곳은 모두 로그아웃되고, 다음
-            로그인 때 비밀번호를 바꿔야 합니다.
-          </p>
-          <ActionForm
-            action={accountAction}
-            submit="재발급"
-            confirm="기존 비밀번호를 더 쓸 수 없게 됩니다"
-          >
-            {hidden}
-            <input type="hidden" name="op" value="reset" />
-          </ActionForm>
+          {user.mustChangePassword ? (
+            <>
+              <h3>초대 메일 다시 보내기</h3>
+              <p className="muted">새 링크를 보내면 기존 초대 링크는 사용할 수 없게 됩니다.</p>
+              <ActionForm action={accountAction} submit="초대 다시 보내기" variant="secondary">
+                {hidden}
+                <input type="hidden" name="op" value="invite" />
+              </ActionForm>
+            </>
+          ) : (
+            <>
+              <h3>비밀번호 재설정</h3>
+              <p className="muted">
+                24시간 유효한 1회용 링크를 보냅니다. 새 비밀번호를 설정하면 기존 로그인 세션이 모두
+                종료됩니다.
+              </p>
+              <ActionForm
+                action={accountAction}
+                submit="재설정 메일 보내기"
+                confirm="새 비밀번호를 설정하면 기존 로그인 세션이 종료됩니다"
+              >
+                {hidden}
+                <input type="hidden" name="op" value="reset" />
+              </ActionForm>
+            </>
+          )}
         </section>
         <section>
           <h3>{user.disabledAt ? "다시 사용" : "사용 중지"}</h3>

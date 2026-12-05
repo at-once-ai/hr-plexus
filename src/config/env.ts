@@ -52,6 +52,37 @@ export function operatorOrigin(source: Source = process.env): string | null {
   }
 }
 
+export type EmailDeliveryMode = "mock" | "ses" | "disabled";
+
+export function emailDeliveryConfig(source: Source = process.env) {
+  const production = isProduction(source);
+  const rawMode = source.EMAIL_DELIVERY_MODE ?? (production ? "disabled" : "mock");
+  if (rawMode !== "mock" && rawMode !== "ses" && rawMode !== "disabled") {
+    throw new EnvError(["EMAIL_DELIVERY_MODE(형식 오류)"]);
+  }
+  // 개발·시험은 설정값이나 로컬 AWS 자격 증명과 무관하게 실제 SES 전송을 허용하지 않는다.
+  if (rawMode === "ses" && !production) {
+    throw new EnvError(["EMAIL_DELIVERY_MODE(SES는 운영 환경 전용)"]);
+  }
+  const from = source.EMAIL_FROM?.trim() ?? "";
+  const appOrigin = source.APP_ORIGIN?.trim() || "http://localhost:3000";
+  if (rawMode === "ses") {
+    if (!from) throw new EnvError(["EMAIL_FROM"]);
+    try {
+      const url = new URL(appOrigin);
+      if (url.origin !== appOrigin || (production && url.protocol !== "https:")) throw new Error();
+    } catch {
+      throw new EnvError(["APP_ORIGIN(형식 오류)"]);
+    }
+  }
+  return {
+    mode: rawMode as EmailDeliveryMode,
+    from,
+    appOrigin,
+    region: "ap-northeast-2" as const,
+  };
+}
+
 export function certificateVerificationConfig(source: Source = process.env) {
   const proxyToken = source.CERTIFICATE_VERIFY_PROXY_TOKEN ?? "";
   const rate = source.CERTIFICATE_RATE_LIMIT_KEY ?? "";

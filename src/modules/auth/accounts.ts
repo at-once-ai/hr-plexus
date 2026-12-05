@@ -6,6 +6,7 @@ import { LIMITS, tooLong, tooLongMessage } from "@/lib/input";
 import { requirePermission } from "./access";
 import { recordAudit } from "./audit";
 import { asSystem, currentActor } from "./context";
+import { issueEmailToken } from "./email-tokens";
 import { AuthError } from "./errors";
 import { generateTemporaryPassword, hashPassword, passwordProblem } from "./password";
 import { sessions, userRoles, users } from "./schema";
@@ -85,6 +86,22 @@ export async function createUser(
     detail: { email, employeeId: input.employeeId ?? null },
   });
   return { userId, temporaryPassword: input.password ? undefined : password };
+}
+
+// 메일 초대 계정은 임의의 비밀번호 해시만 보관하고, 임시 비밀번호 원문은 반환하지 않는다.
+export async function createInvitedUser(tx: Tx, input: { email: string; employeeId?: string }) {
+  const { userId } = await createUser(tx, {
+    ...input,
+    password: generateTemporaryPassword(),
+    mustChangePassword: true,
+  });
+  const invite = await issueEmailToken(tx, userId, "invite");
+  await recordAudit(tx, {
+    action: "account.invite.send",
+    targetType: "user",
+    targetId: userId,
+  });
+  return { userId, email: invite.email, token: invite.token };
 }
 
 // 역할 지정. 같은 역할을 다시 지정하면 범위를 바꾼다.

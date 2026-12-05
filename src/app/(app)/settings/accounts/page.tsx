@@ -34,7 +34,7 @@ export default async function AccountsPage() {
           <h1>계정·역할</h1>
           <p className="muted">
             구성원·리더 역할은 사원 연결과 조직장 직책으로 자동으로 정해집니다. 계정을 눌러 역할을
-            주거나 잠금 해제·임시 비밀번호 재발급·사용 중지를 합니다.
+            주거나 초대·비밀번호 재설정 메일을 보내고 잠금 해제·사용 중지를 합니다.
           </p>
         </div>
         <a className="btn secondary" href="#new-account">
@@ -81,8 +81,9 @@ export default async function AccountsPage() {
       </div>
 
       <section className="panel" aria-labelledby="new-account">
-        <h2 id="new-account">계정 만들기</h2>
+        <h2 id="new-account">계정 초대</h2>
         <ActionForm action={createAccountAction} submit="계정 만들기" pending="만드는 중…">
+          <p className="muted">계정을 만들면 24시간 동안 유효한 초대 링크를 보냅니다.</p>
           <label htmlFor="email">이메일</label>
           <input id="email" name="email" type="email" maxLength={254} required />
           <label htmlFor="employee">연결할 사원(선택)</label>

@@ -1,0 +1,96 @@
+"use client";
+
+import { useActionState, useEffect, useState } from "react";
+import { type FormState, finishEmailLinkAction, requestPasswordResetAction } from "./actions";
+
+function Feedback({ state }: { state: FormState }) {
+  if (!state) return null;
+  const text = "error" in state ? state.error : state.ok;
+  return (
+    <p
+      className={"error" in state ? "error" : "alert success"}
+      role={"error" in state ? "alert" : "status"}
+    >
+      {text}
+    </p>
+  );
+}
+
+function useLinkToken() {
+  const [token, setToken] = useState("");
+  useEffect(() => {
+    const found = new URLSearchParams(window.location.hash.slice(1)).get("token") ?? "";
+    setToken(found);
+    if (found) window.history.replaceState(null, "", window.location.pathname);
+  }, []);
+  return token;
+}
+
+function SetPasswordForm({ token, purpose }: { token: string; purpose: "invite" | "reset" }) {
+  const [state, action, pending] = useActionState(finishEmailLinkAction, null);
+  return (
+    <form className="form" action={action}>
+      <input type="hidden" name="token" value={token} />
+      <input type="hidden" name="purpose" value={purpose} />
+      <label htmlFor="newPassword">새 비밀번호</label>
+      <input
+        id="newPassword"
+        name="newPassword"
+        type="password"
+        autoComplete="new-password"
+        minLength={10}
+        required
+      />
+      <p className="hint">10자 이상, 영문과 숫자를 모두 넣으세요.</p>
+      <label htmlFor="confirmPassword">새 비밀번호 확인</label>
+      <input
+        id="confirmPassword"
+        name="confirmPassword"
+        type="password"
+        autoComplete="new-password"
+        minLength={10}
+        required
+      />
+      <Feedback state={state} />
+      <button type="submit" disabled={pending}>
+        {pending ? "저장 중…" : "비밀번호 설정"}
+      </button>
+    </form>
+  );
+}
+
+export function ActivateAccountForm() {
+  const token = useLinkToken();
+  return token ? (
+    <SetPasswordForm token={token} purpose="invite" />
+  ) : (
+    <p role="status">
+      메일의 초대 링크를 열어 주세요. 링크가 만료되었거나 이미 사용했다면 관리자에게 새 초대를
+      요청하세요.
+    </p>
+  );
+}
+
+export function PasswordResetForm() {
+  const token = useLinkToken();
+  const [state, action, pending] = useActionState(requestPasswordResetAction, null);
+  return token ? (
+    <SetPasswordForm token={token} purpose="reset" />
+  ) : (
+    <form className="form" action={action}>
+      <label htmlFor="reset-email">계정 이메일</label>
+      <input
+        id="reset-email"
+        name="email"
+        type="email"
+        autoComplete="email"
+        maxLength={254}
+        required
+      />
+      <Feedback state={state} />
+      <button type="submit" disabled={pending}>
+        {pending ? "요청 중…" : "재설정 안내 받기"}
+      </button>
+    </form>
+  );
+}

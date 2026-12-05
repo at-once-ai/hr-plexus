@@ -1,3 +1,4 @@
+import { dispatchAccountLink } from "@/modules/auth";
 import {
   OperatorRequestError,
   operatorApi,
@@ -22,6 +23,22 @@ export async function POST(
     if (!UUID.test(tenantId)) throw new OperatorRequestError(400);
     const body = await readOperatorJson(request, ["reason"]);
     if (typeof body.reason !== "string") throw new OperatorRequestError(400);
-    return auth.resetTenantFirstAdminPassword(token, tenantId, requestKey, body.reason);
+    const result = await auth.resetTenantFirstAdminPassword(
+      token,
+      tenantId,
+      requestKey,
+      body.reason,
+    );
+    if (result.status === "already_processed") return result;
+    try {
+      const delivery = await dispatchAccountLink({
+        email: result.email,
+        token: result.token,
+        purpose: result.purpose,
+      });
+      return { status: "issued" as const, delivery };
+    } catch {
+      return { status: "delivery_failed" as const };
+    }
   });
 }

@@ -4,7 +4,7 @@ import { useActionState } from "react";
 import { changePasswordAction, type FormState, loginAction } from "./actions";
 
 function ErrorMessage({ state }: { state: FormState }) {
-  if (!state) return null;
+  if (!state || !("error" in state)) return null;
   return (
     <p className="error" role="alert">
       {state.error}
@@ -30,6 +30,9 @@ export function LoginForm() {
       <button type="submit" disabled={pending}>
         {pending ? "확인 중…" : "로그인"}
       </button>
+      <p>
+        <a href="/password-reset">비밀번호를 잊으셨나요?</a>
+      </p>
     </form>
   );
 }

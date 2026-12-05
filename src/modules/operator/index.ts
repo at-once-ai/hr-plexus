@@ -9,6 +9,7 @@ export {
   type OpenTenantInput,
   type OpenTenantResult,
   openTenant,
+  prepareFirstAdminInvite,
   statusOf,
   type TenantStatus,
   type TenantSummary,

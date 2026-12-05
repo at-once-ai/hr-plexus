@@ -13,6 +13,7 @@ export {
 } from "./access";
 export {
   assignRole,
+  createInvitedUser,
   createUser,
   disableUser,
   enableUser,
@@ -44,7 +45,15 @@ export {
   withContext,
   withUser,
 } from "./context";
+export type { EmailTokenPurpose } from "./email-tokens";
+export {
+  consumeEmailToken,
+  issueEmailToken,
+  prepareAccountEmail,
+  safeEmailTokenPurpose,
+} from "./email-tokens";
 export { AccessDeniedError, AuthError } from "./errors";
+export { dispatchAccountLink, requestPasswordReset, sendAccountLink } from "./mail";
 export { passwordProblem } from "./password";
 export {
   changePassword,

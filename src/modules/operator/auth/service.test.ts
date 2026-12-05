@@ -7,7 +7,8 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { operatorKeys, operatorNetworkConfig, operatorOrigin } from "@/config/env";
 import * as schema from "@/db/schema";
 import { tenants } from "@/db/tenants";
-import { auditLogs, sessions, users } from "@/modules/auth/schema";
+import { consumeEmailToken } from "@/modules/auth";
+import { auditLogs, emailTokens, sessions, users } from "@/modules/auth/schema";
 import { organizations, orgFacts } from "@/modules/core-hr/schema";
 import { events } from "@/modules/events/schema";
 import { openTenant } from "@/modules/operator/tenants";
@@ -383,7 +384,7 @@ describe("운영사 전용 인증 경계", () => {
     ).rejects.toThrow();
   });
 
-  test("첫 관리자만 재발급하고 비밀번호 원문을 저장하거나 재표시하지 않는다", async () => {
+  test("첫 관리자에게 초대/재설정 링크를 보내고 토큰 원문을 저장하거나 재표시하지 않는다", async () => {
     const f = await fixture();
     const enrolled = await f.enroll();
     f.tick(30_000);
@@ -422,24 +423,31 @@ describe("운영사 전용 인증 경계", () => {
       reason,
     );
     expect(issued.status).toBe("issued");
-    if (issued.status !== "issued") throw new Error("임시 비밀번호 발급 시험 실패");
-    expect(issued.temporaryPassword).not.toBe(opened.temporaryPassword);
+    if (issued.status !== "issued") throw new Error("첫 관리자 링크 발급 시험 실패");
+    expect(issued.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(issued.purpose).toBe("invite");
     const [admin] = await db.select().from(users).where(eq(users.id, opened.adminUserId));
     expect(admin).toMatchObject({ mustChangePassword: true, employeeId: null, disabledAt: null });
-    expect(admin.passwordHash).not.toBe(issued.temporaryPassword);
+    expect(admin.passwordHash).not.toBe(issued.token);
     const [endedSession] = await db.select().from(sessions).where(eq(sessions.id, sessionId));
-    expect(endedSession.endedAt).not.toBeNull();
-    const [resetAudit] = await db
+    expect(endedSession.endedAt).toBeNull();
+    const [tokenRow] = await db
+      .select()
+      .from(emailTokens)
+      .where(eq(emailTokens.userId, opened.adminUserId));
+    expect(tokenRow.tokenHash).not.toBe(issued.token);
+    expect(tokenRow.tokenHash).toMatch(/^[a-f0-9]{64}$/);
+    const [inviteAudit] = await db
       .select()
       .from(auditLogs)
       .where(
         and(
           eq(auditLogs.targetId, opened.adminUserId),
-          eq(auditLogs.action, "account.reset_password"),
+          eq(auditLogs.action, "account.invite.send"),
         ),
       );
-    expect(resetAudit).toMatchObject({
-      action: "account.reset_password",
+    expect(inviteAudit).toMatchObject({
+      action: "account.invite.send",
       detail: {
         operator: true,
         reason,
@@ -447,7 +455,7 @@ describe("운영사 전용 인증 경계", () => {
         operatorWorkId: expect.any(String),
       },
     });
-    expect(JSON.stringify(resetAudit)).not.toContain(opened.adminEmail);
+    expect(JSON.stringify(inviteAudit)).not.toContain(opened.adminEmail);
     const replay = await f.auth.resetTenantFirstAdminPassword(
       reauth.token,
       opened.tenantId,
@@ -459,17 +467,24 @@ describe("운영사 전용 인증 경계", () => {
       .select()
       .from(operatorActionRequests)
       .where(eq(operatorActionRequests.requestKey, requestKey));
-    expect(JSON.stringify(storedRequest)).not.toContain(issued.temporaryPassword);
-    const resetAudits = await db
+    expect(JSON.stringify(storedRequest)).not.toContain(issued.token);
+    const inviteAudits = await db
       .select()
       .from(auditLogs)
       .where(
         and(
           eq(auditLogs.targetId, opened.adminUserId),
-          eq(auditLogs.action, "account.reset_password"),
+          eq(auditLogs.action, "account.invite.send"),
         ),
       );
-    expect(resetAudits).toHaveLength(1);
+    expect(inviteAudits).toHaveLength(2);
+    await consumeEmailToken(db, {
+      token: issued.token,
+      purpose: "invite",
+      password: "new-admin-password-77",
+    });
+    const [endedAfterUse] = await db.select().from(sessions).where(eq(sessions.id, sessionId));
+    expect(endedAfterUse.endedAt).not.toBeNull();
   });
 
   test("고객사 표시 이름만 예상 버전·동명 경고 확인·양쪽 감사와 함께 변경한다", async () => {

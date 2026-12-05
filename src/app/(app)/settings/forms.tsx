@@ -5,7 +5,7 @@ import type { SettingsState } from "./actions";
 
 type Action = (state: SettingsState, form: FormData) => Promise<SettingsState>;
 
-// 처리 결과. 임시 비밀번호는 이 화면에 한 번만 보이고 어디에도 저장하지 않는다(PRD 14.4-10).
+// 계정 초대·메일 처리 결과. 인증 링크와 비밀번호 원문은 화면에 출력하지 않는다.
 export function Result({ state }: { state: SettingsState }) {
   if (!state) return null;
   if ("error" in state) {
@@ -18,22 +18,10 @@ export function Result({ state }: { state: SettingsState }) {
   return (
     <div className="alert success" role="status">
       <p>{state.ok}</p>
-      {state.temporaryPassword && (
-        <>
-          <p>
-            {state.email && (
-              <>
-                이메일: <strong>{state.email}</strong>
-                <br />
-              </>
-            )}
-            임시 비밀번호: <code className="secret">{state.temporaryPassword}</code>
-          </p>
-          <p className="hint">
-            이 비밀번호는 지금 한 번만 보입니다. 본인에게 직접 전달하세요. 첫 로그인 때 바꿔야
-            합니다.
-          </p>
-        </>
+      {state.email && (
+        <p>
+          초대 대상: <strong>{state.email}</strong>
+        </p>
       )}
     </div>
   );
