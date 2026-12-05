@@ -7,6 +7,6 @@ export function accountStatus(
 ): { label: string; tone: Tone } {
   if (u.disabledAt) return { label: "사용 중지", tone: "danger" };
   if (u.lockedUntil && u.lockedUntil > now) return { label: "잠김", tone: "warning" };
-  if (u.mustChangePassword) return { label: "비밀번호 변경 필요", tone: "info" };
+  if (u.mustChangePassword) return { label: "초대 대기·변경 필요", tone: "info" };
   return { label: "정상", tone: "success" };
 }

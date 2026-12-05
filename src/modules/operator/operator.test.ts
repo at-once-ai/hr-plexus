@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   AuthError,
-  changePassword,
+  consumeEmailToken,
   login,
   withContext,
   withSession,
@@ -57,11 +57,11 @@ async function summaryOf(tenantId: string, today = TODAY) {
 }
 
 describe("1. 이름·관리자 이메일만으로 개통", () => {
-  it("고객사와 최상위 조직 '회사', 시스템 관리자 1개가 생기고 임시 비밀번호는 해시만 저장된다", async () => {
+  it("고객사와 최상위 조직, 시스템 관리자와 초대 토큰 해시가 생긴다", async () => {
     const name = uniqueName("가나다상사");
     const admin = email();
     const r = await openTenant(testDb.db, { name, adminEmail: admin }, AT_TODAY);
-    expect(r.temporaryPassword).toMatch(/^[A-Za-z0-9]{12}$/);
+    expect(r.inviteToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(r.modules).toEqual([]);
 
     await withContext(
@@ -76,8 +76,12 @@ describe("1. 이름·관리자 이메일만으로 개통", () => {
         expect(accounts[0].email).toBe(admin);
         expect(accounts[0].employeeId).toBeNull();
         expect(accounts[0].mustChangePassword).toBe(true);
-        expect(accounts[0].passwordHash).not.toContain(r.temporaryPassword);
+        expect(accounts[0].passwordHash).not.toContain(r.inviteToken);
         expect(accounts[0].passwordHash).toMatch(/^\$2[aby]\$\d{2}\$/);
+        const tokens = await tx.execute(sql`select token_hash from auth_email_tokens`);
+        expect(tokens.rows).toHaveLength(1);
+        expect((tokens.rows[0] as { token_hash: string }).token_hash).toMatch(/^[a-f0-9]{64}$/);
+        expect((tokens.rows[0] as { token_hash: string }).token_hash).not.toBe(r.inviteToken);
         const roles = await tx.execute(sql`select role::text from user_roles`);
         expect(roles.rows).toEqual([{ role: "sysadmin" }]);
         expect(await listPeriods(tx)).toEqual([]);
@@ -94,16 +98,14 @@ describe("2. 받은 계정으로 로그인", () => {
   it("로그인하면 비밀번호 변경을 요구하고, 바꾼 뒤 데이터 이관 화면을 쓸 수 있다", async () => {
     const admin = email();
     const r = await openTenant(testDb.db, { name: uniqueName("로그인상사"), adminEmail: admin });
-    const { session } = await login(testDb.db, { email: admin, password: r.temporaryPassword });
-    expect(session.mustChangePassword).toBe(true);
-    await expect(withSession(testDb.db, session, migrationStatus)).rejects.toMatchObject({
-      code: "PASSWORD_CHANGE_REQUIRED",
+    await consumeEmailToken(testDb.db, {
+      token: r.inviteToken,
+      purpose: "invite",
+      password: "first-admin-77",
     });
-    const changed = await changePassword(testDb.db, session, {
-      currentPassword: r.temporaryPassword,
-      newPassword: "first-admin-77",
-    });
-    const status = await withSession(testDb.db, changed, migrationStatus);
+    const { session } = await login(testDb.db, { email: admin, password: "first-admin-77" });
+    expect(session.mustChangePassword).toBe(false);
+    const status = await withSession(testDb.db, session, migrationStatus);
     expect(status.canMigrate).toBe(true);
     expect(status.baseDate).toBeNull();
   });
@@ -358,6 +360,6 @@ describe("9. 개통 감사 로그", () => {
       adminUserId: r.adminUserId,
       modules: [],
     });
-    expect(JSON.stringify(logs)).not.toContain(r.temporaryPassword);
+    expect(JSON.stringify(logs)).not.toContain(r.inviteToken);
   });
 });

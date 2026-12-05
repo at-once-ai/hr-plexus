@@ -4,8 +4,9 @@ import { LIMITS, tooLong, tooLongMessage } from "@/lib/input";
 import {
   assignRole,
   type ContextOptions,
-  createUser,
+  createInvitedUser,
   currentActor,
+  issueEmailToken,
   listUsers,
   recordAudit,
   todayOf,
@@ -48,8 +49,8 @@ export type OpenTenantResult = {
   rootOrgId: string;
   adminUserId: string;
   adminEmail: string;
-  // 명령 화면에 한 번만 보여 주고 어디에도 저장하지 않는다
-  temporaryPassword: string;
+  // 명령 화면에 출력하지 않고 메일 발송에만 사용
+  inviteToken: string;
   modules: ModuleCode[];
 };
 
@@ -130,8 +131,8 @@ export async function openTenant(
     async (tx) => {
       const timezone = await checkTimezone(tx, input.timezone);
       const rootOrgId = await setupTenant(tx, { name, timezone });
-      const { userId, temporaryPassword } = await createUser(tx, { email: input.adminEmail });
-      if (!temporaryPassword) throw new Error("임시 비밀번호가 만들어지지 않았습니다.");
+      const invite = await createInvitedUser(tx, { email: input.adminEmail });
+      const { userId } = invite;
       await assignRole(tx, userId, { role: "sysadmin" });
       for (const module of modules) {
         await startSubscription(tx, {
@@ -151,12 +152,43 @@ export async function openTenant(
         tenantId,
         rootOrgId,
         adminUserId: userId,
-        adminEmail: input.adminEmail.trim().toLowerCase(),
-        temporaryPassword,
+        adminEmail: invite.email,
+        inviteToken: invite.token,
         modules,
       };
     },
     opts,
+  );
+}
+
+export async function prepareFirstAdminInvite(db: Db, tenantId: string, now = new Date()) {
+  return withContext(
+    db,
+    tenantId,
+    { kind: "system" },
+    async (tx) => {
+      const result = await tx.execute(sql`
+      select u.id as user_id, u.must_change_password
+      from audit_logs a
+      join users u on u.id = (a.detail->>'adminUserId')::uuid and u.tenant_id = a.tenant_id
+      where a.tenant_id = ${tenantId} and a.action = 'tenant.open' and a.target_id = ${tenantId}
+        and u.disabled_at is null
+      order by a.at desc limit 1
+    `);
+      const row = result.rows[0] as { user_id: string; must_change_password: boolean } | undefined;
+      if (!row)
+        throw new OperatorError("FIRST_ADMIN_NOT_FOUND", "첫 관리자 계정을 찾을 수 없습니다.");
+      if (!row.must_change_password)
+        throw new OperatorError("FIRST_ADMIN_ACTIVE", "초대가 완료된 첫 관리자 계정입니다.");
+      const issued = await issueEmailToken(tx, row.user_id, "invite", now);
+      await recordAudit(tx, {
+        action: "account.invite.send",
+        targetType: "user",
+        targetId: row.user_id,
+      });
+      return issued;
+    },
+    { now },
   );
 }
 

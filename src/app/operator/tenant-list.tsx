@@ -88,7 +88,6 @@ export function OperatorTenantList() {
   const [reauthCode, setReauthCode] = useState("");
   const [mutationBusy, setMutationBusy] = useState(false);
   const [firstAdminReason, setFirstAdminReason] = useState("");
-  const [oneTimePassword, setOneTimePassword] = useState("");
   const [resetPasswordNotice, setResetPasswordNotice] = useState("");
   const [renameName, setRenameName] = useState("");
   const [renameReason, setRenameReason] = useState("");
@@ -124,17 +123,6 @@ export function OperatorTenantList() {
     void load();
   }, [load]);
 
-  useEffect(() => {
-    if (!oneTimePassword) return;
-    const timer = window.setTimeout(() => {
-      setOneTimePassword("");
-      setResetPasswordNotice(
-        "임시 비밀번호 표시 시간이 끝났습니다. 보안상 다시 표시할 수 없습니다.",
-      );
-    }, 120_000);
-    return () => window.clearTimeout(timer);
-  }, [oneTimePassword]);
-
   async function logout() {
     setError("");
     try {
@@ -157,7 +145,6 @@ export function OperatorTenantList() {
     setSubscriptionTenant(tenant);
     setEditingPeriod(null);
     setPlannedMutation(null);
-    setOneTimePassword("");
     setResetPasswordNotice("");
     setFirstAdminReason("");
     setRenameName(tenant.name);
@@ -224,7 +211,6 @@ export function OperatorTenantList() {
     setReauthCode("");
     setSubscriptionError("");
     setSubscriptionNotice("");
-    setOneTimePassword("");
     setResetPasswordNotice("");
   }
 
@@ -273,8 +259,8 @@ export function OperatorTenantList() {
       }
       const result = (await response.json()) as {
         error?: string;
-        status?: "issued" | "already_processed";
-        temporaryPassword?: string;
+        status?: "issued" | "already_processed" | "delivery_failed";
+        delivery?: "sent" | "mocked";
         name?: string;
         version?: number;
       };
@@ -292,16 +278,16 @@ export function OperatorTenantList() {
                     : "구독 변경을 처리하지 못했습니다."),
         );
       if (resetFirstAdmin) {
-        if (result.status === "issued" && result.temporaryPassword) {
-          setOneTimePassword(result.temporaryPassword);
+        if (result.status === "issued" && result.delivery === "sent") {
+          setResetPasswordNotice("첫 관리자에게 비밀번호 설정/재설정 메일을 보냈습니다.");
+        } else if (result.status === "issued" && result.delivery === "mocked") {
+          setResetPasswordNotice("개발용 mock 모드라 실제 메일은 보내지 않았습니다.");
+        } else if (result.status === "delivery_failed") {
           setResetPasswordNotice(
-            "한 번만 표시되는 임시 비밀번호입니다. 별도 확인된 경로로 전달하세요.",
+            "메일을 보내지 못했습니다. 메일 설정을 확인한 뒤 새 요청으로 다시 시도하세요.",
           );
         } else {
-          setOneTimePassword("");
-          setResetPasswordNotice(
-            "이미 처리된 요청입니다. 보안상 임시 비밀번호를 다시 표시하지 않습니다.",
-          );
+          setResetPasswordNotice("이미 처리된 요청입니다. 다시 보내려면 새 요청을 만드세요.");
         }
         setPlannedMutation(null);
         setFirstAdminReason("");
@@ -505,7 +491,6 @@ export function OperatorTenantList() {
                 setSubscriptionTenant(null);
                 setSubscriptions(null);
                 setSubscriptionError("");
-                setOneTimePassword("");
                 setResetPasswordNotice("");
               }}
             >
@@ -1005,13 +990,14 @@ export function OperatorTenantList() {
               </details>
 
               <details className="panel">
-                <summary>최초 관리자 임시 비밀번호 재발급</summary>
+                <summary>최초 관리자 비밀번호 설정/재설정 메일</summary>
                 <p>
-                  개통 당시 연결된 활성 시스템 관리자(사원 미연결)에게만 적용됩니다. 이메일은
-                  표시하거나 발송하지 않습니다. 개인정보를 사유에 입력하지 마세요.
+                  개통 당시 연결된 활성 시스템 관리자(사원 미연결)에게만 적용됩니다. 초대 대기
+                  계정이면 초대 링크를, 활성 계정이면 비밀번호 재설정 링크를 보냅니다. 링크는 24시간
+                  유효하고 한 번만 쓸 수 있습니다. 개인정보를 사유에 입력하지 마세요.
                 </p>
                 <div className="form">
-                  <label htmlFor="first-admin-reset-reason">재발급 사유</label>
+                  <label htmlFor="first-admin-reset-reason">메일 발송 사유</label>
                   <input
                     id="first-admin-reset-reason"
                     maxLength={1000}
@@ -1025,20 +1011,17 @@ export function OperatorTenantList() {
                     onClick={() =>
                       stageMutation(
                         { action: "first_admin_password_reset", reason: firstAdminReason },
-                        "개통 당시 최초 시스템 관리자에게 임시 비밀번호 재발급",
+                        "개통 당시 최초 시스템 관리자에게 비밀번호 설정/재설정 메일 발송",
                       )
                     }
                   >
-                    재발급 내용 확인
+                    메일 발송 내용 확인
                   </button>
                 </div>
               </details>
               {resetPasswordNotice && (
                 <section className="panel" aria-live="polite">
                   <p>{resetPasswordNotice}</p>
-                  {oneTimePassword && (
-                    <output aria-label="한 번만 표시되는 임시 비밀번호">{oneTimePassword}</output>
-                  )}
                 </section>
               )}
             </>

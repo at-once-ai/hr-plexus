@@ -8,8 +8,13 @@
 // 모듈은 코드(hris) 또는 이름(근태·휴가, 근태휴가)으로 적고 쉼표로 나눈다.
 import { loadEnv } from "@/config/env";
 import { createDb } from "@/db/client";
-import { AccessDeniedError, AuthError } from "@/modules/auth";
-import { listTenants, OperatorError, openTenant } from "@/modules/operator";
+import { AccessDeniedError, AuthError, dispatchAccountLink } from "@/modules/auth";
+import {
+  listTenants,
+  OperatorError,
+  openTenant,
+  prepareFirstAdminInvite,
+} from "@/modules/operator";
 import {
   ALWAYS_INCLUDED,
   findModule,
@@ -22,11 +27,13 @@ const USAGE = `사용: npm run tenant -- <명령> ...
   개통  --이름 "회사명" --관리자 이메일 [--시간대 Asia/Seoul]
         [--모듈 hris,hr_ops --시작일 2026-11-01 --근거 "계약 번호 등"] [--확인]
         (같은 이름 고객사가 이미 있으면 --확인을 붙여야 만듭니다)
+  초대재전송 --고객사 <ID>
   목록
 모듈: ${MODULES.map((m) => `${m.code}(${m.label})`).join(", ")}
 항상 포함(켜고 끌 수 없음): ${ALWAYS_INCLUDED.join(", ")}`;
 
 class UsageError extends Error {}
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const VALUE_OPTIONS: Record<string, string> = {
   "--이름": "name",
@@ -41,6 +48,7 @@ const VALUE_OPTIONS: Record<string, string> = {
   "--start": "start",
   "--근거": "basis",
   "--basis": "basis",
+  "--고객사": "tenantId",
 };
 const FLAG_OPTIONS: Record<string, string> = { "--확인": "confirm", "--confirm": "confirm" };
 
@@ -94,17 +102,54 @@ async function open(db: ReturnType<typeof createDb>["db"], argv: string[]) {
     basis: options.basis,
     confirmDuplicateName: flags.has("confirm"),
   });
+  let delivery: "sent" | "mocked";
+  try {
+    delivery = await dispatchAccountLink({
+      email: result.adminEmail,
+      token: result.inviteToken,
+      purpose: "invite",
+    });
+  } catch {
+    console.log("개통은 완료했지만 초대 메일은 보내지 못했습니다.");
+    console.log("운영 환경 메일 설정을 확인한 뒤 초대재전송 명령을 사용하세요.");
+    console.log(`  고객사 ID: ${result.tenantId}`);
+    process.exitCode = 1;
+    return;
+  }
   console.log("개통했습니다.");
   console.log(`  고객사 ID: ${result.tenantId}`);
   console.log(`  첫 시스템 관리자: ${result.adminEmail}`);
   console.log(
     `  구독: ${result.modules.length ? `${result.modules.map(moduleLabel).join(", ")} (${options.start}부터)` : "없음"}`,
   );
-  console.log("");
-  console.log(`  임시 비밀번호: ${result.temporaryPassword}`);
-  console.log("  ※ 이 비밀번호는 지금 한 번만 보입니다. 어디에도 저장되지 않습니다.");
-  console.log("  ※ 이메일과 비밀번호는 서로 다른 경로로 전달하세요(예: 비밀번호는 전화·문자).");
-  console.log("  ※ 첫 로그인 때 비밀번호를 바꿔야 합니다.");
+  console.log(
+    delivery === "mocked"
+      ? "  개발용 mock: 실제 메일은 보내지 않았습니다."
+      : "  첫 관리자 초대 메일을 보냈습니다.",
+  );
+}
+
+async function resendFirstAdminInvite(db: ReturnType<typeof createDb>["db"], argv: string[]) {
+  const { options } = parse(argv);
+  if (!options.tenantId || !UUID.test(options.tenantId)) {
+    throw new UsageError("초대재전송에는 --고객사 <UUID>를 입력하세요.");
+  }
+  const issued = await prepareFirstAdminInvite(db, options.tenantId);
+  try {
+    const delivery = await dispatchAccountLink({
+      email: issued.email,
+      token: issued.token,
+      purpose: "invite",
+    });
+    console.log(
+      delivery === "mocked"
+        ? "개발용 mock: 실제 메일은 보내지 않았습니다."
+        : "첫 관리자 초대 메일을 보냈습니다.",
+    );
+  } catch {
+    console.error("초대 메일을 보내지 못했습니다. 설정을 확인한 뒤 다시 시도하세요.");
+    process.exitCode = 1;
+  }
 }
 
 async function list(db: ReturnType<typeof createDb>["db"]) {
@@ -141,6 +186,10 @@ try {
     case "list":
       if (argv.length > 0) throw new UsageError(`알 수 없는 옵션입니다: ${argv[0]}`);
       await list(db);
+      break;
+    case "초대재전송":
+    case "resend-invite":
+      await resendFirstAdminInvite(db, argv);
       break;
     default:
       throw new UsageError(`알 수 없는 명령입니다: ${command}\n${USAGE}`);

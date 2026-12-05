@@ -7,12 +7,13 @@ import { LIMITS, tooLong } from "@/lib/input";
 import {
   AuthError,
   assignRole,
-  createUser,
+  createInvitedUser,
   disableUser,
+  dispatchAccountLink,
   enableUser,
   listEmployeesForAccounts,
+  prepareAccountEmail,
   removeRole,
-  resetPassword,
   setDirectoryPublic,
   unlockUser,
   withSession,
@@ -23,10 +24,7 @@ import { requireSession } from "../../session";
 // 설정 화면의 서버 처리(1-1). 권한 확인은 각 기능이 다시 한다(시스템 관리자가 아니면 거부·기록).
 // 상태 변경은 서버 액션으로만 한다(출처 확인, PRD 14.4-13).
 
-export type SettingsState =
-  | { error: string }
-  | { ok: string; temporaryPassword?: string; email?: string }
-  | null;
+export type SettingsState = { error: string } | { ok: string; email?: string } | null;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ROLES = ["hr", "executive", "sysadmin", "interviewer"] as const;
@@ -72,13 +70,29 @@ export async function createAccountAction(
         if (!found) throw new AuthError("EMPLOYEE_NOT_FOUND", `사번 ${empNo}인 사원이 없습니다.`);
         employeeId = found.employeeId;
       }
-      return createUser(tx, { email, employeeId });
+      return createInvitedUser(tx, { email, employeeId });
     });
+    let delivery: "sent" | "mocked";
+    try {
+      delivery = await dispatchAccountLink({
+        email: result.email,
+        token: result.token,
+        purpose: "invite",
+      });
+    } catch {
+      revalidatePath("/settings/accounts");
+      return {
+        ok: "계정은 만들었지만 초대 메일을 보내지 못했습니다. 계정 상세에서 다시 보내세요.",
+        email,
+      };
+    }
     revalidatePath("/settings/accounts");
     return {
-      ok: "계정을 만들었습니다.",
-      email: email.toLowerCase(),
-      temporaryPassword: result.temporaryPassword,
+      ok:
+        delivery === "mocked"
+          ? "계정을 만들었습니다. 개발용 mock 모드라 실제 메일은 보내지 않았습니다."
+          : "계정을 만들고 초대 메일을 보냈습니다.",
+      email: result.email,
     };
   } catch (error) {
     return failed(error);
@@ -128,8 +142,33 @@ export async function accountAction(_: SettingsState, form: FormData): Promise<S
         state = { ok: "잠금을 풀었습니다." };
         break;
       case "reset": {
-        const { temporaryPassword } = await asAdmin((tx) => resetPassword(tx, userId));
-        state = { ok: "새 임시 비밀번호를 발급했습니다.", temporaryPassword };
+        const prepared = await asAdmin((tx) => prepareAccountEmail(tx, userId, "reset"));
+        try {
+          const delivery = await dispatchAccountLink(prepared);
+          state = {
+            ok:
+              delivery === "mocked"
+                ? "개발용 mock 모드라 실제 메일은 보내지 않았습니다."
+                : "비밀번호 재설정 메일을 보냈습니다.",
+          };
+        } catch {
+          state = { error: "메일을 보내지 못했습니다. 잠시 뒤 다시 시도하세요." };
+        }
+        break;
+      }
+      case "invite": {
+        const prepared = await asAdmin((tx) => prepareAccountEmail(tx, userId, "invite"));
+        try {
+          const delivery = await dispatchAccountLink(prepared);
+          state = {
+            ok:
+              delivery === "mocked"
+                ? "개발용 mock 모드라 실제 메일은 보내지 않았습니다."
+                : "초대 메일을 보냈습니다.",
+          };
+        } catch {
+          state = { error: "초대 메일을 보내지 못했습니다. 잠시 뒤 다시 시도하세요." };
+        }
         break;
       }
       case "disable":
