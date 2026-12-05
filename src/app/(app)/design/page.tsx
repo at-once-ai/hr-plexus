@@ -24,7 +24,7 @@ export default function DesignPage() {
         <div>
           <h1>디자인 기준</h1>
           <p className="muted">
-            모든 화면이 쓰는 색·글자·부품입니다. 브랜드 색이 정해지면 `--brand` 값만 바꿉니다.
+            모든 화면이 함께 쓰는 색·글자·부품입니다. 테마별 값과 의미색의 대비를 확인합니다.
           </p>
         </div>
         <a className="btn secondary" href="/">
@@ -47,11 +47,11 @@ export default function DesignPage() {
 
       <section className="panel" aria-labelledby="type">
         <h2 id="type">글자</h2>
-        <h1>제목 1 (22px)</h1>
-        <h2>제목 2 (17px)</h2>
-        <h3>제목 3 (15px 굵게)</h3>
+        <h1>제목 1 (26px)</h1>
+        <h2>제목 2 (19px)</h2>
+        <h3>제목 3 (16px 굵게)</h3>
         <p>
-          본문 15px. 날짜를 고르면 그날의 조직도와 인원을 봅니다. <a href="#type">링크</a>
+          본문 16px. 날짜를 고르면 그날의 조직도와 인원을 봅니다. <a href="#type">링크</a>
         </p>
         <p className="muted">보조 글자: 설명과 부가 정보</p>
         <p className="hint">도움말: 입력 칸 아래의 짧은 안내</p>

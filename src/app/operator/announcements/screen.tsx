@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 type Announcement = {
@@ -149,7 +148,7 @@ export function OperatorAnnouncements() {
   }
 
   return (
-    <main className="page">
+    <main className="page wide">
       <header className="page-head">
         <div>
           <p className="eyebrow">HR PLEXUS · OPERATOR</p>
@@ -157,14 +156,6 @@ export function OperatorAnnouncements() {
           <p>
             전 고객사 공통 공지입니다. 일반 텍스트만 허용하며 고객별 타기팅·외부 발송은 없습니다.
           </p>
-        </div>
-        <div className="button-row">
-          <Link className="btn secondary" href="/operator/audit">
-            감사
-          </Link>
-          <Link className="btn secondary" href="/operator">
-            고객사로
-          </Link>
         </div>
       </header>
       {error && (

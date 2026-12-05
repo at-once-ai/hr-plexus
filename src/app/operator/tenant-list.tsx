@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { MODULES, type ModuleCode, moduleLabel } from "@/modules/subscription/modules";
 
@@ -358,7 +357,7 @@ export function OperatorTenantList() {
   }
 
   return (
-    <main className="page">
+    <main className="page wide">
       <header className="page-head">
         <div>
           <p className="eyebrow">HR PLEXUS · OPERATOR</p>
@@ -366,48 +365,46 @@ export function OperatorTenantList() {
           <p>운영 상태와 허용된 집계 정보만 표시합니다.</p>
         </div>
         <div className="button-row">
-          <Link className="btn secondary" href="/operator/announcements">
-            점검·장애 공지
-          </Link>
-          <Link className="btn secondary" href="/operator/audit">
-            감사
-          </Link>
           <button className="btn secondary" type="button" onClick={logout}>
             로그아웃
           </button>
         </div>
       </header>
 
-      <section className="panel form" aria-label="고객사 검색 및 필터">
-        <label htmlFor="tenant-search">이름 또는 고객사 ID</label>
-        <input
-          id="tenant-search"
-          value={search}
-          maxLength={100}
-          onChange={(event) => {
-            setPage(1);
-            setSearch(event.target.value);
-          }}
-        />
-        <label htmlFor="tenant-status">상태</label>
-        <select
-          id="tenant-status"
-          value={status}
-          onChange={(event) => {
-            setPage(1);
-            setStatus(event.target.value);
-          }}
-        >
-          <option value="all">전체</option>
-          <option value="active">운영 중</option>
-          <option value="scheduled">예약</option>
-          <option value="inactive">종료</option>
-          <option value="preparing">준비 중</option>
-          <option value="archived">정리 보관</option>
-        </select>
+      <section className="filters operator-filters" aria-label="고객사 검색 및 필터">
+        <div className="filter-search">
+          <label htmlFor="tenant-search">이름 또는 고객사 ID</label>
+          <input
+            id="tenant-search"
+            value={search}
+            maxLength={100}
+            onChange={(event) => {
+              setPage(1);
+              setSearch(event.target.value);
+            }}
+          />
+        </div>
+        <div className="filter-status">
+          <label htmlFor="tenant-status">상태</label>
+          <select
+            id="tenant-status"
+            value={status}
+            onChange={(event) => {
+              setPage(1);
+              setStatus(event.target.value);
+            }}
+          >
+            <option value="all">전체</option>
+            <option value="active">운영 중</option>
+            <option value="scheduled">예약</option>
+            <option value="inactive">종료</option>
+            <option value="preparing">준비 중</option>
+            <option value="archived">정리 보관</option>
+          </select>
+        </div>
       </section>
 
-      <p role="status" aria-live="polite">
+      <p className="list-summary" role="status" aria-live="polite">
         {loading ? "불러오는 중…" : data ? `총 ${data.total}개 고객사` : error}
       </p>
       {error && (
@@ -441,9 +438,9 @@ export function OperatorTenantList() {
                     </th>
                     <td>{STATUS_LABELS[tenant.status]}</td>
                     <td>{tenant.modules.length ? tenant.modules.join(", ") : "—"}</td>
-                    <td>{tenant.headcount.toLocaleString("ko-KR")}</td>
-                    <td>{tenant.accounts.toLocaleString("ko-KR")}</td>
-                    <td>{tenant.creditsThisMonth.toLocaleString("ko-KR")}</td>
+                    <td className="num">{tenant.headcount.toLocaleString("ko-KR")}</td>
+                    <td className="num">{tenant.accounts.toLocaleString("ko-KR")}</td>
+                    <td className="num">{tenant.creditsThisMonth.toLocaleString("ko-KR")}</td>
                     <td>{tenant.openedOn}</td>
                     <td>
                       {tenant.status === "archived" ? (
