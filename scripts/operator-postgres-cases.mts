@@ -4,6 +4,7 @@ import { eq, sql } from "drizzle-orm";
 import { TOTP } from "otpauth";
 import { operatorKeys, operatorNetworkConfig } from "@/config/env";
 import type { Db, Tx } from "@/db/client";
+import { tenants } from "@/db/tenants";
 import { OperatorAuthentication } from "@/modules/operator";
 import {
   operatorRateLimits,
@@ -11,6 +12,7 @@ import {
   operatorUsers,
 } from "@/modules/operator/auth/schema";
 import { administerOperator, provisionOperator } from "@/modules/operator/commands";
+import { moduleSubscriptions } from "@/modules/subscription/schema";
 
 type Race = (
   holder: (ready: () => void, gate: Promise<void>) => Promise<unknown>,
@@ -43,6 +45,74 @@ export async function operatorPostgresCases(db: Db, blockedRace: Race) {
   const secret = setup.secret;
   const code = () => new TOTP({ secret }).generate({ timestamp: now.getTime() });
   const enrolled = await auth.finishEnrollment(setup.token, code(), h);
+  // 목록 함수는 운영사 인증 역할을 통해서만 최소 설정·구독 결과를 반환한다.
+  const { rows: todayRows } = await db.execute(
+    sql`select (now() at time zone 'Asia/Seoul')::date::text as today`,
+  );
+  const today = (todayRows[0] as { today: string }).today;
+  const tenantIds = Array.from({ length: 52 }, () => randomUUID());
+  await db.insert(tenants).values(
+    tenantIds.map((id, i) => ({
+      id,
+      name: i === 0 ? "PG 합성 목록 대상" : `PG 합성 목록 ${i}`,
+      timezone: "Asia/Seoul",
+      createdAt: new Date("2025-01-01T00:00:00Z"),
+    })),
+  );
+  await db.insert(moduleSubscriptions).values({
+    tenantId: tenantIds[0],
+    module: "hris",
+    startDate: today,
+    endDate: null,
+    basis: "합성 검증",
+  });
+  const tenantPage = await auth.listTenants(enrolled.token, { page: 1 });
+  assert.equal(tenantPage.items.length, 50);
+  assert.ok(tenantPage.total >= 52);
+  const pastEnd = await auth.listTenants(enrolled.token, { page: 2001 });
+  assert.equal(pastEnd.items.length, 0);
+  assert.equal(pastEnd.total, tenantPage.total);
+  const matched = await auth.listTenants(enrolled.token, {
+    search: "목록 대상",
+    status: "active",
+  });
+  assert.equal(matched.items.length, 1);
+  assert.equal(matched.items[0].tenantId, tenantIds[0]);
+  assert.deepEqual(matched.items[0].modules, ["HRIS"]);
+  assert.ok(!JSON.stringify(matched).match(/email|employee|credit|audit|basis|password/i));
+  const { rows: ownerRows } = await db.execute(sql`
+    select r.rolcanlogin, r.rolbypassrls, pg_get_userbyid(p.proowner) as owner,
+      p.prosecdef as security_definer,
+      has_column_privilege('operator_tenant_reader', 'tenants', 'id', 'select') as can_tenant_id,
+      has_column_privilege('operator_tenant_reader', 'tenants', 'directory_public', 'select') as can_extra_tenant_column,
+      has_table_privilege('operator_tenant_reader', 'employees', 'select') as can_employees
+    from pg_roles r cross join pg_proc p
+    where r.rolname = 'operator_tenant_reader' and p.proname = 'operator_list_tenants'
+  `);
+  assert.equal(ownerRows.length, 1);
+  assert.deepEqual(ownerRows[0], {
+    rolcanlogin: false,
+    rolbypassrls: true,
+    owner: "operator_tenant_reader",
+    security_definer: true,
+    can_tenant_id: true,
+    can_extra_tenant_column: false,
+    can_employees: false,
+  });
+  await assert.rejects(
+    db.transaction(async (tx) => {
+      await tx.execute(sql`set local role operator_auth`);
+      await tx.execute(sql`select * from tenants`);
+    }),
+    (error: unknown) => (error as { cause?: { code?: string } }).cause?.code === "42501",
+  );
+  await assert.rejects(
+    db.transaction(async (tx) => {
+      await tx.execute(sql`set local role app_user`);
+      await tx.execute(sql`select * from operator_list_tenants('', 'all', 0, 50)`);
+    }),
+    (error: unknown) => (error as { cause?: { code?: string } }).cause?.code === "42501",
+  );
   const onlyOne = (results: PromiseSettledResult<unknown>[]) => {
     assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
     assert.equal(results.filter((r) => r.status === "rejected").length, 1);
@@ -236,6 +306,6 @@ export async function operatorPostgresCases(db: Db, blockedRace: Race) {
     }
   }
   console.log(
-    "실제 PostgreSQL 운영사 인증11종 통과(TOTP 중복·복구/중지 잠금·IP 병렬 제한·역할 격리·사용자/세션 각각 잠금 대기 후 미활동/절대/재인증 만료)",
+    "실제 PostgreSQL 운영사 인증/최소목록12종 통과(TOTP 중복·복구/중지 잠금·IP 병렬 제한·역할 격리·사용자/세션 잠금 대기 후 만료·페이지/검색·함수 소유자/최소권한)",
   );
 }

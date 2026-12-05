@@ -5,6 +5,7 @@ import { and, eq, lt, sql } from "drizzle-orm";
 import { loadEnv, operatorKeys, type operatorNetworkConfig, type RecordKeys } from "@/config/env";
 import type { Db, Tx } from "@/db/client";
 import { passwordProblem } from "@/modules/auth";
+import { type ModuleCode, moduleLabel } from "@/modules/subscription";
 import {
   operatorAudit,
   operatorRateLimits,
@@ -30,6 +31,28 @@ const MINUTE = 60_000;
 const fail = () => new OperatorAuthError();
 const tokenFormat = /^[A-Za-z0-9_-]{43}$/;
 let dummyHash: Promise<string> | undefined;
+
+export type OperatorTenantStatus = "active" | "scheduled" | "inactive" | "preparing";
+export type OperatorTenantListFilter = {
+  search?: string;
+  status?: OperatorTenantStatus;
+  page?: number;
+};
+export type OperatorTenantListItem = {
+  tenantId: string;
+  name: string;
+  openedOn: string;
+  timezone: string;
+  today: string;
+  status: OperatorTenantStatus;
+  modules: string[];
+};
+export type OperatorTenantList = {
+  items: OperatorTenantListItem[];
+  page: number;
+  pageSize: 50;
+  total: number;
+};
 
 // 웹 경로는 아직 연결하지 않는다. 인증 경계의 합성 검증을 마친 뒤 제한된 콘솔 작업만 연결한다.
 export class OperatorAuthentication {
@@ -421,6 +444,66 @@ export class OperatorAuthentication {
         .set({ lastSeenAt: now })
         .where(eq(operatorSessions.id, state.session.id));
       return fn(tx, state.user.id, now);
+    });
+  }
+
+  // 첫 웹 조회 경계: 고객사 설정·구독 상태만 DB 제한 함수에서 반환한다.
+  // 사원/계정/크레딧/감사 등 업무 행은 조회하지 않는다.
+  async listTenants(
+    token: string,
+    filter: OperatorTenantListFilter = {},
+  ): Promise<OperatorTenantList> {
+    if (!filter || typeof filter !== "object") throw fail();
+    const rawSearch = filter.search ?? "";
+    if (typeof rawSearch !== "string") throw fail();
+    const search = rawSearch.trim();
+    const status = filter.status ?? "all";
+    const page = filter.page ?? 1;
+    if (
+      search.length > 100 ||
+      !["all", "active", "scheduled", "inactive", "preparing"].includes(status) ||
+      !Number.isSafeInteger(page) ||
+      page < 1 ||
+      page > 2001
+    )
+      throw fail();
+    return this.withSession(token, async (tx) => {
+      const result = await tx.execute(sql`
+        select tenant_id, name, opened_on::text, timezone, tenant_today::text,
+          status, modules, total_count
+        from operator_list_tenants(${search}, ${status}, ${(page - 1) * 50}, 50)
+      `);
+      const rows = result.rows as {
+        tenant_id: string | null;
+        name: string;
+        opened_on: string;
+        timezone: string;
+        tenant_today: string;
+        status: OperatorTenantStatus;
+        modules: ModuleCode[];
+        total_count: number | string;
+      }[];
+      const items = rows.flatMap((row) =>
+        row.tenant_id === null
+          ? []
+          : [
+              {
+                tenantId: row.tenant_id,
+                name: row.name,
+                openedOn: row.opened_on,
+                timezone: row.timezone,
+                today: row.tenant_today,
+                status: row.status,
+                modules: row.modules.map(moduleLabel),
+              },
+            ],
+      );
+      return {
+        items,
+        page,
+        pageSize: 50,
+        total: rows.length ? Number(rows[0].total_count) : 0,
+      };
     });
   }
 

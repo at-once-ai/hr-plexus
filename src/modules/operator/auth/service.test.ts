@@ -6,6 +6,8 @@ import { TOTP } from "otpauth";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { operatorKeys, operatorNetworkConfig, operatorOrigin } from "@/config/env";
 import * as schema from "@/db/schema";
+import { tenants } from "@/db/tenants";
+import { moduleSubscriptions } from "@/modules/subscription/schema";
 import { createTestDb } from "@/test/db";
 import {
   operatorAudit,
@@ -106,6 +108,95 @@ describe("운영사 전용 인증 경계", () => {
         await tx.execute(sql`select * from users`);
       }),
     ).rejects.toMatchObject({ cause: { code: "42501" } });
+    await expect(
+      db.transaction(async (tx) => {
+        await tx.execute(sql`set local role app_user`);
+        await tx.execute(sql`select * from operator_list_tenants('', 'all', 0, 50)`);
+      }),
+    ).rejects.toMatchObject({ cause: { code: "42501" } });
+    await expect(
+      db.transaction(async (tx) => {
+        await tx.execute(sql`set local role operator_auth`);
+        await tx.execute(sql`select * from tenants`);
+      }),
+    ).rejects.toMatchObject({ cause: { code: "42501" } });
+    for (const query of [
+      sql`select * from public.module_subscriptions`,
+      sql`select basis from public.module_subscriptions`,
+      sql`select * from public.employees`,
+      sql`select directory_public from public.tenants`,
+    ])
+      await expect(
+        db.transaction(async (tx) => {
+          await tx.execute(sql`set local role operator_tenant_reader`);
+          await tx.execute(query);
+        }),
+      ).rejects.toMatchObject({ cause: { code: "42501" } });
+    await expect(
+      db.transaction(async (tx) => {
+        await tx.execute(sql`set local role operator_auth`);
+        await tx.execute(sql`select * from operator_list_tenants('', 'all', 0, 51)`);
+      }),
+    ).rejects.toThrow();
+  });
+
+  test("운영사 목록은 페이지 제한된 고객사 설정·상태만 반환하고 검색/상태 필터를 적용한다", async () => {
+    const f = await fixture();
+    const session = await f.enroll();
+    const { rows } = await db.execute(
+      sql`select (now() at time zone 'Asia/Seoul')::date::text as today`,
+    );
+    const today = (rows[0] as { today: string }).today;
+    const ids = Array.from({ length: 52 }, () => randomUUID());
+    await db.insert(tenants).values(
+      ids.map((id, index) => ({
+        id,
+        name: index === 0 ? "합성 고객사 조회 대상" : `합성 목록 ${String(index).padStart(2, "0")}`,
+        timezone: "Asia/Seoul",
+        createdAt: new Date("2025-01-01T00:00:00Z"),
+      })),
+    );
+    await db.insert(moduleSubscriptions).values([
+      {
+        tenantId: ids[0],
+        module: "hris",
+        startDate: "2000-01-01",
+        endDate: null,
+        basis: "합성 시험",
+      },
+      {
+        tenantId: ids[0],
+        module: "attendance",
+        startDate: today,
+        endDate: null,
+        basis: "합성 시험",
+      },
+    ]);
+    const first = await f.auth.listTenants(session.token);
+    expect(first.pageSize).toBe(50);
+    expect(first.items).toHaveLength(50);
+    expect(first.total).toBeGreaterThanOrEqual(52);
+    const second = await f.auth.listTenants(session.token, { page: 2 });
+    expect(second.items.length).toBe(first.total - 50);
+    const beyond = await f.auth.listTenants(session.token, { page: 3 });
+    expect(beyond.items).toHaveLength(0);
+    expect(beyond.total).toBe(first.total);
+    const found = await f.auth.listTenants(session.token, {
+      search: "조회 대상",
+      status: "active",
+    });
+    expect(found.items).toHaveLength(1);
+    expect(found.items[0]).toMatchObject({
+      tenantId: ids[0],
+      name: "합성 고객사 조회 대상",
+      timezone: "Asia/Seoul",
+      today,
+      status: "active",
+      modules: ["근태·휴가", "HRIS"],
+    });
+    expect(JSON.stringify(found)).not.toMatch(/email|empNo|employee|credit|audit|basis|password/i);
+    await expect(f.auth.listTenants(session.token, { page: 0 })).rejects.toThrow();
+    await expect(f.auth.listTenants(session.token, { search: "x".repeat(101) })).rejects.toThrow();
   });
 
   test("최초 비밀번호 변경과 인증 앱 등록 전에는 업무 세션이 없다", async () => {

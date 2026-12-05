@@ -141,6 +141,13 @@
       "when": 1796422235809,
       "tag": "0019_operator_auth_permissions",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796424904495,
+      "tag": "0020_operator_tenant_list",
+      "breakpoints": true
     }
   ]
 }
