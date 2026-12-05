@@ -2,7 +2,7 @@
 
 export { OperatorAuthError } from "./auth/secrets";
 export { OperatorAuthentication } from "./auth/service";
-export { OperatorError } from "./errors";
+export { OperatorActionError, OperatorError } from "./errors";
 export {
   DEFAULT_TIMEZONE,
   listTenants,

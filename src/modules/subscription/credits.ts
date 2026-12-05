@@ -66,7 +66,7 @@ export async function recordCreditUsage(
 // 원래 기록의 달 합계에 반영하고, 원래 기록에서 남은 크레딧을 넘을 수 없다. 해지한 모듈도 가능.
 export async function correctCreditUsage(
   tx: Tx,
-  input: { usageId: string; credits: number; reason: string },
+  input: { usageId: string; credits: number; reason: string; expectedRemaining?: number },
 ) {
   const actor = await currentActor(tx);
   if (actor?.kind !== "system") {
@@ -95,6 +95,11 @@ export async function correctCreditUsage(
     .from(creditUsages)
     .where(eq(creditUsages.correctsId, original.id));
   const remaining = original.credits + corrected;
+  if (input.expectedRemaining !== undefined && input.expectedRemaining !== remaining) {
+    throw new SubscriptionError(
+      "원래 크레딧 기록이 다른 요청에서 바로잡혔습니다. 새로고침 후 다시 확인하세요.",
+    );
+  }
   if (input.credits > remaining) {
     throw new SubscriptionError(
       `원래 기록에서 남은 크레딧(${remaining})보다 많이 바로잡을 수 없습니다.`,

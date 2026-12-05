@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { isProduction, operatorKeys, operatorNetworkConfig, operatorOrigin } from "@/config/env";
 import { getDb } from "@/db/client";
-import { OperatorAuthError, OperatorAuthentication } from "@/modules/operator";
+import { OperatorActionError, OperatorAuthError, OperatorAuthentication } from "@/modules/operator";
 
 export const OPERATOR_COOKIE = "operator_session";
 export const OPERATOR_PRIVATE_HEADERS = {
@@ -179,6 +179,11 @@ export async function operatorApi<T>(
       return NextResponse.json(
         { error: error.message },
         { status: error.status, headers: OPERATOR_PRIVATE_HEADERS },
+      );
+    if (error instanceof OperatorActionError)
+      return NextResponse.json(
+        { error: error.message },
+        { status: 409, headers: OPERATOR_PRIVATE_HEADERS },
       );
     return NextResponse.json(
       { error: error instanceof OperatorAuthError ? error.message : "요청을 처리하지 못했습니다." },

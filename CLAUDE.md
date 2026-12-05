@@ -15,16 +15,17 @@
 ## 현재 상태 (세션을 시작하면 먼저 확인)
 
 - 마지막 작업일: 2026-12-05
-- PRD: v1.29.6 확정
+- PRD: v1.29.7 확정
 - 진행 중: **0단계 완료.** 1단계 계획 확정(PRD 14.7). 1-1·1-1b·1-2 완료(사용자 확인 2026-11-01). **1-2b 완료**(사용자 PDF 확인 2026-11-13, 입력 검증·범위 밖 인원 비공개 보완, 과거 이력 이관 시험 시간 초과 보완, 전체 시험 27개 파일 278개·check·typecheck 통과).
 - **Astra 기반 보완 H1~H6 개발·검증 완료, 사용자 확인 대기**(2026-11-24, PRD 14.8). 로컬·GitHub CI 전체28개 파일299개·실제 PostgreSQL18 동시성11종·브라우저9건·빌드·check·typecheck·contrast 통과, 취약점0. 독립 재검토 지적 보완 후 승인 가능 판단. 코드 커밋 `fd5c8b5`, CI `45241840958` 성공. 이후 검증 기록 커밋은 문서만이므로 CI 미실행. 상세 `docs/phase1-hardening-plan.md`.
 - **1-3 개발·검증·PR#4 병합 완료**(2026-11-24, 병합 `799f7cb`): 사용자 D1~D10 승인·PRD 선커밋 후 구현. PRD v1.27.1, 전체29개 파일319개·PostgreSQL16종·브라우저9건+최종모바일2건·키 교체 명령·백업 복구·build/check/typecheck 통과, 취약점0. 최종 문서 커밋의 CI `45318518856`도 성공. 독립 지적2건 수정·재현시험 통과, 수정 후 독립 재검토는 도구 오류로 미실행. 상세 `docs/phase1-3-plan.md`. 병합과 별도로 실제 개인정보 수집/출시는 미승인.
 - **1-4 개발·검증·PR#5 병합 완료**(병합 `263ea9f`, 2026-12-05 GitHub 확인). 해당 main CI `46355315918` 성공. 2026-11-24 기록의 전체31개 파일333개·PG25종·브라우저12건·PDF/키교체/복구 통과는 이번에 재실행한 결과가 아니다. 상세 `docs/phase1-4-plan.md`. 사용자 화면 확인 완료 여부는 미확인이고 실제 수집/직인·법무/운영 승인은 별도.
-- **1-5 진행 중: 인증 기반, D4 목록/집계 서비스 및 HTTP·UI 구현**(2026-12-05): PRD v1.29.6. 인증 기반 `ff53896`; D4 제한 목록/집계 체크포인트 `fd14300`, 검증경로 정정 `a8adc7e`. 신규 `/operator/api/auth/*`, 운영사 전용 쿠키, `/operator/api/tenants`, `/operator` 로그인·목록 화면. 전체33개 파일358개·실제PG37종·check/typecheck/build 통과. 최초 기본 worker 실행의 이관 시험 4건 시간초과 뒤 `--maxWorkers=2` 전체 통과. 독립 검토 마지막 변경 범위 잔여지적 없음. 브라우저/운영 Host·proxy·운영자 계정 확인 미실시, 실제 운영 미승인. 기록 `docs/phase1-5-plan.md` 9장.
+- **1-5 구현 및 자동 검증 완료, PR 준비 중**(2026-12-05): PRD v1.29.7. D1~D10 운영사 콘솔: 별도 인증/TOTP/복구/재인증, 최소 고객사 목록·집계, D4 구독 관리, D5 첫 관리자 재발급, D6 이름 변경, D7 엄격한 초기 흔적 정리 보관·재사용 차단, D8 크레딧 최소조회·잔여량 경쟁검사 정정, D9 공지, D10 추가전용 감사. `npx vitest run --reporter=verbose --maxWorkers=2 --testTimeout=120000`: 33개 파일·364개 시험 통과. 격리 PostgreSQL: 기존25종+운영사20종 통과. `npm run check`, `npm run typecheck`, `npm run build` 통과. deps:check 높음/심각0·보통6은 PRD14.6 ExcelJS 전이 예외. 독립 검토 에이전트 2종은 요청을 무관한 선거 인프라로 오인해 거절, 완료로 간주하지 않음. 사용자가 작업 진행을 지시해 기록된 검토 한계 아래 마무리를 계속한다. 실제 브라우저·운영 Host/proxy/계정 확인은 미실시. 상세 `docs/phase1-5-plan.md`.
 - 다음 할 일:
-  0. 기반 보완・1-3의 실제 수집/출시 전 외부 계약·수집 근거·법무·보관/파기·운영 키 책임 확정은 별도다. 운영 앱 DB는 아직 PGlite이며 실제 PostgreSQL 운영 전환은1-10이다.
-  1. 로컬 또는 승인된 브라우저 환경에서 `/operator/login`·목록 UI를 사용자 확인하고, 운영 Host/proxy 설정은 배포 전 확인. 이후 D4 구독 관리·D5~D10·P1~P20 전체 검증. 고객사 관리 연결 시 업무 잠금 뒤 인증/기한 재확인. UI는 1-5b 본격 UX 디자인과 실제 사용자 확인을 별도 진행.
-  2. PR#6 의존성 변경 반영·npm ci 완료. PGlite0.6.0,0.6.1 추가 업데이트와 기존 확인DB 호환성은 별도 복제본 검증. OTPAuth9.6.0 포함 npm audit 보통6건(ExcelJS/glob 전이 예외 PRD14.6), 높음/심각0. 기존CSS 경고8건. TypeScript7 유지, ExcelJS 수정판 나오면 재검토.
+  0. 1-5 독립 검토자 사용 가능 시 최종 코드·PRD 경계를 별도 검토하고 지적 보완 여부 확인. 사용자는 검토 경로 문제에도 작업 진행을 지시함. 커밋 전 `git diff --check`·check/typecheck 확인 후 커밋·푸시, GitHub CI 성공 확인, PR 작성.
+  1. 로컬 또는 승인된 브라우저 환경에서 `/operator/login`·목록/크레딧/공지/감사 UI를 확인하고 390px·양 테마·키보드 탐색 확인. 운영 Host/proxy·운영자/복구 계정·키 백업/복구 책임·보관 정책은 출시 전에 별도 확인. UI는 1-5b 본격 UX 디자인과 실제 사용자 확인을 별도 진행.
+  2. 기반 보완·1-3의 실제 수집/출시 전 외부 계약·수집 근거·법무·보관/파기·운영 키 책임 확정은 별도다. 운영 앱 DB는 아직 PGlite이며 실제 PostgreSQL 운영 전환은1-10이다.
+  3. PR#6 의존성 변경 반영·npm ci 완료. PGlite0.6.0,0.6.1 추가 업데이트와 기존 확인DB 호환성은 별도 복제본 검증. OTPAuth9.6.0 포함 npm audit 보통6건(ExcelJS/glob 전이 예외 PRD14.6), 높음/심각0. 기존CSS 경고8건. TypeScript7 유지, ExcelJS 수정판 나오면 재검토.
 - 시험 메모(2026-11-13): 전체 시험은 이 PC에서 개발 서버·브라우저를 켠 채 돌리면 메모리 부족으로 60초 시간 초과가 연쇄로 난다. 서버·브라우저를 끄고 `--maxWorkers=2`로 돌리면 약 11분(`.data/test-*.log`). 엑셀 저장은 `migration/workbook-output.ts`의 `writeWorkbook`을 쓴다.
 - 운영 도구(2026-11-01, Claude Code 다시 시작 뒤부터 사용): 세션 시작은 `/start-session`, 세부 작업 마무리는 `/finish-task`(검사 → `security-prd-reviewer` 독립 검토 → 기록 4곳 → 커밋). 커밋 전 훅(`.githooks/pre-commit`)이 check·typecheck를 돌림. GitHub 자동 시험 `.github/workflows/ci.yml`. 조사는 `external-decision-researcher`(외부 결정 비교표), `ux-reference-researcher`(1-5b). 화면 확인은 Playwright MCP(창 크기 조절·PDF 저장 가능). 이 프로젝트에서는 claude.ai 연결 도구(Google·Notion 등)와 동기화 플러그인을 꺼 둠(`.claude/settings.local.json`, 이 PC 전용). GitHub는 MCP 대신 이미 로그인된 `gh` 명령으로 자동 시험 결과·이슈를 본다(`gh run list --workflow ci.yml`).
 - 개발 메모:

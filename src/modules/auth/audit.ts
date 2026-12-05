@@ -19,7 +19,20 @@ export type AuditEntry = {
 };
 
 export async function recordAudit(tx: Tx, entry: AuditEntry) {
-  await tx.insert(auditLogs).values({ ...entry, detail: entry.detail ?? {} });
+  const detail = { ...(entry.detail ?? {}) };
+  const { rows } = await tx.execute(sql`
+    select nullif(current_setting('app.operator_id', true), '') as operator_id,
+      nullif(current_setting('app.operator_work_id', true), '') as work_id
+  `);
+  const operator = rows[0] as { operator_id: string | null; work_id: string | null };
+  if (operator.operator_id && operator.work_id) {
+    Object.assign(detail, {
+      operator: true,
+      operatorId: operator.operator_id,
+      operatorWorkId: operator.work_id,
+    });
+  }
+  await tx.insert(auditLogs).values({ ...entry, detail });
 }
 
 // 다른 사람의 정보를 본 기록. 시스템 처리와 본인 정보 조회는 남기지 않는다.

@@ -39,6 +39,8 @@ export const moduleSubscriptions = pgTable(
     endDate: date("end_date", { mode: "string" }),
     // 근거(계약 번호 등)
     basis: text("basis").notNull(),
+    // 운영사 변경 요청의 예상 상태 확인
+    version: integer("version").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

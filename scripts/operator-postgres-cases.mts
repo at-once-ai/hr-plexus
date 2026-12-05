@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { TOTP } from "otpauth";
 import { operatorKeys, operatorNetworkConfig } from "@/config/env";
 import type { Db, Tx } from "@/db/client";
 import { tenants } from "@/db/tenants";
-import { users } from "@/modules/auth/schema";
+import { auditLogs, sessions, users } from "@/modules/auth/schema";
 import { headcountAsOf, withTenant } from "@/modules/core-hr";
-import { OperatorAuthentication } from "@/modules/operator";
+import { organizations, orgFacts } from "@/modules/core-hr/schema";
+import { OperatorAuthentication, openTenant } from "@/modules/operator";
 import {
+  operatorActionRequests,
   operatorRateLimits,
   operatorSessions,
   operatorUsers,
@@ -143,6 +145,16 @@ export async function operatorPostgresCases(db: Db, blockedRace: Race, coreTenan
     { headcount: 0, accounts: 2, creditsThisMonth: 7 },
   );
   assert.ok(!JSON.stringify(matched).match(/email|empNo|employeeId|usage|audit|basis|password/i));
+  const periods = await auth.listTenantSubscriptions(enrolled.token, tenantIds[0]);
+  assert.equal(periods.length, 1);
+  assert.deepEqual(periods[0], {
+    id: periods[0].id,
+    module: "hris",
+    startDate: today,
+    endDate: null,
+    version: 1,
+  });
+  assert.ok(!JSON.stringify(periods).match(/basis|tenant|email|employee|user|credit/i));
   const { rows: ownerRows } = await db.execute(sql`
     select r.rolcanlogin, r.rolbypassrls, pg_get_userbyid(p.proowner) as owner,
       p.prosecdef as security_definer,
@@ -183,6 +195,314 @@ export async function operatorPostgresCases(db: Db, blockedRace: Race, coreTenan
     can_user_email: false,
     can_credit_reason: false,
   });
+  const { rows: subscriptionOwnerRows } = await db.execute(sql`
+    select r.rolcanlogin, r.rolbypassrls, pg_get_userbyid(p.proowner) as owner,
+      p.prosecdef as security_definer,
+      has_column_privilege('operator_subscription_reader', 'module_subscriptions', 'start_date', 'select') as can_start_date,
+      has_column_privilege('operator_subscription_reader', 'module_subscriptions', 'basis', 'select') as can_basis,
+      has_table_privilege('operator_auth', 'module_subscriptions', 'select') as auth_can_read_table,
+      has_function_privilege('operator_auth', 'operator_tenant_subscriptions(uuid)', 'execute') as auth_can_call
+    from pg_roles r cross join pg_proc p
+    where r.rolname = 'operator_subscription_reader' and p.proname = 'operator_tenant_subscriptions'
+  `);
+  assert.equal(subscriptionOwnerRows.length, 1);
+  assert.deepEqual(subscriptionOwnerRows[0], {
+    rolcanlogin: false,
+    rolbypassrls: true,
+    owner: "operator_subscription_reader",
+    security_definer: true,
+    can_start_date: true,
+    can_basis: false,
+    auth_can_read_table: false,
+    auth_can_call: true,
+  });
+  const { rows: creditOwnerRows } = await db.execute(sql`
+    select r.rolcanlogin, r.rolbypassrls, pg_get_userbyid(p.proowner) as owner,
+      p.prosecdef as security_definer,
+      has_column_privilege('operator_credit_reader', 'credit_usages', 'feature', 'select') as can_feature,
+      has_column_privilege('operator_credit_reader', 'credit_usages', 'reason', 'select') as can_reason,
+      has_column_privilege('operator_credit_reader', 'credit_usages', 'user_id', 'select') as can_user_id,
+      has_table_privilege('operator_auth', 'credit_usages', 'select') as auth_can_read_table,
+      has_function_privilege('operator_auth', p.oid, 'execute') as auth_can_call,
+      p.proname as function_name
+    from pg_roles r cross join pg_proc p
+    where r.rolname = 'operator_credit_reader'
+      and p.proname in ('operator_tenant_credit_months', 'operator_tenant_credit_entries')
+    order by p.proname
+  `);
+  assert.equal(creditOwnerRows.length, 2);
+  for (const row of creditOwnerRows) {
+    assert.deepEqual(row, {
+      rolcanlogin: false,
+      rolbypassrls: true,
+      owner: "operator_credit_reader",
+      security_definer: true,
+      can_feature: false,
+      can_reason: false,
+      can_user_id: false,
+      auth_can_read_table: false,
+      auth_can_call: true,
+      function_name: row.function_name,
+    });
+  }
+  const subscriptionEmail = `${randomUUID()}@operator-pg.test`;
+  const subscriptionUser = await provisionOperator(db, subscriptionEmail, now);
+  const subscriptionHeaders = headers();
+  const subscriptionLogin = await auth.login(
+    { email: subscriptionEmail, password: subscriptionUser.temporaryPassword },
+    subscriptionHeaders,
+  );
+  const subscriptionSetup = await auth.beginEnrollment(
+    subscriptionLogin.token,
+    "operator-subscription-test-1234",
+    subscriptionHeaders,
+  );
+  const subscriptionCode = () =>
+    new TOTP({ secret: subscriptionSetup.secret }).generate({ timestamp: now.getTime() });
+  const subscriptionEnrolled = await auth.finishEnrollment(
+    subscriptionSetup.token,
+    subscriptionCode(),
+    subscriptionHeaders,
+  );
+  now = new Date(now.getTime() + 30_000);
+  const reauthenticated = await auth.reauthenticate(
+    subscriptionEnrolled.token,
+    "operator-subscription-test-1234",
+    subscriptionCode(),
+    subscriptionHeaders,
+  );
+  const creditList = await auth.listTenantCredits(
+    reauthenticated.token,
+    tenantIds[0],
+    thisMonth.slice(0, 7),
+  );
+  assert.equal(creditList.items.length, 2);
+  assert.equal(
+    creditList.items.some((entry) => entry.feature === "기타 기능"),
+    true,
+  );
+  assert.equal(JSON.stringify(creditList).includes("synthetic reason must not be exposed"), false);
+  assert.equal(JSON.stringify(creditList).includes(accountIds[0]), false);
+  const correctedCredit = await auth.correctTenantCredit(
+    reauthenticated.token,
+    tenantIds[0],
+    randomUUID(),
+    { usageId: use.id, credits: 2, expectedRemaining: 7, reason: "합성 운영사 크레딧 정정" },
+  );
+  assert.ok(correctedCredit.id);
+  const simultaneousCorrections = await Promise.allSettled([
+    auth.correctTenantCredit(reauthenticated.token, tenantIds[0], randomUUID(), {
+      usageId: use.id,
+      credits: 1,
+      expectedRemaining: 5,
+      reason: "합성 동시 크레딧 정정 A",
+    }),
+    auth.correctTenantCredit(reauthenticated.token, tenantIds[0], randomUUID(), {
+      usageId: use.id,
+      credits: 1,
+      expectedRemaining: 5,
+      reason: "합성 동시 크레딧 정정 B",
+    }),
+  ]);
+  assert.equal(simultaneousCorrections.filter((result) => result.status === "fulfilled").length, 1);
+  assert.equal(simultaneousCorrections.filter((result) => result.status === "rejected").length, 1);
+  const correctedList = await auth.listTenantCredits(
+    reauthenticated.token,
+    tenantIds[0],
+    thisMonth.slice(0, 7),
+  );
+  assert.equal(correctedList.months.find((row) => row.module === "hris")?.total, 4);
+  const requestKey = randomUUID();
+  const startInput = {
+    module: "hris",
+    startDate: today,
+    basis: "합성 운영사 계약 참조",
+    expectedVersion: 0,
+  };
+  const started = await auth.startTenantSubscription(
+    reauthenticated.token,
+    tenantIds[2],
+    requestKey,
+    startInput,
+  );
+  assert.deepEqual(
+    await auth.startTenantSubscription(reauthenticated.token, tenantIds[2], requestKey, startInput),
+    started,
+    "같은 요청 키 재시도는 기존 결과만 반환해야 한다.",
+  );
+  const changed = await auth.changeTenantSubscriptionEndDate(
+    reauthenticated.token,
+    tenantIds[2],
+    randomUUID(),
+    {
+      subscriptionId: started.id,
+      endDate: today,
+      reason: "합성 연장 확인",
+      expectedVersion: 1,
+    },
+  );
+  assert.deepEqual(changed, { ok: true });
+  const tomorrowDate = new Date(`${today}T00:00:00Z`);
+  tomorrowDate.setUTCDate(tomorrowDate.getUTCDate() + 1);
+  const reservation = await auth.startTenantSubscription(
+    reauthenticated.token,
+    tenantIds[3],
+    randomUUID(),
+    {
+      module: "attendance",
+      startDate: tomorrowDate.toISOString().slice(0, 10),
+      basis: "합성 예약 참조",
+      expectedVersion: 0,
+    },
+  );
+  assert.deepEqual(
+    await auth.cancelTenantSubscriptionReservation(
+      reauthenticated.token,
+      tenantIds[3],
+      randomUUID(),
+      { subscriptionId: reservation.id, reason: "합성 취소", expectedVersion: 1 },
+    ),
+    { ok: true },
+  );
+  now = new Date(now.getTime() + 30_000);
+  const passwordResetReauth = await auth.reauthenticate(
+    reauthenticated.token,
+    "operator-subscription-test-1234",
+    subscriptionCode(),
+    subscriptionHeaders,
+  );
+  const initialTenantName = `PG 합성 첫 관리자 ${randomUUID()}`;
+  const opened = await openTenant(db, {
+    name: initialTenantName,
+    adminEmail: `${randomUUID()}@first-admin.synthetic.test`,
+    timezone: "Asia/Seoul",
+    confirmDuplicateName: true,
+  });
+  const customerSessionId = randomUUID();
+  await withTenant(db, opened.tenantId, (tx) =>
+    tx.insert(sessions).values({
+      id: customerSessionId,
+      userId: opened.adminUserId,
+      tokenHash: "b".repeat(64),
+      createdAt: now,
+      lastSeenAt: now,
+    }),
+  );
+  const resetKey = randomUUID();
+  const resetReason = "합성 PostgreSQL 재발급 시험";
+  const issued = await auth.resetTenantFirstAdminPassword(
+    passwordResetReauth.token,
+    opened.tenantId,
+    resetKey,
+    resetReason,
+  );
+  assert.equal(issued.status, "issued");
+  if (issued.status !== "issued") throw new Error("첫 관리자 임시 비밀번호 시험 실패");
+  assert.notEqual(issued.temporaryPassword, opened.temporaryPassword);
+  const replay = await auth.resetTenantFirstAdminPassword(
+    passwordResetReauth.token,
+    opened.tenantId,
+    resetKey,
+    resetReason,
+  );
+  assert.deepEqual(replay, { status: "already_processed" });
+  const [resetUser] = await db.select().from(users).where(eq(users.id, opened.adminUserId));
+  assert.equal(resetUser.mustChangePassword, true);
+  assert.notEqual(resetUser.passwordHash, issued.temporaryPassword);
+  const [endedCustomerSession] = await db
+    .select()
+    .from(sessions)
+    .where(eq(sessions.id, customerSessionId));
+  assert.ok(endedCustomerSession.endedAt);
+  const [resetLog] = await db
+    .select()
+    .from(auditLogs)
+    .where(
+      sql`${auditLogs.tenantId} = ${opened.tenantId} and ${auditLogs.action} = 'account.reset_password'`,
+    );
+  assert.ok(resetLog);
+  assert.equal(JSON.stringify(resetLog).includes(opened.adminEmail), false);
+  const [resetRequest] = await db
+    .select()
+    .from(operatorActionRequests)
+    .where(eq(operatorActionRequests.requestKey, resetKey));
+  assert.deepEqual(resetRequest.result, { status: "already_processed" });
+  assert.equal(JSON.stringify(resetRequest).includes(issued.temporaryPassword), false);
+  const duplicateName = `PG 합성 중복 표시 ${randomUUID()}`;
+  await db.insert(tenants).values({
+    id: randomUUID(),
+    name: duplicateName,
+    timezone: "Asia/Seoul",
+  });
+  const renameInput = {
+    name: duplicateName,
+    reason: "합성 이름 변경 검증",
+    expectedVersion: 1,
+    confirmDuplicateName: false,
+  };
+  await assert.rejects(
+    auth.renameTenant(passwordResetReauth.token, opened.tenantId, randomUUID(), renameInput),
+    (error: unknown) =>
+      (error as { message?: string }).message?.includes("동명이인임을 확인") === true,
+  );
+  const renamed = await auth.renameTenant(
+    passwordResetReauth.token,
+    opened.tenantId,
+    randomUUID(),
+    { ...renameInput, confirmDuplicateName: true },
+  );
+  assert.deepEqual(renamed, { name: duplicateName, version: 2, duplicateNameCount: 1 });
+  const [renamedTenant] = await db.select().from(tenants).where(eq(tenants.id, opened.tenantId));
+  assert.equal(renamedTenant.nameVersion, 2);
+  const [renamedRoot] = await db
+    .select()
+    .from(organizations)
+    .where(eq(organizations.tenantId, opened.tenantId));
+  const [rootNameFact] = await db
+    .select()
+    .from(orgFacts)
+    .where(and(eq(orgFacts.orgId, renamedRoot.id), eq(orgFacts.dimension, "name")));
+  assert.equal(rootNameFact.textValue, initialTenantName);
+  const renamedListing = await auth.listTenants(passwordResetReauth.token, {
+    search: opened.tenantId,
+  });
+  assert.equal(renamedListing.items[0].nameVersion, 2);
+  assert.equal(renamedListing.items[0].name, duplicateName);
+  const archiveName = `PG 합성 정리 보관 ${randomUUID()}`;
+  const archiveTarget = await openTenant(db, {
+    name: archiveName,
+    adminEmail: `${randomUUID()}@archive.synthetic.test`,
+    timezone: "Asia/Seoul",
+    confirmDuplicateName: true,
+  });
+  const archivedResult = await auth.archiveTenant(
+    passwordResetReauth.token,
+    archiveTarget.tenantId,
+    randomUUID(),
+    "합성 PostgreSQL 정리 보관 확인",
+  );
+  assert.equal(archivedResult.status, "archived");
+  const archivedList = await auth.listTenants(passwordResetReauth.token, {
+    search: archiveTarget.tenantId,
+    status: "archived",
+  });
+  assert.equal(archivedList.items.length, 1);
+  assert.equal(archivedList.items[0].status, "archived");
+  const { rows: archivedLoginLookup } = await db.execute(
+    sql`select * from auth_find_user(${archiveTarget.adminEmail})`,
+  );
+  assert.equal(archivedLoginLookup.length, 0);
+  await assert.rejects(
+    auth.archiveTenant(
+      passwordResetReauth.token,
+      tenantIds[3],
+      randomUUID(),
+      "구독 이력으로 인한 보관 거부 합성 시험",
+    ),
+    (error: unknown) =>
+      (error as { message?: string }).message?.includes("초기 흔적만 확인") === true ||
+      (error as { message?: string }).message?.includes("기존 운영사 변경 이력") === true,
+  );
   const coreTenantCount = await withTenant(db, coreTenantId, async (tx) =>
     headcountAsOf(tx, today),
   );
@@ -194,6 +514,27 @@ export async function operatorPostgresCases(db: Db, blockedRace: Race, coreTenan
     db.transaction(async (tx) => {
       await tx.execute(sql`set local role operator_auth`);
       await tx.execute(sql`select * from tenants`);
+    }),
+    (error: unknown) => (error as { cause?: { code?: string } }).cause?.code === "42501",
+  );
+  await assert.rejects(
+    db.transaction(async (tx) => {
+      await tx.execute(sql`set local role operator_auth`);
+      await tx.execute(sql`select * from module_subscriptions`);
+    }),
+    (error: unknown) => (error as { cause?: { code?: string } }).cause?.code === "42501",
+  );
+  await assert.rejects(
+    db.transaction(async (tx) => {
+      await tx.execute(sql`set local role app_user`);
+      await tx.execute(sql`select * from operator_tenant_subscriptions(${tenantIds[0]}::uuid)`);
+    }),
+    (error: unknown) => (error as { cause?: { code?: string } }).cause?.code === "42501",
+  );
+  await assert.rejects(
+    db.transaction(async (tx) => {
+      await tx.execute(sql`set local role operator_auth`);
+      await tx.execute(sql`select reason from credit_usages`);
     }),
     (error: unknown) => (error as { cause?: { code?: string } }).cause?.code === "42501",
   );
@@ -397,6 +738,6 @@ export async function operatorPostgresCases(db: Db, blockedRace: Race, coreTenan
     }
   }
   console.log(
-    "실제 PostgreSQL 운영사 인증/최소목록12종 통과(TOTP 중복·복구/중지 잠금·IP 병렬 제한·역할 격리·사용자/세션 잠금 대기 후 만료·페이지/검색·함수 소유자/최소권한)",
+    "실제 PostgreSQL 운영사 인증·D4~D8 경계20종 통과(TOTP 중복·복구/중지 잠금·IP 병렬 제한·역할 격리·목록/구독·멱등·크레딧 최소권한/잔여량 동시정정·첫 관리자 재발급·표시 이름·정리 보관/로그인 차단)",
   );
 }

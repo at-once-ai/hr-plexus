@@ -1,4 +1,13 @@
-import { integer, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import {
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
 import type { ProtectedSecret } from "./secrets";
 
 // 운영사 전역 보안 영역. 고객사 업무 표가 아니며 app_user 접근을 명시적으로 회수한다.
@@ -52,3 +61,60 @@ export const operatorAudit = pgTable("operator_audit", {
   targetId: uuid("target_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
 });
+
+// 변경 재시도의 원자적 멱등 응답. 비밀값은 저장하지 않고 짧은 요청 해시와 결과 ID만 보존한다.
+export const operatorActionRequests = pgTable(
+  "operator_action_requests",
+  {
+    actorId: uuid("actor_id")
+      .notNull()
+      .references(() => operatorUsers.id),
+    requestKey: uuid("request_key").notNull(),
+    tenantId: uuid("tenant_id").notNull(),
+    action: text("action").notNull(),
+    requestHash: text("request_hash").notNull(),
+    result: jsonb("result").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.actorId, t.requestKey] })],
+);
+
+export const operatorAnnouncementKind = pgEnum("operator_announcement_kind", [
+  "maintenance",
+  "incident",
+]);
+export const operatorAnnouncementStatus = pgEnum("operator_announcement_status", [
+  "draft",
+  "published",
+  "withdrawn",
+]);
+export const operatorAnnouncements = pgTable("operator_announcements", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  kind: operatorAnnouncementKind("kind").notNull(),
+  status: operatorAnnouncementStatus("status").notNull().default("draft"),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+  maintenanceStart: timestamp("maintenance_start", { withTimezone: true }),
+  maintenanceEnd: timestamp("maintenance_end", { withTimezone: true }),
+  version: integer("version").notNull().default(1),
+  createdBy: uuid("created_by")
+    .notNull()
+    .references(() => operatorUsers.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  publishedAt: timestamp("published_at", { withTimezone: true }),
+  withdrawnAt: timestamp("withdrawn_at", { withTimezone: true }),
+});
+
+export const operatorAnnouncementRequests = pgTable(
+  "operator_announcement_requests",
+  {
+    actorId: uuid("actor_id")
+      .notNull()
+      .references(() => operatorUsers.id),
+    requestKey: uuid("request_key").notNull(),
+    requestHash: text("request_hash").notNull(),
+    announcementId: uuid("announcement_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.actorId, t.requestKey] })],
+);

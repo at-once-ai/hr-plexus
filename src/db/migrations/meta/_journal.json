@@ -155,6 +155,55 @@
       "when": 1796500000000,
       "tag": "0021_operator_tenant_metrics",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796500000001,
+      "tag": "0022_operator_subscription_read",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796500000002,
+      "tag": "0023_operator_action_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796500000003,
+      "tag": "0024_subscription_version",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796500000004,
+      "tag": "0025_operator_tenant_name",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796500000005,
+      "tag": "0026_operator_credit_read",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796500000006,
+      "tag": "0027_tenant_archive",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796500000007,
+      "tag": "0028_operator_announcements",
+      "breakpoints": true
     }
   ]
 }
