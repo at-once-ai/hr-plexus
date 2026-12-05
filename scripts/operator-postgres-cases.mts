@@ -5,6 +5,8 @@ import { TOTP } from "otpauth";
 import { operatorKeys, operatorNetworkConfig } from "@/config/env";
 import type { Db, Tx } from "@/db/client";
 import { tenants } from "@/db/tenants";
+import { users } from "@/modules/auth/schema";
+import { headcountAsOf, withTenant } from "@/modules/core-hr";
 import { OperatorAuthentication } from "@/modules/operator";
 import {
   operatorRateLimits,
@@ -12,14 +14,14 @@ import {
   operatorUsers,
 } from "@/modules/operator/auth/schema";
 import { administerOperator, provisionOperator } from "@/modules/operator/commands";
-import { moduleSubscriptions } from "@/modules/subscription/schema";
+import { creditUsages, moduleSubscriptions } from "@/modules/subscription/schema";
 
 type Race = (
   holder: (ready: () => void, gate: Promise<void>) => Promise<unknown>,
   contender: (mark: (tx: Tx) => Promise<void>) => Promise<unknown>,
 ) => Promise<PromiseSettledResult<unknown>[]>;
 
-export async function operatorPostgresCases(db: Db, blockedRace: Race) {
+export async function operatorPostgresCases(db: Db, blockedRace: Race, coreTenantId: string) {
   const keys = operatorKeys({
     OPERATOR_ACTIVE_KEY_VERSION: "pg",
     OPERATOR_ENCRYPTION_KEYS: JSON.stringify({ pg: randomBytes(32).toString("base64") }),
@@ -66,6 +68,59 @@ export async function operatorPostgresCases(db: Db, blockedRace: Race) {
     endDate: null,
     basis: "합성 검증",
   });
+  const accountIds = [randomUUID(), randomUUID()];
+  await db.insert(users).values([
+    {
+      id: accountIds[0],
+      tenantId: tenantIds[0],
+      email: `${accountIds[0]}@synthetic.test`,
+      passwordHash: "synthetic-hash",
+    },
+    {
+      id: accountIds[1],
+      tenantId: tenantIds[0],
+      email: `${accountIds[1]}@synthetic.test`,
+      passwordHash: "synthetic-hash",
+      disabledAt: new Date(),
+    },
+  ]);
+  const thisMonth = `${today.slice(0, 7)}-01`;
+  const previousMonthDate = new Date(`${thisMonth}T00:00:00Z`);
+  previousMonthDate.setUTCMonth(previousMonthDate.getUTCMonth() - 1);
+  const previousMonth = previousMonthDate.toISOString().slice(0, 10);
+  const [use] = await db
+    .insert(creditUsages)
+    .values({
+      tenantId: tenantIds[0],
+      kind: "use",
+      module: "hris",
+      feature: "synthetic use",
+      credits: 12,
+      userId: accountIds[0],
+      billingMonth: thisMonth,
+    })
+    .returning({ id: creditUsages.id });
+  await db.insert(creditUsages).values([
+    {
+      tenantId: tenantIds[0],
+      kind: "correction",
+      module: "hris",
+      feature: "synthetic correction",
+      credits: -5,
+      billingMonth: thisMonth,
+      correctsId: use.id,
+      reason: "synthetic reason must not be exposed",
+    },
+    {
+      tenantId: tenantIds[0],
+      kind: "use",
+      module: "hris",
+      feature: "synthetic prior month",
+      credits: 100,
+      userId: accountIds[0],
+      billingMonth: previousMonth,
+    },
+  ]);
   const tenantPage = await auth.listTenants(enrolled.token, { page: 1 });
   assert.equal(tenantPage.items.length, 50);
   assert.ok(tenantPage.total >= 52);
@@ -79,7 +134,15 @@ export async function operatorPostgresCases(db: Db, blockedRace: Race) {
   assert.equal(matched.items.length, 1);
   assert.equal(matched.items[0].tenantId, tenantIds[0]);
   assert.deepEqual(matched.items[0].modules, ["HRIS"]);
-  assert.ok(!JSON.stringify(matched).match(/email|employee|credit|audit|basis|password/i));
+  assert.deepEqual(
+    {
+      headcount: matched.items[0].headcount,
+      accounts: matched.items[0].accounts,
+      creditsThisMonth: matched.items[0].creditsThisMonth,
+    },
+    { headcount: 0, accounts: 2, creditsThisMonth: 7 },
+  );
+  assert.ok(!JSON.stringify(matched).match(/email|empNo|employeeId|usage|audit|basis|password/i));
   const { rows: ownerRows } = await db.execute(sql`
     select r.rolcanlogin, r.rolbypassrls, pg_get_userbyid(p.proowner) as owner,
       p.prosecdef as security_definer,
@@ -99,6 +162,34 @@ export async function operatorPostgresCases(db: Db, blockedRace: Race) {
     can_extra_tenant_column: false,
     can_employees: false,
   });
+  const { rows: metricsOwnerRows } = await db.execute(sql`
+    select r.rolcanlogin, r.rolbypassrls, pg_get_userbyid(p.proowner) as owner,
+      p.prosecdef as security_definer,
+      has_column_privilege('operator_tenant_metrics_owner', 'emp_facts', 'employee_id', 'select') as can_fact_key,
+      has_column_privilege('operator_tenant_reader', 'emp_facts', 'employee_id', 'select') as reader_can_fact_key,
+      has_column_privilege('operator_tenant_metrics_owner', 'users', 'email', 'select') as can_user_email,
+      has_column_privilege('operator_tenant_metrics_owner', 'credit_usages', 'reason', 'select') as can_credit_reason
+    from pg_roles r cross join pg_proc p
+    where r.rolname = 'operator_tenant_metrics_owner' and p.proname = 'operator_tenant_metrics'
+  `);
+  assert.equal(metricsOwnerRows.length, 1);
+  assert.deepEqual(metricsOwnerRows[0], {
+    rolcanlogin: false,
+    rolbypassrls: true,
+    owner: "operator_tenant_metrics_owner",
+    security_definer: true,
+    can_fact_key: true,
+    reader_can_fact_key: false,
+    can_user_email: false,
+    can_credit_reason: false,
+  });
+  const coreTenantCount = await withTenant(db, coreTenantId, async (tx) =>
+    headcountAsOf(tx, today),
+  );
+  assert.equal(coreTenantCount, 11, "휴직 포함·퇴사 제외 headcount는 11이어야 한다.");
+  const coreTenantListing = await auth.listTenants(enrolled.token, { search: coreTenantId });
+  assert.equal(coreTenantListing.items.length, 1);
+  assert.equal(coreTenantListing.items[0].headcount, coreTenantCount);
   await assert.rejects(
     db.transaction(async (tx) => {
       await tx.execute(sql`set local role operator_auth`);

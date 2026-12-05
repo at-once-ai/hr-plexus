@@ -124,6 +124,9 @@ describe("운영사 전용 인증 경계", () => {
       sql`select * from public.module_subscriptions`,
       sql`select basis from public.module_subscriptions`,
       sql`select * from public.employees`,
+      sql`select employee_id from public.emp_facts`,
+      sql`select * from public.users`,
+      sql`select credits from public.credit_usages`,
       sql`select directory_public from public.tenants`,
     ])
       await expect(
@@ -193,8 +196,11 @@ describe("운영사 전용 인증 경계", () => {
       today,
       status: "active",
       modules: ["근태·휴가", "HRIS"],
+      headcount: 0,
+      accounts: 0,
+      creditsThisMonth: 0,
     });
-    expect(JSON.stringify(found)).not.toMatch(/email|empNo|employee|credit|audit|basis|password/i);
+    expect(JSON.stringify(found)).not.toMatch(/email|empNo|employeeId|usage|audit|basis|password/i);
     await expect(f.auth.listTenants(session.token, { page: 0 })).rejects.toThrow();
     await expect(f.auth.listTenants(session.token, { search: "x".repeat(101) })).rejects.toThrow();
   });
