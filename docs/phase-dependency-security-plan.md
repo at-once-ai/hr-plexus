@@ -1,6 +1,6 @@
 # 의존성 보안 보완·CI 복구 (2026-12-09)
 
-상태: **개발·로컬 최종 검증 완료, GitHub CI 및 사용자 검토 대기**.
+상태: **개발·로컬 최종 검증·GitHub CI 통과, PR #13 사용자 검토·병합 대기**. 자동 병합하지 않음.
 
 ## 범위
 
@@ -28,6 +28,6 @@
 | 검토 후 전체 회귀 | 36개 파일375개 통과(1105.85초). `.data/test-deps-security-r2.log`. 최초 실행은 서버 재시작으로 중단(통과 아님), 로그 `.data/test-deps-security.log` 보존 |
 | 격리 PostgreSQL18 | 기존25종+운영사20종 통과, 일회용 클러스터 종료 확인. `.data/deps-security-postgres-r2.log` |
 | 운영 빌드 | Next16.5.0 빌드·타입·페이지 생성 통과. 별도 빌드용 DB 경로 사용. `.data/deps-security-build-r2.log` |
-| GitHub CI | PR 생성 전, 미실행 |
+| GitHub CI | [PR #13](https://github.com/at-once-ai/hr-plexus/pull/13), 코드 커밋 `4554896`의 [실행48202399504](https://github.com/at-once-ai/hr-plexus/actions/runs/48202399504) 두 작업 모두 성공. 검사와 전체 시험10분23초, PostgreSQL51초. main 병합 후 CI는 아직 미실행 |
 
 화면/CSS/앱 기능은 변경하지 않았으므로 이번 보완의 시각 검증은 제외한다. 기존 1-5b·1-6 브라우저 미확인 상태는 유지한다. 기존 사용자 DB와 실제 SES는 열거나 발송하지 않았다.
