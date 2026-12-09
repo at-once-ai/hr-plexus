@@ -2,7 +2,7 @@ import { isCalendarDate } from "@/lib/input";
 
 export class HelpdeskError extends Error {
   constructor(
-    readonly code: "INPUT" | "NOT_FOUND" | "CONFLICT" | "CRYPTO",
+    readonly code: "INPUT" | "NOT_FOUND" | "CONFLICT" | "CRYPTO" | "LIMIT" | "STATE",
     message: string,
   ) {
     super(message);

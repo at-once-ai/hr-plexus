@@ -2,6 +2,15 @@
 // 새 종류를 남기면 여기에 이름을 더한다. 없는 종류는 원래 값을 그대로 보여 준다.
 
 export const AUDIT_LABELS: Record<string, string> = {
+  "helpdesk.credit.view": "헬프데스크 크레딧 조회",
+  "helpdesk.credit.limit": "헬프데스크 월 상한 변경",
+  "helpdesk.credit.approve": "헬프데스크 추가량 수기 승인",
+  "helpdesk.credit.test_budget": "공유 시험 요청 한도 변경",
+  "helpdesk.credit.reserve": "헬프데스크 크레딧 예약",
+  "helpdesk.credit.use": "헬프데스크 크레딧 사용 확정",
+  "helpdesk.credit.finish": "헬프데스크 미응답 요청 종료",
+  "helpdesk.credit.expire": "헬프데스크 미완료 요청 점검",
+  "helpdesk.credit.resolve": "헬프데스크 불명 상태 확인 정리",
   "certificate.settings": "증명서 발급기관·직인 변경",
   "certificate.preview": "증명서 미리보기",
   "certificate.issue": "증명서 발급",

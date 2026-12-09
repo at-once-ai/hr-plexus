@@ -34,6 +34,7 @@ import {
 } from "@/modules/subscription";
 import { setupAuthCompany, TODAY } from "@/test/auth-fixture";
 import { approved } from "@/test/core-hr-fixture";
+import { helpdeskCreditPostgresCases } from "./helpdesk-credit-postgres-cases.mjs";
 import { helpdeskPostgresCases } from "./helpdesk-postgres-cases.mjs";
 import { operatorPostgresCases } from "./operator-postgres-cases.mjs";
 
@@ -103,6 +104,7 @@ try {
   // 두 드라이버의 쿼리·트랜잭션 공통 경로를 실행한다. 앱 기본 연결은 PGlite다.
   const db = postgres as unknown as Db;
   await helpdeskPostgresCases(db, blockedRace);
+  await helpdeskCreditPostgresCases(db, blockedRace);
   const c = await setupAuthCompany(db);
   const other = await setupAuthCompany(db);
   const result = await c.run((tx) =>

@@ -2,6 +2,7 @@
 export * from "@/modules/auth/schema";
 export * from "@/modules/core-hr/schema";
 export * from "@/modules/events/schema";
+export * from "@/modules/helpdesk/credit-schema";
 export * from "@/modules/helpdesk/schema";
 export * from "@/modules/hris/certificates/schema";
 export * from "@/modules/hris/schema";

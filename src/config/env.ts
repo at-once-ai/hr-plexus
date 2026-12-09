@@ -10,6 +10,17 @@ export class EnvError extends Error {
 
 type Source = Record<string, string | undefined>;
 
+export function helpdeskRequestKey(source: Source = process.env) {
+  const value = source.HELPDESK_REQUEST_HMAC_KEY ?? "";
+  if (
+    !/^[A-Za-z0-9+/]{43}=$/.test(value) ||
+    Buffer.from(value, "base64").length !== 32 ||
+    Buffer.from(value, "base64").toString("base64") !== value
+  )
+    throw new EnvError(["HELPDESK_REQUEST_HMAC_KEY"]);
+  return Buffer.from(value, "base64");
+}
+
 export function helpdeskKeyDbPath(source: Source = process.env) {
   if (!source.PGLITE_DATA_DIR?.trim()) throw new EnvError(["PGLITE_DATA_DIR (키 도구 대상 필수)"]);
   return loadEnv(source).pgliteDataDir;
