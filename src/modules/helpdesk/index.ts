@@ -1,0 +1,3 @@
+// 서버 전용 공개 창구(PRD14.12). 규정 암호문/키를 클라이언트 번들에 가져오지 않는다.
+export { HELP_DESK_LIMITS, HelpdeskError } from "./fields";
+export { type RegulationDraftInput, Regulations, regulations } from "./regulations";

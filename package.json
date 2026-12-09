@@ -20,6 +20,7 @@
     "subscription": "tsx scripts/subscription.mts",
     "tenant": "tsx scripts/tenant.mts",
     "record:keys": "tsx scripts/record-keys.mts",
+    "helpdesk:keys": "tsx scripts/helpdesk-keys.mts",
     "operator": "tsx scripts/operator.mts",
     "migration:sample": "tsx scripts/migration-demo.mts standard 50",
     "migration:demo": "tsx scripts/migration-demo.mts",

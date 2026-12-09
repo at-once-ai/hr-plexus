@@ -10,6 +10,23 @@ export class EnvError extends Error {
 
 type Source = Record<string, string | undefined>;
 
+export function helpdeskKeyDbPath(source: Source = process.env) {
+  if (!source.PGLITE_DATA_DIR?.trim()) throw new EnvError(["PGLITE_DATA_DIR (키 도구 대상 필수)"]);
+  return loadEnv(source).pgliteDataDir;
+}
+
+// 규정/문의 암호화 키는 인사기록카드·운영사 인증 키와 분리한다(PRD14.12).
+export function helpdeskKeys(source: Source = process.env): RecordKeys {
+  try {
+    return recordKeys({
+      HRIS_ACTIVE_KEY_VERSION: source.HELPDESK_ACTIVE_KEY_VERSION,
+      HRIS_ENCRYPTION_KEYS: source.HELPDESK_ENCRYPTION_KEYS,
+    });
+  } catch {
+    throw new EnvError(["HELPDESK_ACTIVE_KEY_VERSION", "HELPDESK_ENCRYPTION_KEYS"]);
+  }
+}
+
 // 운영사 키는 HRIS와 별도 변수/키 수명으로 관리한다(PRD14.11).
 export function operatorKeys(source: Source = process.env): RecordKeys {
   try {

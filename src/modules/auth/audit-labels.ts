@@ -67,6 +67,13 @@ export const AUDIT_LABELS: Record<string, string> = {
   "tenant.open": "운영사 개통",
   "tenant.name_change": "고객사 표시 이름 변경(운영사)",
   "tenant.archive": "고객사 정리 보관(운영사)",
+  "helpdesk.regulation.draft": "규정 초안 등록",
+  "helpdesk.regulation.publish": "규정 게시",
+  "helpdesk.regulation.stop": "규정 게시 중단",
+  "helpdesk.regulation.view": "규정 원문 열람",
+  "helpdesk.regulation.list": "규정 목록 열람",
+  "helpdesk.keys.rotate": "규정 암호화 키 교체",
+  "helpdesk.keys.verify": "규정 암호화 키 검증",
   "subscription.start": "구독 시작(운영사)",
   "subscription.end_change": "구독 종료일 변경(운영사)",
   "subscription.cancel": "구독 예약 취소(운영사)",
@@ -75,6 +82,7 @@ export const AUDIT_LABELS: Record<string, string> = {
 
 // 화면 거르기용 묶음. 앞부분이 같은 종류를 함께 고른다.
 export const AUDIT_GROUPS = [
+  { key: "helpdesk", label: "규정·헬프데스크", prefixes: ["helpdesk."] },
   { key: "certificate", label: "증명서 발급", prefixes: ["certificate."] },
   { key: "record", label: "인사기록카드", prefixes: ["record."] },
   { key: "login", label: "로그인·보안", prefixes: ["login.", "logout", "password.", "access."] },
@@ -98,6 +106,7 @@ export function auditLabel(action: string) {
 }
 
 const TARGET_LABELS: Record<string, string> = {
+  regulation: "규정",
   certificate: "증명서",
   user: "계정",
   employee: "사원",
