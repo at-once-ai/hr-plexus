@@ -14,8 +14,9 @@
 
 ## 현재 상태 (세션을 시작하면 먼저 확인)
 
-- 마지막 작업일: 2026-12-05
-- PRD: v1.29.10 확정
+- 마지막 작업일: 2026-12-09
+- PRD: v1.29.11 확정
+- **의존성 보안 보완·로컬 최종 검증 완료, CI·사용자 검토 대기**: 최신 main `73fe758`에서 `fix/dependency-security-ci` 생성. ExcelJS 하위 unzipper0.12.5 override로 높음2건 해소, 현재 높음/심각0·보통5(기존 예외 하위집합). check/typecheck 통과, 독립 검토 차단 지적 없음. 검토 후 전체36개 파일375개·격리PG45종·운영 빌드 통과. 최초 시험은 서버 재시작 중단, 재실행 최종 통과만 기록. `docs/phase-dependency-security-plan.md`.
 - 진행 중: **0단계 완료.** 1단계 계획 확정(PRD 14.7). 1-1·1-1b·1-2 완료(사용자 확인 2026-11-01). **1-2b 완료**(사용자 PDF 확인 2026-11-13, 입력 검증·범위 밖 인원 비공개 보완, 과거 이력 이관 시험 시간 초과 보완, 전체 시험 27개 파일 278개·check·typecheck 통과).
 - **Astra 기반 보완 H1~H6 개발·검증 완료, 사용자 확인 대기**(2026-11-24, PRD 14.8). 로컬·GitHub CI 전체28개 파일299개·실제 PostgreSQL18 동시성11종·브라우저9건·빌드·check·typecheck·contrast 통과, 취약점0. 독립 재검토 지적 보완 후 승인 가능 판단. 코드 커밋 `fd5c8b5`, CI `45241840958` 성공. 이후 검증 기록 커밋은 문서만이므로 CI 미실행. 상세 `docs/phase1-hardening-plan.md`.
 - **1-3 개발·검증·PR#4 병합 완료**(2026-11-24, 병합 `799f7cb`): 사용자 D1~D10 승인·PRD 선커밋 후 구현. PRD v1.27.1, 전체29개 파일319개·PostgreSQL16종·브라우저9건+최종모바일2건·키 교체 명령·백업 복구·build/check/typecheck 통과, 취약점0. 최종 문서 커밋의 CI `45318518856`도 성공. 독립 지적2건 수정·재현시험 통과, 수정 후 독립 재검토는 도구 오류로 미실행. 상세 `docs/phase1-3-plan.md`. 병합과 별도로 실제 개인정보 수집/출시는 미승인.
@@ -24,11 +25,11 @@
 - **1-5b UX 디자인 적용·자동 검증 완료, 사용자 화면 확인 대기**(2026-12-05): 사용자 승인한 차분한 블루/중성 시안 적용. 공통 토큰·타입/간격·표/필터, `/operator` 반응형 공통 탐색을 개선. 전체33개 파일364개·check/typecheck/contrast/build 통과, 기존 기능 regression 없음. 실제 브라우저 390px·양 테마·키보드·인쇄 시각 확인은 미실시. 상세 `docs/phase1-5b-ux-plan.md`.
 - **1-6 메일 연동 구현·자동 검증 완료, 사용자 확인 대기**(2026-12-05): SES 서울 리전, 비운영 mock 전용, 24시간 1회용 초대·재설정 링크 및 운영사 첫 관리자 이메일 재전송. 비운영 SES 차단·교차 목적 토큰 폐기를 독립 검토로 보완. 전체 35개 파일·372개 시험, PostgreSQL 격리·동시성 45종, `check`/`typecheck`/`build` CI 통과(`#11`, 실행 `47524109378`). 로컬 `POSTGRES_TEST_URL`은 미설정, 실제 SES 발송은 별도 승인 전 금지. 공개 재설정 IP/전역 제한·시간 기반 계정 열거 완화는 후속 기반 작업. 상세 `docs/phase1-6-plan.md`.
 - 다음 할 일:
-  0. PR #11 사용자 검토·병합 여부 결정. CI 기록은 `docs/pr11-ci-fix.md` 참고. 공개 재설정 IP/전역 제한·시간 기반 계정 열거 완화는 후속 기반 작업, 브라우저 확인 및 실제 SES 발송은 사용자/운영 승인 대기. PR 자동 병합 금지.
+  0. 의존성 보완 최종 검증·PR·CI 복구 우선. PR #11은 2026-12-05 `f443296`로 병합된 것을 2026-12-09 GitHub에서 확인(당시 main CI 성공). 뒤따른 PR #12 병합 main CI `48043016640`은 높음2건으로 deps:check 실패. 공개 재설정 IP/전역 제한·시간 기반 계정 열거 완화는 후속 기반 작업, 브라우저 확인 및 실제 SES 발송은 사용자/운영 승인 대기. PR 자동 병합 금지.
   1. 1-5b UX의 실제 브라우저 확인은 미완료로 유지. 실제 SES 발송은 서비스 테스트/오픈 전 별도 승인.
   1. 1-5의 독립 검토·브라우저 390px/양 테마/키보드 확인은 남아 있으며, 사용 가능한 검토 경로·승인된 브라우저 환경에서 보완. 운영 Host/proxy·운영자/복구 계정·키 백업/복구 책임·보관 정책은 출시 전에 별도 확인.
   2. 기반 보완·1-3의 실제 수집/출시 전 외부 계약·수집 근거·법무·보관/파기·운영 키 책임 확정은 별도다. 운영 앱 DB는 아직 PGlite이며 실제 PostgreSQL 운영 전환은1-10이다.
-  3. `deps:check`: 보통6건(ExcelJS/glob 전이 예외 PRD14.6), 높음/심각0. 업데이트 후보 Biome2.6.10·PGlite0.6.1·Next16.5.0·Sharp0.35.6. 기능 작업과 분리해 호환성 점검 후 반영.
+  3. 보완 브랜치 `deps:check`: 보통5건(ExcelJS/glob 전이 예외 PRD14.6), 높음/심각0. main의 PR #12는 Biome2.6.10·PGlite0.6.1·Next16.5.0·Sharp0.35.6 반영 상태. 추가 업데이트 후보 SES SDK3.1187.0·PGlite0.6.3·Next16.5.1은 이번 취약점 복구와 분리.
 - 시험 메모(2026-11-13): 전체 시험은 이 PC에서 개발 서버·브라우저를 켠 채 돌리면 메모리 부족으로 60초 시간 초과가 연쇄로 난다. 서버·브라우저를 끄고 `--maxWorkers=2`로 돌리면 약 11분(`.data/test-*.log`). 엑셀 저장은 `migration/workbook-output.ts`의 `writeWorkbook`을 쓴다.
 - 운영 도구(2026-11-01, Claude Code 다시 시작 뒤부터 사용): 세션 시작은 `/start-session`, 세부 작업 마무리는 `/finish-task`(검사 → `security-prd-reviewer` 독립 검토 → 기록 4곳 → 커밋). 커밋 전 훅(`.githooks/pre-commit`)이 check·typecheck를 돌림. GitHub 자동 시험 `.github/workflows/ci.yml`. 조사는 `external-decision-researcher`(외부 결정 비교표), `ux-reference-researcher`(1-5b). 화면 확인은 Playwright MCP(창 크기 조절·PDF 저장 가능). 이 프로젝트에서는 claude.ai 연결 도구(Google·Notion 등)와 동기화 플러그인을 꺼 둠(`.claude/settings.local.json`, 이 PC 전용). GitHub는 MCP 대신 이미 로그인된 `gh` 명령으로 자동 시험 결과·이슈를 본다(`gh run list --workflow ci.yml`).
 - 개발 메모:
