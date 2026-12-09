@@ -56,6 +56,7 @@ export function OperatorLoginForm() {
       <h1 id="operator-login-title">운영사 콘솔</h1>
       {flow === "credentials" && (
         <form
+          method="post"
           className="form"
           onSubmit={(event) =>
             submit(event, async () => {
@@ -95,6 +96,7 @@ export function OperatorLoginForm() {
 
       {flow === "enroll" && (
         <form
+          method="post"
           className="form"
           onSubmit={(event) =>
             submit(event, async () => {
@@ -144,6 +146,7 @@ export function OperatorLoginForm() {
 
       {flow === "secret" && (
         <form
+          method="post"
           className="form"
           onSubmit={(event) =>
             submit(event, async () => {
@@ -183,6 +186,7 @@ export function OperatorLoginForm() {
 
       {flow === "totp" && (
         <form
+          method="post"
           className="form"
           onSubmit={(event) =>
             submit(event, async () => {
@@ -216,6 +220,7 @@ export function OperatorLoginForm() {
 
       {flow === "recovery" && (
         <form
+          method="post"
           className="form"
           onSubmit={(event) =>
             submit(event, async () => {

@@ -6,7 +6,7 @@ import { loadEnv, operatorKeys, type operatorNetworkConfig, type RecordKeys } fr
 import type { Db, Tx } from "@/db/client";
 import { tenants } from "@/db/tenants";
 import { lockTimeline } from "@/db/timeline-lock";
-import { LIMITS, tooLong } from "@/lib/input";
+import { isOffsetDateTime, LIMITS, tooLong } from "@/lib/input";
 import { issueEmailToken, passwordProblem, recordAudit } from "@/modules/auth";
 import { userRoles, users } from "@/modules/auth/schema";
 import { type ModuleCode, moduleLabel } from "@/modules/subscription";
@@ -1322,17 +1322,12 @@ export class OperatorAuthentication {
     if (input.kind !== "maintenance" && input.kind !== "incident") throw fail();
     const start = input.maintenanceStart || null;
     const end = input.maintenanceEnd || null;
-    const offsetDate = (value: string) =>
-      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})$/.test(value);
     if ((start === null) !== (end === null) || (input.kind === "incident" && (start || end)))
       throw new OperatorActionError("장애 공지에는 점검 시간을 지정할 수 없습니다.");
     if (
       start &&
       end &&
-      (!offsetDate(start) ||
-        !offsetDate(end) ||
-        !Number.isFinite(Date.parse(start)) ||
-        Date.parse(end) <= Date.parse(start))
+      (!isOffsetDateTime(start) || !isOffsetDateTime(end) || Date.parse(end) <= Date.parse(start))
     )
       throw new OperatorActionError("점검 시작·종료 시각과 시간대(+09:00 등)를 확인하세요.");
     const action = "operator.announcement.create";

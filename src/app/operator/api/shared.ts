@@ -195,7 +195,13 @@ export async function operatorApi<T>(
   }
 }
 
-export async function readOperatorJson(request: Request, allowed: readonly string[]) {
+export async function readOperatorJson(
+  request: Request,
+  allowed: readonly string[],
+  purpose: "auth" | "mutation" | "announcement" = "auth",
+) {
+  // JSON의 유니코드 이스케이프까지 수용하되, 서버 업무별 글자 상한은 그대로 검증한다.
+  const maxBytes = purpose === "announcement" ? 65_536 : purpose === "mutation" ? 16_384 : MAX_BODY;
   const contentType = request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
   const lengthHeader = request.headers.get("content-length");
   const length = Number(lengthHeader);
@@ -204,7 +210,7 @@ export async function readOperatorJson(request: Request, allowed: readonly strin
     !lengthHeader ||
     !Number.isSafeInteger(length) ||
     length < 0 ||
-    length > MAX_BODY
+    length > maxBytes
   )
     throw new OperatorRequestError(413);
   const reader = request.body?.getReader();
@@ -216,7 +222,7 @@ export async function readOperatorJson(request: Request, allowed: readonly strin
       const part = await reader.read();
       if (part.done) break;
       total += part.value.length;
-      if (total > MAX_BODY || total > length) {
+      if (total > maxBytes || total > length) {
         await reader.cancel();
         throw new OperatorRequestError(413);
       }

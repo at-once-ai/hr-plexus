@@ -23,6 +23,22 @@ export function isCalendarDate(value: unknown): value is string {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
+export function isOffsetDateTime(value: string) {
+  const parts = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(Z|[+-](\d{2}):(\d{2}))$/.exec(
+    value,
+  );
+  return (
+    !!parts &&
+    isCalendarDate(parts[1]) &&
+    Number(parts[2]) < 24 &&
+    Number(parts[3]) < 60 &&
+    Number(parts[4] ?? 0) < 60 &&
+    Number(parts[6] ?? 0) < 24 &&
+    Number(parts[7] ?? 0) < 60 &&
+    Number.isFinite(Date.parse(value))
+  );
+}
+
 export function hasOption<T extends object>(options: T, value: unknown): value is keyof T {
   return typeof value === "string" && Object.hasOwn(options, value);
 }

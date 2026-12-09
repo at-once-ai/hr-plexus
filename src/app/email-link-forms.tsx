@@ -20,8 +20,10 @@ function useLinkToken() {
   const [token, setToken] = useState("");
   useEffect(() => {
     const found = new URLSearchParams(window.location.hash.slice(1)).get("token") ?? "";
+    // StrictMode의 effect 재실행에서도 이미 읽고 주소에서 지운 토큰을 빈 값으로 덮지 않는다.
+    if (!found) return;
     setToken(found);
-    if (found) window.history.replaceState(null, "", window.location.pathname);
+    window.history.replaceState(null, "", window.location.pathname);
   }, []);
   return token;
 }

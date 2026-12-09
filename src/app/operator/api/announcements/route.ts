@@ -32,13 +32,11 @@ export async function POST(request: Request) {
     if (!token) throw new OperatorRequestError(401);
     const requestKey = request.headers.get("idempotency-key") ?? "";
     if (!UUID.test(requestKey)) throw new OperatorRequestError(400);
-    const body = await readOperatorJson(request, [
-      "kind",
-      "title",
-      "body",
-      "maintenanceStart",
-      "maintenanceEnd",
-    ]);
+    const body = await readOperatorJson(
+      request,
+      ["kind", "title", "body", "maintenanceStart", "maintenanceEnd"],
+      "announcement",
+    );
     if (
       typeof body.kind !== "string" ||
       typeof body.title !== "string" ||

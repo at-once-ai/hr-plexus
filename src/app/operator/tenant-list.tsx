@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { MODULES, type ModuleCode, moduleLabel } from "@/modules/subscription/modules";
+import { operatorMutationBody } from "./mutation-body";
 
 type Tenant = {
   tenantId: string;
@@ -251,7 +252,7 @@ export function OperatorTenantList() {
         cache: "no-store",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json", "Idempotency-Key": plannedMutation.key },
-        body: JSON.stringify(plannedMutation.body),
+        body: JSON.stringify(operatorMutationBody(plannedMutation.body)),
       });
       if (response.status === 401) {
         window.location.assign("/operator/login");
@@ -504,7 +505,7 @@ export function OperatorTenantList() {
             </p>
           )}
           {subscriptionNotice && <p role="status">{subscriptionNotice}</p>}
-          {subscriptions && (
+          {subscriptions && !subscriptionsLoading && (
             <>
               {subscriptions.length ? (
                 <ul>

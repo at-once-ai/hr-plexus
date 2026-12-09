@@ -19,7 +19,7 @@ export async function POST(
     if (!UUID.test(requestKey)) throw new OperatorRequestError(400);
     const { tenantId } = await params;
     if (!UUID.test(tenantId)) throw new OperatorRequestError(400);
-    const body = await readOperatorJson(request, ["reason", "confirmTenantId"]);
+    const body = await readOperatorJson(request, ["reason", "confirmTenantId"], "mutation");
     if (typeof body.reason !== "string" || body.confirmTenantId !== tenantId)
       throw new OperatorRequestError(400);
     return auth.archiveTenant(token, tenantId, requestKey, body.reason);

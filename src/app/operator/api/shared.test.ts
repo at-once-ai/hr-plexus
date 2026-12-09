@@ -154,6 +154,22 @@ describe("운영사 HTTP 경계", () => {
     });
   });
 
+  test("업무별 크기는 승인된 한글·이스케이프를 수용하고 인증 상한은 유지한다", async () => {
+    const escaped = `{"body":"${"\\ud83d\\ude00".repeat(5000)}"}`;
+    await expect(
+      readOperatorJson(bodyRequest(escaped), ["body"], "announcement"),
+    ).resolves.toMatchObject({ body: "😀".repeat(5000) });
+    await expect(readOperatorJson(bodyRequest(escaped), ["body"])).rejects.toMatchObject({
+      status: 413,
+    });
+    await expect(
+      readOperatorJson(bodyRequest("{}", 65_537), [], "announcement"),
+    ).rejects.toMatchObject({ status: 413 });
+    await expect(readOperatorJson(bodyRequest("{}", 16_385), [], "mutation")).rejects.toMatchObject(
+      { status: 413 },
+    );
+  });
+
   test("JSON 입력 크기·필드·객체 모양을 제한한다", async () => {
     await expect(
       readOperatorJson(bodyRequest('{"email":"a@example.test"}'), ["email"]),
