@@ -20,12 +20,11 @@ export async function POST(
     if (!UUID.test(requestKey)) throw new OperatorRequestError(400);
     const { tenantId } = await params;
     if (!UUID.test(tenantId)) throw new OperatorRequestError(400);
-    const body = await readOperatorJson(request, [
-      "name",
-      "reason",
-      "expectedVersion",
-      "confirmDuplicateName",
-    ]);
+    const body = await readOperatorJson(
+      request,
+      ["name", "reason", "expectedVersion", "confirmDuplicateName"],
+      "mutation",
+    );
     if (
       typeof body.name !== "string" ||
       typeof body.reason !== "string" ||

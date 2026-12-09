@@ -65,6 +65,8 @@ export const AUDIT_LABELS: Record<string, string> = {
   "migration.result.view": "이관 결과 열람",
   "event.redeliver": "이벤트 다시 보내기",
   "tenant.open": "운영사 개통",
+  "tenant.name_change": "고객사 표시 이름 변경(운영사)",
+  "tenant.archive": "고객사 정리 보관(운영사)",
   "subscription.start": "구독 시작(운영사)",
   "subscription.end_change": "구독 종료일 변경(운영사)",
   "subscription.cancel": "구독 예약 취소(운영사)",

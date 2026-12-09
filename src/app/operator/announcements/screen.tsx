@@ -26,6 +26,8 @@ function withKstOffset(value: string) {
 
 export function OperatorAnnouncements() {
   const [items, setItems] = useState<Announcement[]>([]);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
@@ -43,7 +45,7 @@ export function OperatorAnnouncements() {
     setLoading(true);
     setError("");
     try {
-      const response = await fetch("/operator/api/announcements?page=1", {
+      const response = await fetch(`/operator/api/announcements?page=${page}`, {
         cache: "no-store",
         credentials: "same-origin",
       });
@@ -51,16 +53,21 @@ export function OperatorAnnouncements() {
         window.location.assign("/operator/login");
         return;
       }
-      const result = (await response.json()) as { items?: Announcement[]; error?: string };
+      const result = (await response.json()) as {
+        items?: Announcement[];
+        total: number;
+        error?: string;
+      };
       if (!response.ok || !result.items)
         throw new Error(result.error ?? "공지를 불러오지 못했습니다.");
       setItems(result.items);
+      setTotal(result.total);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "공지를 불러오지 못했습니다.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [page]);
 
   useEffect(() => void load(), [load]);
 
@@ -170,7 +177,7 @@ export function OperatorAnnouncements() {
         <p>
           개인정보·계정·인증값을 입력하지 마세요. 미리보기는 아래 목록에서 본문 그대로 확인합니다.
         </p>
-        <form className="form" onSubmit={(event) => void createDraft(event)}>
+        <form method="post" className="form" onSubmit={(event) => void createDraft(event)}>
           <label htmlFor="announcement-kind">종류</label>
           <select
             id="announcement-kind"
@@ -283,6 +290,33 @@ export function OperatorAnnouncements() {
             </article>
           ))}
         </div>
+        <nav className="pagination" aria-label="공지 페이지">
+          <button
+            className="btn secondary"
+            type="button"
+            disabled={loading || page <= 1}
+            onClick={() => {
+              setPending(null);
+              setPage(page - 1);
+            }}
+          >
+            이전
+          </button>
+          <span>
+            {page} / {Math.max(1, Math.ceil(total / 50))}쪽 · 전체 {total}건
+          </span>
+          <button
+            className="btn secondary"
+            type="button"
+            disabled={loading || page >= Math.ceil(total / 50)}
+            onClick={() => {
+              setPending(null);
+              setPage(page + 1);
+            }}
+          >
+            다음
+          </button>
+        </nav>
       </section>
 
       {pending && (

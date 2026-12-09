@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { operatorAuditLabel } from "./labels";
 
 type Entry = {
   id: string;
@@ -74,7 +75,7 @@ export function OperatorAudit() {
                   <tr key={entry.id}>
                     <td>{new Date(entry.createdAt).toLocaleString("ko-KR")}</td>
                     <td>{entry.actorId ?? "—"}</td>
-                    <td>{entry.action}</td>
+                    <td>{operatorAuditLabel(entry.action)}</td>
                     <td>{entry.targetId ?? "—"}</td>
                     <td>{entry.id}</td>
                   </tr>
