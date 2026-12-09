@@ -5,7 +5,7 @@
 - 사용자 지시: PR #13 병합 후 권장 순서의 다음 작업 진행.
 - 기준 main `d5af2c3`, PR #13 병합 main CI `48206635999` 성공 확인. 의존성 높음/심각0·보통5 기존 예외.
 - 기능 추가가 아닌 승인된 운영사 콘솔의 연결 오류·입력 범위·안전한 폼 제출·한국어 문구 보완 및 실제 브라우저 검증이다. 실제 SES/운영 계정/기존 사용자 DB는 사용하지 않는다.
-- 상태: **이번 결함 보완·독립 재검토·최종 로컬/브라우저 검증 완료, PR·CI 및 사용자 검토 대기**. 전체 출시/P1~P20 완료 판정 아님.
+- 상태: **이번 결함 보완·독립 재검토·최종 로컬/브라우저·코드 CI 통과, [PR #14](https://github.com/at-once-ai/hr-plexus/pull/14) 사용자 검토·병합 대기**. 전체 출시/P1~P20 완료 판정 아님. 자동 병합하지 않음.
 
 ## 독립 검토와 보완
 
@@ -33,7 +33,7 @@ Next16.5 개발 서버가 기존 `agentRules:false`와 별개로 새 AGENTS.md�
 | 최종 전체 회귀 | 최종 재검토 후 고정 변경분에서41개 파일394개 통과(1200.33초). `.data/test-operator-followup-final.log` |
 | 최종 PostgreSQL18 | 격리 일회용 클러스터에서 기존25종+운영사20종 통과, 시험서버 종료 확인. `.data/operator-followup-postgres-final.log` |
 | 최종 운영 빌드 | Next16.5.0 빌드·타입·페이지 생성 통과, 별도 빌드용 DB 경로 사용. `.data/operator-followup-build-final.log` |
-| GitHub CI | 커밋·PR 생성 전, 미실행 |
+| GitHub CI | 코드 `33ca010`의 [실행48216243823](https://github.com/at-once-ai/hr-plexus/actions/runs/48216243823) 두 작업 모두 성공: 전체 검사/시험10분29초, PostgreSQL50초. 문서 기록 커밋의 검사 상태는 [PR #14 검사 탭](https://github.com/at-once-ai/hr-plexus/pull/14/checks)을 따른다 |
 | 화면·메일 흐름 | `.data/ux-email-browser-20261209.cjs` 실제24건 통과: 운영사3화면1440/390px·양테마12건, 모바일메뉴Enter/skip link, 고객사조직도/계정390px·양테마, 교차인증거부/no-store, 조직도인쇄, 초대fragment제거/불일치/활성화/재사용거부, 재설정/기존세션종료, 공개 동일문구(mock). 결과 `.data/ux-email-results-20261209.json`. 운영사 최초등록은 앞선 실행에서 성공하고 저장된 합성세션으로 후속 실행을 이어감 |
 | 실제 서비스 연결 | `.data/operator-mutations-browser-20261209.cjs` 실제4건 통과: credits지연 중 중요변경UI 비노출→UI재인증/이름변경/재조회, 신규구독HTTP/멱등, 공지5000자HTTP·일반텍스트/51건페이지2, JS비활성POST·URL비노출. 결과 `.data/operator-mutations-browser-results-20261209.json` |
 | 최종 재검토 뒤 화면 재확인 | `.data/operator-final-smoke-20261209.cjs` 실제15건 통과: 운영사3화면×2폭×2테마12건(모바일 키보드 메뉴 포함), invite/reset 사용완료링크 거부/fragment제거2건, JS비활성POST1건. 결과 `.data/operator-final-smoke-results-20261209.json` |
@@ -57,3 +57,10 @@ Next16.5 개발 서버가 기존 `agentRules:false`와 별개로 새 AGENTS.md�
 | P15·P16·P17 | 과거달/구독종료 크레딧 조합, 실제PG 공지 동시전이, 각 업무·양쪽감사·멱등 저장단계별 실패 주입 원자성 |
 
 이번 초기조회 경쟁 보완은 초기 구독/크레딧 로딩만 대상으로 한다. 다른 조회 중 재인증·대상전환·연속 제출 등의 비동기 경쟁은 전체 해결로 선언하지 않는다.
+
+## 사용자 확인용 화면
+
+- 주소: `http://localhost:3101/login` (2026-12-09 최종 검증 뒤 합성 앱3100·루프백 proxy3101 재기동, 로그인 화면200 확인).
+- 합성 관리자: `admin@c1-9ca5b198.test`, 비밀번호는 `src/test/auth-fixture.ts`의 시험용 `PASSWORD`다. 실제 운영 계정이 아니다.
+- 기존 사용자 DB와 실제 SES는 사용하지 않는다. 초대/재설정 시험 링크는 이미 소비되었으며 다시 사용하지 않는다.
+- 운영사 계정은 합성 TOTP를 쓰므로 비밀/복구코드/브라우저 상태를 문서나 Git에 복사하지 않는다.
