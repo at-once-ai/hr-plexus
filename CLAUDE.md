@@ -14,8 +14,10 @@
 
 ## 현재 상태 (세션을 시작하면 먼저 확인)
 
-- 마지막 작업일: 2026-12-09
-- PRD: v1.30.2 확정
+- 마지막 작업일: 2026-12-10
+- PRD: v1.30.5 확정
+- **재개 검증 완료(2026-12-10):** 사용자 승인 후 ExcelJS 고정 패치 계획 문서 선커밋 `694926d` 푸시. 버전/원본 해시 검증 postinstall·새 격리 npm ci·반복/손상 검증 완료. 독립 권장3건 보완·재검토0/0 후 전체/PG/빌드 통과. 과거 인계 `docs/handoff-2026-12-09.md`와 첫 실패 로그 보존, 기존 확인용DB/키·3100/3101 미변경.
+- **1-7 D11-4 검색·근거·mock 서버 기반 개발·검증 완료**(2026-12-10): `feat/phase1-7-answer-engine` 원격 연결 있음. 검색/근거·추출식mock/예약·선점·재검증·사용 확정, 정리 실패는 확정 보류0 대신 상태/차감미확정. 최초540/541 실패 후 승인된ExcelJS 조기end 패치 적용·집중134건, 독립 재검토 뒤 고정 코드 전체47파일553건·실제PG67종·운영 빌드 통과(09:42~10:04 약22분). 신규UI/HTTP 없음·브라우저 미실시, 문의/인계·실제 모델 평가 후속, 1-7 전체완료 아님. `.data/test-1-7-answer-final-r2.log`·`-r2-summary.json`, 상세 `docs/phase1-7-answer-verification.md`.
 - **1-7 D11-3 크레딧·예약 기반 개발·검증 완료**(2026-12-09): 월1000/상한·수기 승인·요청HMAC/멱등·단일 선점/불명/만료·원장 원자 확정·공유 시험 제한·80/100% 알림. 독립 지적3건 보완·재검토 추가 결함0 후 전체44개 파일422건·실제PG61종·빌드 통과. 검색/모델/mock 호출기·문의/UI 미구현, 실제 호출/고객 데이터 없음. `docs/phase1-7-credits-verification.md`. CI는 PR 전 미실행.
 - **1-7 D11-2 규정 기반 개발·검증 완료**(2026-12-09): `plan/phase1-7-helpdesk`, 기반 main `5e22256`. 승인 PRD 선커밋 `5ed32cc` 후 암호화 버전·전사HR 관리/현재게시 열람·RLS/복합참조·감사/DB revision·키 교체/복구 구현. 독립 지적4건 보완·재검토 차단0 후 전체43개 파일407건·실제PG53종·빌드 통과. 크레딧/검색/인계/화면 미구현, 1-7 전체완료 아님. 실제 LLM 호출/고객 데이터/운영은 별도 승인 전 금지. 상세 `docs/phase1-7-foundation-verification.md`.
 - **1-5·1-5b·1-6 후속 보완 PR #14 사용자 병합 완료**(2026-12-09, `5e22256`): 독립 재검토0/0·전체41개 파일394개·PG45종·빌드·브라우저24/실서비스4/최종화면15건 통과. 코드 CI `48216243823`, 최종 문서 `961fb6b` CI `48217904958` 및 병합 main CI `48220640139` 성공 확인. 상세 `docs/phase1-5-followup-verification.md`.
@@ -28,7 +30,7 @@
 - **1-5b UX 디자인 적용, 사용자 화면 확인 대기**: 2026-12-05 사용자 승인 블루/중성 시안 적용·당시364개/대비/빌드 통과. 2026-12-09 실제1440/390px·양테마·키보드·조직도 인쇄 확인 수행. 디자인 토큰 추가 변경 없음. 상세 `docs/phase1-5b-ux-plan.md`, 후속 검증서.
 - **1-6 메일 연동 구현·자동 검증 완료, 사용자 확인 대기**(2026-12-05): SES 서울 리전, 비운영 mock 전용, 24시간 1회용 초대·재설정 링크 및 운영사 첫 관리자 이메일 재전송. 비운영 SES 차단·교차 목적 토큰 폐기를 독립 검토로 보완. 전체 35개 파일·372개 시험, PostgreSQL 격리·동시성 45종, `check`/`typecheck`/`build` CI 통과(`#11`, 실행 `47524109378`). 로컬 `POSTGRES_TEST_URL`은 미설정, 실제 SES 발송은 별도 승인 전 금지. 공개 재설정 IP/전역 제한·시간 기반 계정 열거 완화는 후속 기반 작업. 상세 `docs/phase1-6-plan.md`.
 - 다음 할 일:
-  0. D11-2/3 규정·크레딧 기반 검증 완료. 다음은 D11-4 내부 검색/근거·인용 검증/mock/개인정보 형식 차단/입출력 토큰/실패·응답 검증/합성100문항→D11-5 UI/인계. reserve 커밋→beginCall 선점 커밋→DB 밖 단일 호출→commitAnswer 커밋→답변 전달을 연결할 것. 공유 시험 요청 예산은 실제 공급자 비용/토큰 한도 대체 아님. 실제 유료/API·고객데이터/법무/보관/국외이전은 별도 승인, 1-7 전체완료로 표시하지 말 것.
+  0. **다음은 D11-5 UI/문의·인계**: D11-4와 승인된ExcelJS 호환 보완은 독립 재검토 후 전체553건/실제PG67종/빌드 통과. 현재 브랜치의 코드push만으로는main전용CI가 실행되지 않으므로 PR/수동CI·병합은 별도로 확인한다. 공유 시험 예산은 실제 공급자 비용/토큰 한도 대체가 아니며 실제 유료/API·고객데이터/법무/보관/국외이전 승인은 별도다.
   1. 1-5b/1-6 실제 브라우저 확인은 2026-12-09 수행, 사용자 직접 화면 확인은 별도 대기. 실제 SES 발송은 서비스 테스트/오픈 전 별도 승인.
   2. 1-5 독립 검토·390px/양테마/키보드는 후속 보완에서 수행. 기존P1~P20의 모든 시험 공백을 해결했다고 주장하지 않으며 후속 계획서에 범위를 분리. 운영 Host/proxy·실제 운영자/복구 계정·키 백업/복구 책임·보관 정책은 출시 전에 별도 확인.
   3. 기반 보완·1-3의 실제 수집/출시 전 외부 계약·수집 근거·법무·보관/파기·운영 키 책임 확정은 별도다. 운영 앱 DB는 아직 PGlite이며 실제 PostgreSQL 운영 전환은1-10이다.
@@ -36,6 +38,7 @@
 - 시험 메모(2026-11-13): 전체 시험은 이 PC에서 개발 서버·브라우저를 켠 채 돌리면 메모리 부족으로 60초 시간 초과가 연쇄로 난다. 서버·브라우저를 끄고 `--maxWorkers=2`로 돌리면 약 11분(`.data/test-*.log`). 엑셀 저장은 `migration/workbook-output.ts`의 `writeWorkbook`을 쓴다.
 - 운영 도구(2026-11-01, Claude Code 다시 시작 뒤부터 사용): 세션 시작은 `/start-session`, 세부 작업 마무리는 `/finish-task`(검사 → `security-prd-reviewer` 독립 검토 → 기록 4곳 → 커밋). 커밋 전 훅(`.githooks/pre-commit`)이 check·typecheck를 돌림. GitHub 자동 시험 `.github/workflows/ci.yml`. 조사는 `external-decision-researcher`(외부 결정 비교표), `ux-reference-researcher`(1-5b). 화면 확인은 Playwright MCP(창 크기 조절·PDF 저장 가능). 이 프로젝트에서는 claude.ai 연결 도구(Google·Notion 등)와 동기화 플러그인을 꺼 둠(`.claude/settings.local.json`, 이 PC 전용). GitHub는 MCP 대신 이미 로그인된 `gh` 명령으로 자동 시험 결과·이슈를 본다(`gh run list --workflow ci.yml`).
 - 개발 메모:
+  - 2026-12-10 ExcelJS: `scripts/patch-exceljs.mjs` postinstall이4.4.0/실제unzipper0.12.5 및 원본/정확한 결과 해시를 검사, 조기end만 무시. 설치 시 임의 편집본이면 실패하므로 수동 수정/하향 금지. 정상 메모리/파일 각30회·중간/후반 절단·오류/종료와 기존Zip Slip2종 유지. 새 격리 설치 `.data/exceljs-clean-install-PyJdxk` 성공. 최종 실행기는r2파일이 있으면 덮어쓰기를 거부하므로 다음 실행은 새 경로를 사용한다. 이번 전체 약21분·PG/빌드 포함약22분, 이후 예상시간은25~30분으로 안내한다.
   - 1-7 크레딧: `helpdesk/credits.ts`, `credit-schema.ts`,0032 migration. 요청HMAC 키 별도 환경변수, 공유 일일 시험 요청 예산 기본0(서버 system의 setTestBudget만 설정, 유료 승인이 아님). 사용/정정은 `subscription/credit-lock.ts` 공통 잠금 순서. 일반 사용자의 집계/알림 쓰기는 DB에서 거부. 최종 로그 `.data/test-1-7-credits-final.log`, 단계별 종료코드 `.data/test-1-7-credits-final-summary.json`, 실행기 `.data/verify-1-7-credits-final.cjs`(모두 Git 제외). 전체422건 약14분·PG/빌드 포함약16분, Node 직접 UTF-8 로그로 혼합 인코딩 개선. 기존 확인용DB에0032 미적용·앱/프록시 미기동. 새UI/API 없음, 화면 확인은 후속.
   - 1-7 기반: `src/modules/helpdesk/` 서버 공개창구. 별도 HELPDESK 키를 env.ts에서만 읽음. `helpdesk:keys rotate/verify <고객사ID>`는 명시적 PGLITE_DATA_DIR 필수, 앱 종료·백업 후 사용. 기존 확인용DB에0031 미적용. 최종 로그 `.data/test-1-7-foundation-final.log`, 407건 약26분. PowerShell 로그 혼합인코딩 보완 필요, 다음 실행 예상시간은25~30분으로 안내. 신규 UI/HTTP 없음, 브라우저는 후속. 앱3100/프록시3101은 이번 전체시험 전에 종료했으며 재기동하지 않음.
   - 2026-12-09 후속 화면 시험: 새 합성DB `.data/pglite-ux-email-20261209-r2`(기존DB와 분리), 설정 `.data/ux-email-env-20261209.json`·계정/토큰 `.data/ux-email-fixture-20261209.json`·브라우저 상태 `.data/ux-email-browser-state-20261209.json`은 출력/Git 금지. 앱3100/프록시3101은 최종 전체시험 전 종료했고, 최종 검증 뒤 사용자 확인용으로 재기동(현재 로그인200). 주소 `http://localhost:3101/login`, 합성 관리자 `admin@c1-9ca5b198.test`, 비밀번호 fixture PASSWORD. 스크립트 `.data/ux-email-browser-20261209.cjs`, `.data/operator-mutations-browser-20261209.cjs`, `.data/operator-final-smoke-20261209.cjs`. 재기동 시 합성 설정을 프로세스 환경에만 로드하고 localhost3101 사용. 메일mock만, 초대/재설정 시험 토큰은 이미 소비됨.

@@ -2,6 +2,9 @@
 // 새 종류를 남기면 여기에 이름을 더한다. 없는 종류는 원래 값을 그대로 보여 준다.
 
 export const AUDIT_LABELS: Record<string, string> = {
+  "helpdesk.answer.search": "규정 답변 근거 검색",
+  "helpdesk.answer.mock": "시험용 규정 답변 확정",
+  "helpdesk.answer.withheld": "규정 답변 보류",
   "helpdesk.credit.view": "헬프데스크 크레딧 조회",
   "helpdesk.credit.limit": "헬프데스크 월 상한 변경",
   "helpdesk.credit.approve": "헬프데스크 추가량 수기 승인",

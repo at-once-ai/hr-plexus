@@ -229,6 +229,26 @@ export class HelpdeskCredits {
     });
   }
 
+  // 거부/disabled 응답도 이전에 처리한 동일ID의 다른 본문을 덮어쓰지 않는다.
+  async checkExisting(tx: Tx, input: { requestId: string; question: string }) {
+    const c = await scope(tx);
+    await requireSubscribed(tx, "hr_ops");
+    const id = idOf(input.requestId);
+    plainText(input.question, 2000, true);
+    const key = this.key();
+    if (key.length !== 32) throw new HelpdeskError("CRYPTO", "요청 지문 키 설정을 확인하세요.");
+    const fingerprint = createHmac("sha256", key)
+      .update(JSON.stringify(["helpdesk-request-v1", c.tenant, c.user, id, input.question]))
+      .digest("hex");
+    const [r] = await tx
+      .select()
+      .from(helpdeskCreditRequests)
+      .where(and(eq(helpdeskCreditRequests.tenantId, c.tenant), eq(helpdeskCreditRequests.id, id)));
+    if (!r) return null;
+    if (r.fingerprint !== fingerprint) throw conflict();
+    return { id: r.id, state: r.state, credits: r.state === "used" ? 1 : 0 };
+  }
+
   private async request(tx: Tx, c: Scope, value: string) {
     const id = idOf(value);
     const [r] = await tx
@@ -370,6 +390,38 @@ export class HelpdeskCredits {
       });
     }
     return { count: rows.length };
+  }
+
+  // 세션/구독 회수 뒤의 정리도 원문 없이 가능해야 한다. 시스템은 정상 답변 과금은 할 수 없다.
+  async finishBySystem(
+    tx: Tx,
+    requestId: string,
+    userId: string,
+    result: "not_called" | "withheld" | "failed" | "unknown",
+  ) {
+    const c = await scope(tx, true);
+    const r = await this.request(tx, c, requestId);
+    if (
+      r.userId !== idOf(userId) ||
+      !["not_called", "withheld", "failed", "unknown"].includes(result)
+    )
+      throw stateError();
+    if (r.state === "used" || r.state === "released" || r.state === "unknown")
+      return { state: r.state };
+    if (r.state === "reserved" && result !== "not_called") throw stateError();
+    if (r.state === "calling" && result === "not_called") throw stateError();
+    const state = result === "unknown" ? "unknown" : "released";
+    await tx
+      .update(helpdeskCreditRequests)
+      .set({ state })
+      .where(eq(helpdeskCreditRequests.id, r.id));
+    await recordAudit(tx, {
+      action: "helpdesk.credit.finish",
+      targetType: "helpdesk_request",
+      targetId: r.id,
+      detail: { state, result, system: true },
+    });
+    return { state };
   }
 
   async resolveUnknown(tx: Tx, requestId: string, confirmation: "confirmed_no_answer") {
