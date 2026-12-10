@@ -2,6 +2,15 @@
 // 새 종류를 남기면 여기에 이름을 더한다. 없는 종류는 원래 값을 그대로 보여 준다.
 
 export const AUDIT_LABELS: Record<string, string> = {
+  "helpdesk.credit.view": "헬프데스크 크레딧 조회",
+  "helpdesk.credit.limit": "헬프데스크 월 상한 변경",
+  "helpdesk.credit.approve": "헬프데스크 추가량 수기 승인",
+  "helpdesk.credit.test_budget": "공유 시험 요청 한도 변경",
+  "helpdesk.credit.reserve": "헬프데스크 크레딧 예약",
+  "helpdesk.credit.use": "헬프데스크 크레딧 사용 확정",
+  "helpdesk.credit.finish": "헬프데스크 미응답 요청 종료",
+  "helpdesk.credit.expire": "헬프데스크 미완료 요청 점검",
+  "helpdesk.credit.resolve": "헬프데스크 불명 상태 확인 정리",
   "certificate.settings": "증명서 발급기관·직인 변경",
   "certificate.preview": "증명서 미리보기",
   "certificate.issue": "증명서 발급",
@@ -67,6 +76,13 @@ export const AUDIT_LABELS: Record<string, string> = {
   "tenant.open": "운영사 개통",
   "tenant.name_change": "고객사 표시 이름 변경(운영사)",
   "tenant.archive": "고객사 정리 보관(운영사)",
+  "helpdesk.regulation.draft": "규정 초안 등록",
+  "helpdesk.regulation.publish": "규정 게시",
+  "helpdesk.regulation.stop": "규정 게시 중단",
+  "helpdesk.regulation.view": "규정 원문 열람",
+  "helpdesk.regulation.list": "규정 목록 열람",
+  "helpdesk.keys.rotate": "규정 암호화 키 교체",
+  "helpdesk.keys.verify": "규정 암호화 키 검증",
   "subscription.start": "구독 시작(운영사)",
   "subscription.end_change": "구독 종료일 변경(운영사)",
   "subscription.cancel": "구독 예약 취소(운영사)",
@@ -75,6 +91,7 @@ export const AUDIT_LABELS: Record<string, string> = {
 
 // 화면 거르기용 묶음. 앞부분이 같은 종류를 함께 고른다.
 export const AUDIT_GROUPS = [
+  { key: "helpdesk", label: "규정·헬프데스크", prefixes: ["helpdesk."] },
   { key: "certificate", label: "증명서 발급", prefixes: ["certificate."] },
   { key: "record", label: "인사기록카드", prefixes: ["record."] },
   { key: "login", label: "로그인·보안", prefixes: ["login.", "logout", "password.", "access."] },
@@ -98,6 +115,7 @@ export function auditLabel(action: string) {
 }
 
 const TARGET_LABELS: Record<string, string> = {
+  regulation: "규정",
   certificate: "증명서",
   user: "계정",
   employee: "사원",

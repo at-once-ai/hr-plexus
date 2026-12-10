@@ -2,6 +2,7 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { LIMITS, tooLong, tooLongMessage } from "@/lib/input";
 import { AccessDeniedError, currentActor, recordAudit, requirePermission } from "@/modules/auth";
+import { lockCredits } from "./credit-lock";
 import { NOT_SUBSCRIBED, SubscriptionError } from "./errors";
 import { isModuleCode, moduleLabel } from "./modules";
 import { creditUsages } from "./schema";
@@ -33,6 +34,7 @@ export async function recordCreditUsage(
   tx: Tx,
   input: { module: string; feature: string; credits: number },
 ) {
+  await lockCredits(tx);
   const actor = await currentActor(tx);
   if (actor?.kind !== "user") {
     throw new AccessDeniedError("로그인한 사용자만 AI 기능을 쓸 수 있습니다.", {
@@ -68,6 +70,7 @@ export async function correctCreditUsage(
   tx: Tx,
   input: { usageId: string; credits: number; reason: string; expectedRemaining?: number },
 ) {
+  await lockCredits(tx);
   const actor = await currentActor(tx);
   if (actor?.kind !== "system") {
     throw new AccessDeniedError("운영사만 할 수 있습니다.", {
