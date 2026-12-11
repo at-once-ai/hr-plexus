@@ -2,7 +2,7 @@
 
 여러 HR 시스템(DX)을 하나의 데이터 기반 위에 모듈로 제공하고, 그 데이터를 활용하는 AI 에이전트(AX)를 붙여, 기업이 필요한 모듈만 골라 구독하는 HR 플랫폼입니다.
 
-> 현재 단계: 1단계 개발(PRD v1.30.10 확정). **[1-7 규정 Q&A·헬프데스크](docs/phase1-7-plan.md)의 서버·문의화면·공통감사 및 [R1/R2 PG 시험 보강](docs/phase1-7-race-boundaries-plan.md) 검증 완료, PR 사용자 검토 대기**입니다(실제 모델 평가·출시를 포함한 1-7 전체 완료 아님). 실제 유료 LLM/SES 호출·고객 데이터 전송·운영 사용은 별도 승인 전 금지합니다. 모든 개발은 [`PRD.md`](PRD.md)를 기준으로 합니다.
+> 현재 단계: 1단계 개발(PRD v1.30.12 확정). **[R3-A 오프라인 합성120문항 평가](docs/phase1-7-evaluation-prep-plan.md) 구현·코드CI 검증 완료, PR #18 사용자 확인 대기**입니다(실제 모델 평가·출시를 포함한 1-7 전체 완료 아님). 실제 유료 LLM/SES 호출·고객 데이터 전송·운영 사용은 별도 승인 전 금지합니다. 모든 개발은 [`PRD.md`](PRD.md)를 기준으로 합니다.
 
 ## 왜 만드나요
 
@@ -68,6 +68,7 @@ AI 엔진:   규정 Q&A · 데이터 질의 · 문서 생성 · 보상·인건�
 
 | 날짜 | 구분 | 내용 |
 |---|---|---|
+| 2026-12-11 | R3-A 오프라인 평가 검증 완료 | [PR18](https://github.com/at-once-ai/hr-plexus/pull/18) 코드d511b9a [CI48751412453](https://github.com/at-once-ai/hr-plexus/actions/runs/48751412453) 전체53파일604건·실제PG92종·build/검사통과. 기존100보존+20/CLI120성공, 독립권고2건해소/재검토0/0. 실제AI품질/토큰/비용미측정·API/SDK/키/운영변경0. 최종문서CI는별도확인. [상세](docs/phase1-7-evaluation-prep-plan.md) |
 | 2026-12-11 | R3-A 검증용 PR 준비 | 계획341a462 선커밋/푸시 후기존100보존+합성시점/버전20개·`npm run helpdesk:evaluate` 구현. 독립권고2건보완·재검토0/0·집중131건/CLI120개통과. 전체/PG/build 격리CI 전이며실제품질/토큰/비용미측정·API/키/SDK/운영추가없음. [계획/결과](docs/phase1-7-evaluation-prep-plan.md) |
 | 2026-12-11 | R3-A 오프라인 준비 승인 | PR17 사용자병합a1980f2 확인 후공식모델/보관/처리지역문서재확인·사용자A1~A7승인. PRD v1.30.11·[준비계획](docs/phase1-7-evaluation-prep-plan.md) 선반영: 기존100+시점/버전20문항·네트워크없는명령/최소보고만구현예정. 실제키/SDK/유료·고객/운영승인아님 |
 | 2026-12-11 | R1·R2 격리CI 검증 완료 | 중단된24b3736부터재개·[PR17](https://github.com/at-once-ai/hr-plexus/pull/17) 생성, [코드CI48739902744](https://github.com/at-once-ai/hr-plexus/actions/runs/48739902744) 전체52파일578건·실제PG92종·빌드/검사모두성공. 예약전두ask실대기·지문/원장1회 및회사60/61/실제60초만료회복 공백해소. 제품/화면/스키마변경없음·새브라우저미실시, 실모델/운영승인은별도. [상세](docs/phase1-7-race-boundaries-plan.md) |
