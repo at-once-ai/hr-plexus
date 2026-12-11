@@ -34,7 +34,10 @@ import {
 } from "@/modules/subscription";
 import { setupAuthCompany, TODAY } from "@/test/auth-fixture";
 import { approved } from "@/test/core-hr-fixture";
+import { auditTransactionPostgresCases } from "./audit-transaction-postgres-cases.mjs";
+import { helpdeskAnswerPostgresCases } from "./helpdesk-answer-postgres-cases.mjs";
 import { helpdeskCreditPostgresCases } from "./helpdesk-credit-postgres-cases.mjs";
+import { helpdeskInquiryPostgresCases } from "./helpdesk-inquiry-postgres-cases.mjs";
 import { helpdeskPostgresCases } from "./helpdesk-postgres-cases.mjs";
 import { operatorPostgresCases } from "./operator-postgres-cases.mjs";
 
@@ -105,6 +108,9 @@ try {
   const db = postgres as unknown as Db;
   await helpdeskPostgresCases(db, blockedRace);
   await helpdeskCreditPostgresCases(db, blockedRace);
+  await helpdeskAnswerPostgresCases(db);
+  await helpdeskInquiryPostgresCases(db, blockedRace);
+  await auditTransactionPostgresCases(db);
   const c = await setupAuthCompany(db);
   const other = await setupAuthCompany(db);
   const result = await c.run((tx) =>

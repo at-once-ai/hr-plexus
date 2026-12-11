@@ -111,6 +111,8 @@ export const auditLogs = pgTable(
     // 열람 기록의 조회 기준일
     asOf: date("as_of", { mode: "string" }),
     detail: jsonb("detail").notNull().default(sql`'{}'::jsonb`),
+    // DB 트리거 전용. 기존 로그는 NULL, 앱에서 전달한 값은 DB가 덮어쓴다.
+    writeTransactionId: text("write_transaction_id"),
   },
   (t) => [index("audit_logs_at").on(t.tenantId, t.at), index("audit_logs_target").on(t.targetId)],
 );

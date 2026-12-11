@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { getDb } from "@/db/client";
 import { withSession } from "@/modules/auth";
 import { isModuleCode, isSubscribed, moduleLabel, NOT_SUBSCRIBED } from "@/modules/subscription";
@@ -11,6 +12,7 @@ export default async function ModulePage({ params }: { params: Promise<{ module:
   const { module } = await params;
   const subscribed =
     isModuleCode(module) && (await withSession(getDb(), session, (tx) => isSubscribed(tx, module)));
+  if (module === "hr_ops" && subscribed) redirect("/helpdesk");
   return (
     <main className="page">
       {subscribed ? (

@@ -61,7 +61,17 @@ export async function listAuditLogs(
     filter.actorUserId ? eq(auditLogs.actorUserId, filter.actorUserId) : undefined,
   ].filter((c) => c !== undefined);
   const rows = await tx
-    .select()
+    .select({
+      id: auditLogs.id,
+      tenantId: auditLogs.tenantId,
+      at: auditLogs.at,
+      actorUserId: auditLogs.actorUserId,
+      action: auditLogs.action,
+      targetType: auditLogs.targetType,
+      targetId: auditLogs.targetId,
+      asOf: auditLogs.asOf,
+      detail: auditLogs.detail,
+    })
     .from(auditLogs)
     .where(conditions.length ? and(...conditions) : sql`true`)
     .orderBy(desc(auditLogs.at))

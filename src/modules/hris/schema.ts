@@ -28,6 +28,7 @@ export const cardBlocks = pgTable(
     employeeId: uuid("employee_id").notNull(),
     section: text("section").notNull(),
     version: integer("version").notNull(),
+    writeTransactionId: text("write_transaction_id"),
   },
   (t) => [
     primaryKey({ columns: [t.tenantId, t.employeeId, t.section] }),
@@ -44,6 +45,7 @@ export const cardVersions = pgTable(
     sealed: jsonb("sealed").$type<Sealed>().notNull(),
     changedBy: uuid("changed_by"),
     changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+    writeTransactionId: text("write_transaction_id"),
   },
   (t) => [primaryKey({ columns: [t.tenantId, t.employeeId, t.section, t.version] })],
 );

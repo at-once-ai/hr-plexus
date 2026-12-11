@@ -10,6 +10,22 @@ export class EnvError extends Error {
 
 type Source = Record<string, string | undefined>;
 
+export function helpdeskModelConfig(source: Source = process.env) {
+  const mode = source.HELPDESK_MODEL_MODE?.trim() || (isProduction(source) ? "disabled" : "mock");
+  if (mode !== "mock" && mode !== "disabled")
+    throw new EnvError(["HELPDESK_MODEL_MODE (mock/disabled만 허용)"]);
+  return {
+    mode,
+    provider: "openai",
+    model: "gpt-5.4-mini-2026-03-17",
+    reasoning: "none",
+    store: false,
+    version: "helpdesk-mock-v1",
+    maxInputTokens: 8000,
+    maxOutputTokens: 1000,
+  } as const;
+}
+
 export function helpdeskRequestKey(source: Source = process.env) {
   const value = source.HELPDESK_REQUEST_HMAC_KEY ?? "";
   if (
