@@ -239,6 +239,13 @@
       "when": 1796867214331,
       "tag": "0033_helpdesk_inquiries",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796951856788,
+      "tag": "0034_audit_write_transaction",
+      "breakpoints": true
     }
   ]
 }
