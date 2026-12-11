@@ -48,7 +48,7 @@
 - `http://localhost:3100/helpdesk`(로그인 필요). 전사HR `hr@c1-9b7bd5a6.test`, 일반 사용자 `a1@c1-9b7bd5a6.test`, 관리자 `admin@c1-9b7bd5a6.test`. 비밀번호는 합성 fixture의 PASSWORD를 사용하며 환경 키/fixture 내용은 문서에 복제하지 않는다.
 - 새 합성 DB `.data/pglite-helpdesk-ui-20261210-r4`; 환경/계정은 `.data/helpdesk-ui-env-20261210-r4.json`·`helpdesk-ui-fixture-20261210-r4.json`에만 보존한다. 기존 확인 DB/키·3101은 미변경.
 - 재기동은 `node .data/helpdesk-ui-server-20261210.cjs -r4`. 실제 API/메일 없음, mock만. 현재 월 사용5·잔량995이며80/100% 알림은 낮은 시험 상한 도달 후 상한1000으로 복구한 흔적이다.
-- 브랜치 push만으로CI가 실행되지 않는 설정이므로 이번 변경의 GitHub PR/CI·병합은 별도 확인한다.
+- 2026-12-11 [초안 PR #16](https://github.com/at-once-ai/hr-plexus/pull/16)을 생성해 CI 요청. 최종 head 결과는 PR Checks에서 확인하며 사용자 확인/병합은 별도다. [Q1~Q17 근거 및 남은 검증](phase1-7-completion-check.md)도 정리했다.
 
 ## 게시 전 점검
 
