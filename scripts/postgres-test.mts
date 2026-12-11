@@ -39,6 +39,7 @@ import { helpdeskAnswerPostgresCases } from "./helpdesk-answer-postgres-cases.mj
 import { helpdeskCreditPostgresCases } from "./helpdesk-credit-postgres-cases.mjs";
 import { helpdeskInquiryPostgresCases } from "./helpdesk-inquiry-postgres-cases.mjs";
 import { helpdeskPostgresCases } from "./helpdesk-postgres-cases.mjs";
+import { helpdeskRaceBoundaryPostgresCases } from "./helpdesk-race-boundaries-postgres-cases.mjs";
 import { operatorPostgresCases } from "./operator-postgres-cases.mjs";
 
 async function oneSucceeds(jobs: Promise<unknown>[], reason: RegExp) {
@@ -111,6 +112,7 @@ try {
   await helpdeskAnswerPostgresCases(db);
   await helpdeskInquiryPostgresCases(db, blockedRace);
   await auditTransactionPostgresCases(db);
+  await helpdeskRaceBoundaryPostgresCases(db);
   const c = await setupAuthCompany(db);
   const other = await setupAuthCompany(db);
   const result = await c.run((tx) =>
