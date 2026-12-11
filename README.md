@@ -68,6 +68,7 @@ AI 엔진:   규정 Q&A · 데이터 질의 · 문서 생성 · 보상·인건�
 
 | 날짜 | 구분 | 내용 |
 |---|---|---|
+| 2026-12-11 | R3-A 오프라인 준비 승인 | PR17 사용자병합a1980f2 확인 후공식모델/보관/처리지역문서재확인·사용자A1~A7승인. PRD v1.30.11·[준비계획](docs/phase1-7-evaluation-prep-plan.md) 선반영: 기존100+시점/버전20문항·네트워크없는명령/최소보고만구현예정. 실제키/SDK/유료·고객/운영승인아님 |
 | 2026-12-11 | R1·R2 격리CI 검증 완료 | 중단된24b3736부터재개·[PR17](https://github.com/at-once-ai/hr-plexus/pull/17) 생성, [코드CI48739902744](https://github.com/at-once-ai/hr-plexus/actions/runs/48739902744) 전체52파일578건·실제PG92종·빌드/검사모두성공. 예약전두ask실대기·지문/원장1회 및회사60/61/실제60초만료회복 공백해소. 제품/화면/스키마변경없음·새브라우저미실시, 실모델/운영승인은별도. [상세](docs/phase1-7-race-boundaries-plan.md) |
 | 2026-12-11 | R1·R2 PG 시험 보강 | PR16 사용자병합8a1537f·mainCI성공 확인. 제품코드/화면/스키마 변경없이 예약전두ask 실경쟁·회사60/61/실제60초만료회복 시험추가, 독립권장1건해소·재검토0/0 뒤 로컬PG92종통과. 사용자격리CI승인으로전체/build는PR에서추가확인예정. [계획/실제결과](docs/phase1-7-race-boundaries-plan.md) |
 | 2026-12-11 | 공통 감사 보완 격리검증 완료 | 승인선커밋 뒤0034/DB강제트랜잭션stamp·공통가드 수정, 독립권장2건해소·재검토0/0. 로컬전체이관5건시간초과는실패로보존, 사용자승인격리CI [48699022761](https://github.com/at-once-ai/hr-plexus/actions/runs/48699022761) 코드7e3bf1c에서 전체578건·실제PG88종·빌드/검사전부성공. 영향화면10건통과·새합성확인DB, [초안PR16](https://github.com/at-once-ai/hr-plexus/pull/16) 사용자확인대기. [상세](docs/phase-audit-transaction-plan.md) |
