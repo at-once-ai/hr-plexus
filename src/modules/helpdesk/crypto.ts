@@ -10,10 +10,10 @@ export type HelpdeskEnvelope = {
 };
 export type RegulationAddress = { tenant: string; document: string; version: string };
 const MAX_PLAIN = 1024 * 1024;
-const aad = (at: RegulationAddress) =>
+const aad = (at: RegulationAddress, purpose: string) =>
   Buffer.from(
     JSON.stringify([
-      "helpdesk-regulation-v1",
+      purpose,
       at.tenant.toLowerCase(),
       at.document.toLowerCase(),
       at.version.toLowerCase(),
@@ -28,10 +28,11 @@ function bytes(value: string, length?: number) {
     throw failed();
   return data;
 }
-export function encryptRegulation(
+function encrypt(
   content: unknown,
   at: RegulationAddress,
   keys: RecordKeys,
+  purpose: string,
 ): HelpdeskEnvelope {
   try {
     const key = keys.keys.get(keys.active);
@@ -40,7 +41,7 @@ export function encryptRegulation(
     if (plain.length > MAX_PLAIN) throw failed();
     const nonce = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", key, nonce);
-    cipher.setAAD(aad(at));
+    cipher.setAAD(aad(at, purpose));
     return {
       keyVersion: keys.active,
       nonce: nonce.toString("base64"),
@@ -51,10 +52,11 @@ export function encryptRegulation(
     throw failed();
   }
 }
-export function decryptRegulation(
+function decrypt(
   content: HelpdeskEnvelope,
   at: RegulationAddress,
   keys: RecordKeys,
+  purpose: string,
 ): unknown {
   try {
     const key = keys.keys.get(content.keyVersion);
@@ -65,7 +67,7 @@ export function decryptRegulation(
     )
       throw failed();
     const decipher = createDecipheriv("aes-256-gcm", key, bytes(content.nonce, 12));
-    decipher.setAAD(aad(at));
+    decipher.setAAD(aad(at, purpose));
     decipher.setAuthTag(bytes(content.tag, 16));
     return JSON.parse(
       Buffer.concat([decipher.update(bytes(content.ciphertext)), decipher.final()]).toString(
@@ -76,3 +78,18 @@ export function decryptRegulation(
     throw failed();
   }
 }
+
+export const encryptRegulation = (content: unknown, at: RegulationAddress, keys: RecordKeys) =>
+  encrypt(content, at, keys, "helpdesk-regulation-v1");
+export const decryptRegulation = (
+  content: HelpdeskEnvelope,
+  at: RegulationAddress,
+  keys: RecordKeys,
+) => decrypt(content, at, keys, "helpdesk-regulation-v1");
+export const encryptInquiry = (content: unknown, at: RegulationAddress, keys: RecordKeys) =>
+  encrypt(content, at, keys, "helpdesk-inquiry-v1");
+export const decryptInquiry = (
+  content: HelpdeskEnvelope,
+  at: RegulationAddress,
+  keys: RecordKeys,
+) => decrypt(content, at, keys, "helpdesk-inquiry-v1");

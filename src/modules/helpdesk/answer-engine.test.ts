@@ -242,10 +242,17 @@ test("시간초과는 불명 예약 유지·자동 재시도0·같은ID 호출0�
   expect(await engine.ask(f.token, { requestId, question: "식대 기준" })).toMatchObject({
     kind: "status",
     state: "unknown",
-    credits: 0,
+    credits: null,
   });
   expect(generate).toHaveBeenCalledTimes(1);
   const prompt = JSON.stringify(generate.mock.calls[0]?.[0]);
+  expect(
+    await f.c.as("a1", (tx) => f.credits.checkExisting(tx, { requestId, question: "식대 기준" })),
+  ).toMatchObject({ state: "unknown", credits: null });
+  expect(await f.c.as("a1", (tx) => f.credits.status(tx, requestId))).toMatchObject({
+    state: "unknown",
+    credits: null,
+  });
   expect(prompt).not.toContain(f.c.tenantId);
   expect(prompt).not.toContain(f.c.users.a1);
   expect(prompt).not.toContain(f.c.email("a1"));

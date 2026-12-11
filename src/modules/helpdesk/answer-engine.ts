@@ -1,18 +1,6 @@
-import { and, eq } from "drizzle-orm";
 import { helpdeskKeys, helpdeskModelConfig, type RecordKeys } from "@/config/env";
 import type { Db, Tx } from "@/db/client";
-import { lockTimeline } from "@/db/timeline-lock";
-import {
-  AuthError,
-  asSystem,
-  getSession,
-  recordAudit,
-  type Session,
-  withContext,
-  withSession,
-} from "@/modules/auth";
-import { sessions } from "@/modules/auth/schema";
-import { requireSubscribed } from "@/modules/subscription";
+import { AuthError, recordAudit, type Session, withContext } from "@/modules/auth";
 import {
   type HoldReason,
   inputUpperBound,
@@ -24,6 +12,7 @@ import { HelpdeskCredits } from "./credits";
 import { HelpdeskError, idOf } from "./fields";
 import { type HelpdeskModel, MockHelpdeskModel, modelRequest } from "./model";
 import { retrieveEvidence } from "./retrieval";
+import { withHelpdeskSession } from "./session";
 
 type Options = {
   credits?: HelpdeskCredits;
@@ -77,7 +66,6 @@ const settlement = (settled: { state: string } | null, reason: HoldReason) => {
   if (settled?.state === "released") return withheld(reason);
   return status(settled?.state ?? "unknown", null);
 };
-const unauthenticated = () => new AuthError("LOGIN_FAILED", "로그인을 다시 확인하세요.");
 
 export class HelpdeskAnswerEngine {
   private readonly credits: HelpdeskCredits;
@@ -101,41 +89,7 @@ export class HelpdeskAnswerEngine {
   }
 
   private async authorized<T>(token: string, fn: (tx: Tx, session: Session) => Promise<T>) {
-    if (typeof token !== "string" || token.length < 1 || token.length > 256)
-      throw unauthenticated();
-    const session = await getSession(this.db, token, { now: this.now() });
-    if (!session) throw unauthenticated();
-    return withSession(
-      this.db,
-      session,
-      async (tx) => {
-        await lockTimeline(tx);
-        const [current] = await asSystem(tx, () =>
-          tx
-            .select()
-            .from(sessions)
-            .where(
-              and(
-                eq(sessions.tenantId, session.tenantId),
-                eq(sessions.id, session.sessionId),
-                eq(sessions.userId, session.userId),
-              ),
-            )
-            .for("update"),
-        );
-        const now = this.now().getTime();
-        if (
-          !current ||
-          current.endedAt ||
-          now - current.createdAt.getTime() > 12 * 3600_000 ||
-          now - current.lastSeenAt.getTime() > 30 * 60_000
-        )
-          throw unauthenticated();
-        await requireSubscribed(tx, "hr_ops");
-        return fn(tx, session);
-      },
-      { now: this.now() },
-    );
+    return withHelpdeskSession(this.db, token, fn, this.now);
   }
 
   private async cleanup(
@@ -186,7 +140,10 @@ export class HelpdeskAnswerEngine {
       if (!request.fresh)
         return {
           kind: "done" as const,
-          result: status(request.state, request.state === "used" ? 1 : 0),
+          result: status(
+            request.state,
+            request.state === "used" ? 1 : request.state === "released" ? 0 : null,
+          ),
         };
       const found = await retrieveEvidence(tx, policy.question, this.keys);
       const bound = inputUpperBound(policy.question, found.sources);

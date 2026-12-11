@@ -246,7 +246,11 @@ export class HelpdeskCredits {
       .where(and(eq(helpdeskCreditRequests.tenantId, c.tenant), eq(helpdeskCreditRequests.id, id)));
     if (!r) return null;
     if (r.fingerprint !== fingerprint) throw conflict();
-    return { id: r.id, state: r.state, credits: r.state === "used" ? 1 : 0 };
+    return {
+      id: r.id,
+      state: r.state,
+      credits: r.state === "used" ? 1 : r.state === "released" ? 0 : null,
+    };
   }
 
   private async request(tx: Tx, c: Scope, value: string) {
@@ -265,7 +269,7 @@ export class HelpdeskCredits {
     return {
       id: r.id,
       state: r.state,
-      credits: r.state === "used" ? 1 : 0,
+      credits: r.state === "used" ? 1 : r.state === "released" ? 0 : null,
       responseRecoverable: false,
     };
   }

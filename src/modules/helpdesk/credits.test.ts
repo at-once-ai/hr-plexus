@@ -390,7 +390,7 @@ test("미호출 예약 만료는 해제하지만 호출 중 만료는 불명으�
   });
   expect(await c.as("lead2", (tx) => service.status(tx, calling.id))).toMatchObject({
     state: "unknown",
-    credits: 0,
+    credits: null,
   });
   expect(await c.as("lead2", (tx) => service.beginCall(tx, calling.id))).toEqual({ invoke: false });
   expect(await system((tx) => future.expireStale(tx))).toEqual({ count: 0 });

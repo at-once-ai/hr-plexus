@@ -3,6 +3,13 @@
 
 export const AUDIT_LABELS: Record<string, string> = {
   "helpdesk.answer.search": "규정 답변 근거 검색",
+  "helpdesk.inquiry.create": "HR 문의 접수",
+  "helpdesk.inquiry.list": "HR 문의 목록 열람",
+  "helpdesk.inquiry.view": "HR 문의 원문 열람",
+  "helpdesk.inquiry.resolve": "HR 문의 답변·처리완료",
+  "helpdesk.inquiry.expire": "합성 문의 원문 만료",
+  "helpdesk.inquiry.keys.rotate": "HR 문의 암호화 키 교체",
+  "helpdesk.inquiry.keys.verify": "HR 문의 암호화 키 검증",
   "helpdesk.answer.mock": "시험용 규정 답변 확정",
   "helpdesk.answer.withheld": "규정 답변 보류",
   "helpdesk.credit.view": "헬프데스크 크레딧 조회",

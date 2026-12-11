@@ -1147,6 +1147,11 @@ label.consent {
   grid-column: 1 / -1;
 }
 
+.helpdesk-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .field {
   display: grid;
   gap: var(--space-1);
