@@ -68,6 +68,7 @@ AI 엔진:   규정 Q&A · 데이터 질의 · 문서 생성 · 보상·인건�
 
 | 날짜 | 구분 | 내용 |
 |---|---|---|
+| 2026-12-12 | R3-B 검토안 정리 | main/인계CI성공 확인·deps높음/심각0·오프라인120/120 재확인. 과거 승인 기록과 사용자 직접 공급자 지정을 구분하고 [R3-B 미확정 검토안](docs/phase1-7-evaluation-prep-plan.md#6-r3-b-검토안--2026-12-12-미확정)에 절차/비용통제/채점 분리 정리. check/typecheck·독립문서검토0/0, 문서만변경으로전체시험재실행안함. PRD/제품/키/API변경없음·실제유료/운영미승인 |
 | 2026-12-11 | 일일 종료·인계 | PR16/17/18 사용자병합, PR18 최종CI 전체604건·PG92종·build성공. 병합main CI48775839239는기록시실행중·내일확인. [오늘 작업/검증 근거/재개 순서](docs/handoff-2026-12-11.md)에정리. 다음은R3-B 별도승인항목확정이며실제API/유료/운영미승인유지 |
 | 2026-12-11 | R3-A 오프라인 평가 검증 완료 | [PR18](https://github.com/at-once-ai/hr-plexus/pull/18) 코드d511b9a [CI48751412453](https://github.com/at-once-ai/hr-plexus/actions/runs/48751412453) 전체53파일604건·실제PG92종·build/검사통과. 기존100보존+20/CLI120성공, 독립권고2건해소/재검토0/0. 실제AI품질/토큰/비용미측정·API/SDK/키/운영변경0. 최종문서CI는별도확인. [상세](docs/phase1-7-evaluation-prep-plan.md) |
 | 2026-12-11 | R3-A 검증용 PR 준비 | 계획341a462 선커밋/푸시 후기존100보존+합성시점/버전20개·`npm run helpdesk:evaluate` 구현. 독립권고2건보완·재검토0/0·집중131건/CLI120개통과. 전체/PG/build 격리CI 전이며실제품질/토큰/비용미측정·API/키/SDK/운영추가없음. [계획/결과](docs/phase1-7-evaluation-prep-plan.md) |
