@@ -43,7 +43,8 @@ deps/check/typecheck → 독립 보안·PRD 검토/보완·재검토 → 고정 
 | 운영 빌드 | 성공·종료0, 10:31:07~10:31:30. `.data/operator-rate-final-20261212-build.log`, 별도빌드용DB경로사용 |
 | 고정 코드/최종 실행 | `.data/verify-operator-rate-final-20261212.cjs`·summary의4단계종료0/passed=true확인. 시험SHA256 `5905ce0dde7a3a842bed2a3b344582091f4bfe90aec8fd0319089899d8bd5ea7` 전후일치 |
 | CSS/브라우저 | 제품/CSS/UI변경없어새contrast/브라우저시험미실시. 사용자직접확인/운영승인과구분 |
-| GitHub CI | 이번브랜치의새CI결과는아직없음. 로컬성공을새CI성공으로표현하지않음 |
+| 코드 GitHub CI | `eee8dd0`의 [CI48915547301](https://github.com/at-once-ai/hr-plexus/actions/runs/48915547301) 두 작업 성공, 10:51~11:03. 전체54파일614건·기존PG92종·build/check/typecheck/contrast/deps 통과. 원본 `.data/ci-pr20-eee8dd0.log` |
+| 최종 문서 CI/PR | [PR20](https://github.com/at-once-ai/hr-plexus/pull/20)은 결과 기록 커밋 뒤 최종 head CI 확인 전까지 초안 유지. 선행 인계/R3-B 미확정 문서 커밋도 main 비교에 포함됨. 자동 병합 없음 |
 | 확인 서버 | 기존 합성 감사확인 DB 실행기로3100 재기동, `/login` HTTP200 확인. 새 브라우저 기능/시각 시험을 수행한 것은 아님 |
 
 ## 반론·허점 / 미확인
@@ -51,4 +52,4 @@ deps/check/typecheck → 독립 보안·PRD 검토/보완·재검토 → 고정 
 - 권한 회수는 제한 저장소 SQL 실패의 한 종류이며 네트워크 단절/디스크 장애/실제 운영 DB 장애 전체를 재현하지 않는다.
 - 상태 비교는 대상계정의계정/세션/감사와전체제한표에한정한다. 다른계정의세션/계정/감사까지불변이라고주장하지않는다.
 - 요청 시 정리는 운영에서 정확히48시간마다 자동 삭제된다는 보장이 아니다. 실제 정리 스케줄러는1-10의 별도 확인 대상이다.
-- **[미확인]** 이번브랜치GitHub CI·사용자확인, 실제HTTP오류비노출/실PG장애/운영스케줄러. 실제 공급자/API 선정은 보류하며 이번 작업과 무관하다.
+- **[미확인]** 결과 기록 후 최종 문서 head CI·사용자 확인, 실제HTTP 오류 비노출/실PG 장애/운영 스케줄러. 실제 공급자/API 선정은 보류하며 이번 작업과 무관하다.
