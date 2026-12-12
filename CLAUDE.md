@@ -15,7 +15,10 @@
 ## 현재 상태 (세션을 시작하면 먼저 확인)
 
 - 마지막 작업일: 2026-12-12
-- PRD: v1.30.14 확정(기존요구의 P12 시험 기술 기록만 추가, 제품/공급자 정책 변경 없음)
+- PRD: v1.30.15 확정(기존 요구의 P16 시험 기술 기록만 추가, 제품/공급자 정책 변경 없음)
+- **P16 로컬 최종 검증 완료(2026-12-12 15:42):** 독립 권고1건(성공 응답 계약) 보완·재검토0/0 후 고정 전체55파일616건·실제PG95종(기존92+공지3)/build 통과(15:26~15:42), 시험/연결파일 해시2개 전후 일치. 서로 다른 운영사 게시/철회와 같은 요청 중복 게시·응답/버전/감사/멱등/불변 필드 확인. 제품/기존DB/키/API 미변경·API 선정 보류. 다음은 커밋·푸시 및 해당 PR 최종 head CI·사용자 확인, 자동 병합 없음. 아래 실행중/진단 기록보다 이 줄이 우선.
+- **P16 최종 검증 실행 중(2026-12-12 15:25경):** 실제PG 공지3종 진단 통과 뒤 독립 권고1건(성공 응답 계약) 보완·재검토0/0, check/typecheck 재통과. `.data/verify-operator-announcement-final-20261212.cjs`로 시험/연결파일 해시2개를 고정해 전체Vitest→격리PG→build 순차 실행 중. 보완 전 진단PG95를 최종 통과로 재사용하지 않으며 summary 확인 전 커밋 금지. 확인 서버3100은 이번 세션 프로세스만 종료·검증 후 재기동 필요. 제품/기존DB/키/API 미변경·API 선정 보류. 아래 착수 기록보다 이 줄이 우선.
+- **PR21 병합·P16 실제PG 시험 착수(2026-12-12):** PR21 사용자 병합7155b04·main CI48923372405 성공 확인. 새 브랜치 test/operator-announcement-races-20261212에서 기존D9/P16 공지 동시 게시/철회·같은 요청 중복 게시 실제PG3종 추가 중. `docs/phase1-5-announcement-races-plan.md`. 기존92종+새3종은 검증 전95통과로 기록하지 않음·Vitest건수와 구분. 제품/기존DB/키/API 변경 없음·API 선정 보류. 다음은 P16 검증이며 아래 P12/PR21 대기 기록은 과거 이력이다.
 - **P12 로컬 최종 검증 완료(2026-12-12 11:42):** 독립 검토0/0 후 고정 집중2/전체55파일616건·기존PG92종/build 통과(11:28~11:42), 시험 해시 일치. 실제 PDF 바이트/해시·발급기관 포인터/버전/암호문·조직 이력과 멱등/버전 거부·새 발급 확인. 새 시험은 메모리 PGlite 서비스 통합이며 실제PG 이름 변경 경합/HTTP/글리프 시각 시험은 아님. 다음은 커밋·푸시 및 해당 PR 최종 head CI 확인·사용자 검토, 자동 병합 없음. API 선정 보류 유지. 아래 실행중/착수 기록보다 이 줄이 우선.
 - **PR20 병합 main CI 성공 확인(2026-12-12):** ea34a63의 CI48918684828 success. P12 시험은 별도 고정 최종 검증 실행 중이며 main 성공을 새 시험의 최종 통과로 대체하지 않는다.
 - **P12 최종 검증 중(2026-12-12 11:28):** 기존 이름 변경·증명서 원본 통합 시험2건, 진단2/2·check/typecheck·독립 검토0/0. `.data/verify-operator-name-final-20261212.cjs`로 고정 시험 집중→전체2worker→기존PG회귀→build 실행 중이며 summary 확인 전 완료/커밋 금지. 확인 서버3100은 이번 세션 프로세스만 잠시 종료, 검증 뒤 `.data/audit-ui-server-20261211.cjs` 재기동 필요. main CI48918684828 별도 watch 중. 제품/기존DB/키/API 미변경·API 선정 보류.
@@ -50,6 +53,7 @@
 - **1-5b UX 디자인 적용, 사용자 화면 확인 대기**: 2026-12-05 사용자 승인 블루/중성 시안 적용·당시364개/대비/빌드 통과. 2026-12-09 실제1440/390px·양테마·키보드·조직도 인쇄 확인 수행. 디자인 토큰 추가 변경 없음. 상세 `docs/phase1-5b-ux-plan.md`, 후속 검증서.
 - **1-6 메일 연동 구현·자동 검증 완료, 사용자 확인 대기**(2026-12-05): SES 서울 리전, 비운영 mock 전용, 24시간 1회용 초대·재설정 링크 및 운영사 첫 관리자 이메일 재전송. 비운영 SES 차단·교차 목적 토큰 폐기를 독립 검토로 보완. 전체 35개 파일·372개 시험, PostgreSQL 격리·동시성 45종, `check`/`typecheck`/`build` CI 통과(`#11`, 실행 `47524109378`). 로컬 `POSTGRES_TEST_URL`은 미설정, 실제 SES 발송은 별도 승인 전 금지. 공개 재설정 IP/전역 제한·시간 기반 계정 열거 완화는 후속 기반 작업. 상세 `docs/phase1-6-plan.md`.
 - 다음 할 일:
+   - **현재 우선순위(2026-12-12 PR21 병합 후):** P16 실제PG 공지 상태 경쟁3종 진단·독립 검토·최종 검증. 다른 P항목과 실제API/운영 승인은 별도다.
    - **최신 작업(2026-12-12 PR20 병합 후):** main CI48918684828 확인과 P12 이름 변경·증명서 원본 보존 시험 검증. 공급자/API 선정은 보류한다. 다른 P항목·운영 승인은 별도로 남긴다.
    - **현재 우선순위(2026-12-12 사용자 지시): API 선정/R3-B 실제연결은보류.** 운영사P4 기존요구의시험보강·검증부터진행한다. 기존후속검증서의다른P항목과실제운영승인은별도로남긴다.
    0. **내일은 인계 문서→PR18 병합main CI48775839239/인계문서CI 확인→deps 점검→R3-B 승인정리**: PR18은사용자병합d78fcbb, 최종37b2c7d CI48754072760 전체604/PG92/build성공. 실제AI품질통과아님. 실제계정/계약·법무/유료예산/처리지역/보관·권리/키책임·실제채점기준은별도승인전구현/호출금지. [재개 순서](docs/handoff-2026-12-11.md).
@@ -60,6 +64,7 @@
 - 시험 메모(2026-11-13): 전체 시험은 이 PC에서 개발 서버·브라우저를 켠 채 돌리면 메모리 부족으로 60초 시간 초과가 연쇄로 난다. 서버·브라우저를 끄고 `--maxWorkers=2`로 돌리면 약 11분(`.data/test-*.log`). 엑셀 저장은 `migration/workbook-output.ts`의 `writeWorkbook`을 쓴다.
 - 운영 도구(2026-11-01, Claude Code 다시 시작 뒤부터 사용): 세션 시작은 `/start-session`, 세부 작업 마무리는 `/finish-task`(검사 → `security-prd-reviewer` 독립 검토 → 기록 4곳 → 커밋). 커밋 전 훅(`.githooks/pre-commit`)이 check·typecheck를 돌림. GitHub 자동 시험 `.github/workflows/ci.yml`. 조사는 `external-decision-researcher`(외부 결정 비교표), `ux-reference-researcher`(1-5b). 화면 확인은 Playwright MCP(창 크기 조절·PDF 저장 가능). 이 프로젝트에서는 claude.ai 연결 도구(Google·Notion 등)와 동기화 플러그인을 꺼 둠(`.claude/settings.local.json`, 이 PC 전용). GitHub는 MCP 대신 이미 로그인된 `gh` 명령으로 자동 시험 결과·이슈를 본다(`gh run list --workflow ci.yml`).
 - 개발 메모:
+  - 2026-12-12 P16: 최종 `.data/operator-announcement-final-20261212-{full,postgres,build}.log`와 `-summary.json`에 전체616건/실제PG95종/build 성공 보존. 기존92종+신규공지3종이며 Vitest건수와 구분. 시험/연결파일 해시2개 고정, 진단은 별도 로그로 보존. 검증 뒤 기존 감사확인 실행기로3100 재기동·`/login` HTTP200 확인, 서버 로그 `.data/operator-announcement-confirmation-server-20261212.log`. 제품/기존DB/키/API 미변경·API 선정 보류.
   - 2026-12-12 P12: 최종 `.data/operator-name-final-20261212-{focused,full,postgres,build}.log` 및 `-summary.json`에 고정 집중2/전체616/기존PG92/build 성공 보존. 별도메모리PGlite의 실제PDF 서비스 통합 시험이며 실제PG 이름 변경 경합/HTTP/시각 검증과 구분. 기존 감사확인 실행기로3100 재기동·`/login` HTTP200 확인, 로그 `.data/operator-name-confirmation-server-20261212.log`. 기존DB/키/API 미변경·API 선정 보류.
   - 2026-12-12 P4: 최종 `.data/operator-rate-final-20261212-{focused,full,postgres,build}.log` 및 `-summary.json`에 고정 코드 집중10/전체614/기존PG92/build 통과 보존. 최초 fixture 실패 로그는 덮어쓰지 않음. 시험만 추가해 기존DB/키/API 미변경. 검증 뒤 기존 감사확인 실행기로3100 재기동·`/login` HTTP200 확인, 서버 로그 `.data/operator-rate-confirmation-server-20261212.log`. API 선정은 보류하고 다음 검토는 기존 후속 검증서의 남은 P항목 중 하나로 범위를 정한다.
   - 2026-12-11 R1/R2: `.data/test-r1-r2-pg-20261211.log`/summary 로컬PG92종15:35~15:38통과. 코드24b3736 CI48739902744 원본 `.data/ci-pr17-24b3736.log`·watch 보존. 중단시로컬커밋만/재개후푸시·PR17생성. 테스트는실제DB60초만료대기포함(PG약2~3분), 제품시계/트리거/RLS변경없음. 실제API0·신규UI없음·확인앱/DB키유지. 결과문서후속커밋CI는PRChecks확인.
