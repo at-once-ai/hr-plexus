@@ -2,7 +2,7 @@
 
 여러 HR 시스템(DX)을 하나의 데이터 기반 위에 모듈로 제공하고, 그 데이터를 활용하는 AI 에이전트(AX)를 붙여, 기업이 필요한 모듈만 골라 구독하는 HR 플랫폼입니다.
 
-> 현재 단계: 1단계 개발(PRD v1.30.15 확정). **[PR21](https://github.com/at-once-ai/hr-plexus/pull/21) 사용자 병합·main CI 성공 후 [P16 실제PG 공지 경쟁 시험](docs/phase1-5-announcement-races-plan.md) 로컬 최종 검증 완료·사용자 확인 대기**이며 API 선정/실제 연결은 보류했습니다. [R3-A 오프라인 합성120문항 평가](docs/phase1-7-evaluation-prep-plan.md)는 구현·최종CI 검증 및 PR #18 사용자 병합 완료입니다(실제 모델 평가·출시를 포함한 1-7 전체 완료 아님). 실제 유료 LLM/SES 호출·고객 데이터 전송·운영 사용은 별도 승인 전 금지합니다. 모든 개발은 [`PRD.md`](PRD.md)를 기준으로 합니다.
+> 현재 단계: 1단계 개발(PRD v1.30.16 확정). **[PR22](https://github.com/at-once-ai/hr-plexus/pull/22) 사용자 병합·main CI 성공 후 [P15 월별·구독종료 크레딧 시험](docs/phase1-5-credit-history-plan.md) 로컬 최종 검증 완료·사용자 확인 대기**이며 API 선정/실제 연결은 보류했습니다. [R3-A 오프라인 합성120문항 평가](docs/phase1-7-evaluation-prep-plan.md)는 구현·최종CI 검증 및 PR #18 사용자 병합 완료입니다(실제 모델 평가·출시를 포함한 1-7 전체 완료 아님). 실제 유료 LLM/SES 호출·고객 데이터 전송·운영 사용은 별도 승인 전 금지합니다. 모든 개발은 [`PRD.md`](PRD.md)를 기준으로 합니다.
 
 ## 왜 만드나요
 
@@ -68,6 +68,7 @@ AI 엔진:   규정 Q&A · 데이터 질의 · 문서 생성 · 보상·인건�
 
 | 날짜 | 구분 | 내용 |
 |---|---|---|
+| 2026-12-13 | PR22 병합·P15 로컬 검증 완료 | 사용자 PR22 병합e65fc27·main CI49081310087 성공 확인. 기존 D8/P15 과거달/현재달×구독중/종료4조합 추가·독립 권고1건 보완/재검토0/0 후 고정 집중4/전체56파일620건·기존PG95/build 통과. [범위/결과](docs/phase1-5-credit-history-plan.md). 새 조합의 실제PG/HTTP 검증은 아님·해당 PR 최종 head CI 별도 확인·제품/키/API 변경 없음·API 선정 보류 |
 | 2026-12-12 | PR21 병합·P16 로컬 검증 완료 | 사용자 PR21 병합7155b04·main CI48923372405 성공 확인. 기존 D9/P16 실제PG 공지 경쟁3종 추가·독립 권고1건 보완/재검토0/0 후 고정 전체55파일616건·실제PG95종(기존92+공지3)/build 통과. [범위/결과](docs/phase1-5-announcement-races-plan.md). 해당 PR 최종 head CI는 별도 확인·제품/키/API 변경 없음·API 선정 보류 |
 | 2026-12-12 | PR20 병합·P12 로컬 검증 완료 | 사용자 PR20 병합 ea34a63·main CI48918684828 성공 확인. 기존 D6/P12의 이름 변경 후 PDF 원본/발급기관/조직 이력 보존과 재전송/버전 거부·새 발급 시험2건 추가. check/typecheck·독립 검토0/0 후 고정 집중2/전체55파일616건·기존PG92/build 통과. [범위/결과](docs/phase1-5-name-certificates-plan.md). 새 P12의 실제PG 경합/HTTP/시각 시험은 아님·해당 PR 최종 head CI 별도 확인. 제품/키/API 변경 없음·API 선정 보류 |
 | 2026-12-12 | API 선정 보류·P4 시험 보강 검증 완료 | 기존 운영사 D3/P4의48시간 제한 정리·저장소 장애10시험 추가. 첫 시험 데이터 실패 보존·독립 권고2건 보완/재검토0/0 후 로컬 및 코드eee8dd0 [CI48915547301](https://github.com/at-once-ai/hr-plexus/actions/runs/48915547301) 전체54파일614건·기존PG92종/build·검사 통과. PR20 최종 문서CI는 별도 확인. 새 P4의 실제PG 장애 재현은 아님. [범위/결과](docs/phase1-5-rate-boundaries-plan.md). 제품/키/API 변경 없음·API 선정/실제 연결 보류 |
