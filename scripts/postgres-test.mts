@@ -40,6 +40,7 @@ import { helpdeskCreditPostgresCases } from "./helpdesk-credit-postgres-cases.mj
 import { helpdeskInquiryPostgresCases } from "./helpdesk-inquiry-postgres-cases.mjs";
 import { helpdeskPostgresCases } from "./helpdesk-postgres-cases.mjs";
 import { helpdeskRaceBoundaryPostgresCases } from "./helpdesk-race-boundaries-postgres-cases.mjs";
+import { operatorAnnouncementPostgresCases } from "./operator-announcement-postgres-cases.mjs";
 import { operatorPostgresCases } from "./operator-postgres-cases.mjs";
 
 async function oneSucceeds(jobs: Promise<unknown>[], reason: RegExp) {
@@ -692,6 +693,7 @@ try {
     );
   });
   await operatorPostgresCases(db, blockedRace, c.tenantId);
+  await operatorAnnouncementPostgresCases(db, blockedRace);
 } finally {
   await pool.end();
 }
