@@ -45,7 +45,8 @@ deps/check/typecheck → 독립 보안·PRD 검토·보완/재검토 → 고정 
 | 고정 코드 | `.data/operator-credit-history-final-20261213-summary.json`의4단계 종료0/passed=true 확인. SHA256 `7be74945c0ab40b35b3aa57e82a86e55d07c470396e9b0f9fae54747036dbf61` 실행 전후 일치 |
 | CSS/브라우저 | 제품/CSS/UI 변경 없어 새 contrast/브라우저 시각 시험 미실시. 실제HTTP/UI 검증은 별도 |
 | 확인 서버 | 최종 검증 후 기존 합성 실행기 `node .data/audit-ui-server-20261211.cjs` 재기동·`http://localhost:3100/login` HTTP200 확인. 새 로그 `.data/operator-credit-history-confirmation-server-20261213.log`. 이번 P15 UI 검증을 뜻하지 않음 |
-| PR/CI | 로컬 성공을 CI 성공으로 대신하지 않는다. 해당 PR 최종 head Checks에서 확인하고 성공 전 초안 유지·자동 병합 없음 |
+| PR/CI | 2026-12-14 [초안 PR24](https://github.com/at-once-ai/hr-plexus/pull/24) 생성. 최초 head569a351 CI49230557074 실행 중·성공 미확인. 기록 커밋 후 최종 head Checks를 별도 확인한다. 로컬 성공을 CI 성공으로 대신하지 않으며 성공 전 초안 유지·자동 병합 없음 |
+| 12/14 재개 점검 | 저장소/원격 동기 확인·deps 높음/심각0·보통5 기존 예외. 기존 합성 실행기로 확인 서버3100 재기동·로그인HTTP200 확인. 제품/DB/키/API 변경 없음·API 선정 보류 |
 
 ## 반론·허점 / 미확인
 
