@@ -1,6 +1,6 @@
 # 운영사 P13 사용 흔적별 정리 보관 거부 시험
 
-2026-12-14 · **로컬 시간초과 보존·사용자 승인 격리CI 준비**. 기준 PRD v1.30.16/14.11-7, 시험 기술 기록 v1.30.17. 기존 D7/P13의 시험 보강이다. `test/operator-archive-traces-20261214`에서 진행하며, 사용자가 병합한 PR24와 PR23을 포함한 main c8e72a1을 fast-forward 반영했다. 검증용 커밋이며 완료/병합 전이다.
+2026-12-14 · **시험 보강·코드 격리CI 검증 완료, 사용자 확인 대기**. 기준 PRD v1.30.16/14.11-7, 시험 기술 기록 v1.30.17. 기존 D7/P13의 시험 보강이다. `test/operator-archive-traces-20261214`에서 진행하며, 사용자가 병합한 PR24와 PR23을 포함한 main c8e72a1을 fast-forward 반영했다. [PR25](https://github.com/at-once-ai/hr-plexus/pull/25)의 결과 문서 반영 후 최종 head CI는 별도 확인한다. 자동 병합 없음.
 
 ## 범위
 
@@ -29,3 +29,17 @@ deps(높음/심각0·보통5 기존 예외 확인) → 집중 진단/check/typec
 - 최신 기준 검증은 `.data/verify-operator-archive-traces-main-final-20261214.cjs`로 P13/P15 집중8·전체(예상624)·기존PG95·빌드를 처음부터 실행한다. 시험2파일/잠금파일 해시 고정, summary 성공 확인 전 완료/커밋하지 않는다. 기존 확인용DB는 새 PGlite로 열지 않는다.
 - 최신 기준 실측:16:43:07~16:43:38 집중8건 통과·종료0, 전체16:43:38~17:15:32 57파일624건 중623통과/1실패·종료1. 기존 `src/modules/migration/history-c.test.ts:71` 과거코드 종료일 시험이60초 시간초과했다. `.data/operator-archive-traces-main-final-20261214-full.log`와summary passed=false 보존. 원인 미확정·후속PG/build 미실행, 자동 재시도/완료 처리하지 않는다. 격리CI용 검증 커밋/PR 전 사용자 허용을 확인한다.
 - 사용자 재검증 승인 후 고정 시험을 유지한 검증용 커밋/초안PR을 생성한다. CI의 전체624/실제PG95/build·모든 검사가 성공하기 전 완료/병합하지 않는다. deps 높음/심각0·보통5 기존 예외 재확인. CSS/제품 변경이 없어 새 로컬 contrast/브라우저는 제외하며 CI 대비 검사는 기존대로 실행한다.
+
+## 격리CI 검증 결과
+
+코드 `cae46ca`의 [CI49243732930](https://github.com/at-once-ai/hr-plexus/actions/runs/49243732930),17:23:56~17:34:48 두 작업 success 확인. 원본 `.data/ci-pr25-cae46ca-20261214.log`·watch 보존. 이후 결과 문서 커밋의 최종 head Checks는 별도 확인한다.
+
+| 항목 | 확인 결과 |
+|---|---|
+| 전체 회귀 | 57파일624건 통과. 로컬 시간초과였던 기존 history-c 시험도 포함. 로컬 실패 원인은 미확정으로 유지 |
+| 실제 PostgreSQL | 기존95종 회귀 작업 통과. 새 P13 조합의 실제PG 시험을 추가한 것은 아님 |
+| 빌드/검사 | 운영 빌드·check/security·typecheck·contrast·deps 모두 성공, 높음/심각0·보통5 기존 예외 |
+| 독립 검토 | 시험 권고1건(감사/멱등 연결) 보완 후 재검토0/0, 최신main 재검토0/0. 문서 표 빈줄 권고1건도 보완 |
+| 로컬 실패 보존 | 최신 의존성 전체623/624·이관60초시간초과 및 PG/build미실행 로그/summary를 보존하고 CI 성공과 구분 |
+| 화면/DB | 제품/CSS/UI 변경 없어 새 브라우저 시험 미실시. 기존 확인용DB는 새PGlite로 열지 않았고 서버3100은 종료 상태 유지 |
+| 사용자 확인 | PR25 최종 head CI 성공 확인 뒤 초안 해제·사용자 검토/병합 대기, 자동 병합 없음 |
