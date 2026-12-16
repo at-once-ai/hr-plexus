@@ -47,3 +47,9 @@
 | 로그 | `.data/operator-object-subscription-final-20261216-{focused,full,postgres,build}.log`·summary는 Git 제외. 최초진단 실패 로그도 별도 보존 |
 | 화면/기존DB | 제품/CSS/HTTP/UI 변경 없어 새 브라우저·대비 검사는 미실시. 3100/3101 종료 유지, 기존 확인DB 미개방 |
 | PR/출시 | 로컬 성공으로 최종head CI를 대신하지 않는다. CI 성공 후 초안 해제·사용자 검토/병합, 자동 병합 없음. 실제API/SES/고객 데이터/운영 승인과 다른 P항목은 별도 |
+
+## PR·코드 CI 확인
+
+- 코드 `7c0bb3b`를 푸시하고 [PR27](https://github.com/at-once-ai/hr-plexus/pull/27)을 생성했다. [코드 CI49719850653](https://github.com/at-once-ai/hr-plexus/actions/runs/49719850653)은 13:38:24~13:49:55(KST) 두 작업 모두 성공했다. 검사/타입/대비/deps/운영 빌드/전체 시험 및 실제PG 단계 성공을 GitHub에서 확인했다.
+- 코드 CI 성공 기록 뒤에는 문서만 갱신하며 시험3파일과 잠금파일의 고정 SHA-256은 유지한다. 기록 커밋의 최종 head CI도 PR Checks에서 별도 확인하고 성공 후 초안을 해제한다. 자동 병합하지 않는다.
+- 사용자 점검 원문 `review-2026-12-16-proposals.md`는 여전히 미추적·미수정이며 제출 변경에 넣지 않았다. 다음은 사용자 PR 검토다. 다른 시험의 출시 전 이관이나 신규 제품 개발을 승인된 것으로 확대하지 않는다.
