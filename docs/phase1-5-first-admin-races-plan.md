@@ -51,3 +51,7 @@ deps 높음·심각0/보통5 기존 예외 → 계획 선커밋·푸시 → 실�
 | 고정/원본 | 소스/연결실행기/package-lock SHA-256 3개 일치. `.data/operator-first-admin-races-final-20261216-{full,postgres,build}.log`와 summary는 Git 제외 |
 | 제품/화면 | 제품/DB이관/권한/화면/CSS/키/API 미변경. 새 브라우저/대비 미실시·기존 확인DB 미개방·확인서버 종료·실제API/SES 미호출 유지 |
 | PR·남은 범위 | 최종head CI 별도 확인 후 초안 해제/사용자 검토·병합, 자동병합 없음. 실제HTTP/발급선행/다른운영사·새키·다른 P항목·사용자 화면/운영 승인은 별도 |
+
+## PR 검토 인계
+
+코드 `50a42a0`를 푸시하고 [PR29](https://github.com/at-once-ai/hr-plexus/pull/29)을 생성했다. PR 주소 기록은 문서만 갱신하며 고정 파일 해시3개를 유지한다. 최종head CI는 PR Checks에서 별도 확인해 성공 후 초안을 해제하고 결과를 PR 대화에도 남긴다. 자동 병합하지 않으며 다음은 사용자 PR 검토다.
