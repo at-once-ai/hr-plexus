@@ -17,9 +17,15 @@ import {
 } from "@/modules/core-hr";
 import { listEvents } from "@/modules/events";
 import { setupAuthCompany } from "@/test/auth-fixture";
-import { BASE_DATE, sampleHistoryFile, TODAY } from "@/test/history-fixture";
+import {
+  BASE_DATE,
+  sampleHistoryFile,
+  sampleHistoryWithExtraAppointment,
+  TODAY,
+} from "@/test/history-fixture";
 import { at, historySuite, prefixes, ROOT, S } from "@/test/history-suite";
 import { applyHistoryMigration, CONSENT_VERSION, validateHistoryMigration } from ".";
+import { readHistoryFile } from "./workbook";
 
 // 과거 이력 이관 시험 마~사. 퇴사자·반영·동의 (docs/phase0-5b-plan.md). 공통 준비는 src/test/history-suite.ts
 
@@ -70,16 +76,44 @@ describe("마. 퇴사자·재입사·코드", () => {
 
   it("과거 코드는 사용 종료일까지만 쓸 수 있고, 그 뒤 날짜 발령에 쓰면 오류가 난다", async () => {
     const c = await setup();
-    let row = 0;
-    const bad = await fileWith(c, (d) => {
-      row = d.appointments.push(["E0004", "2020-01-01", "발령", null, "주임"]) + 1;
+    const { good, bad, row } = await sampleHistoryWithExtraAppointment(c, [
+      "E0004",
+      "2020-01-01",
+      "발령",
+      null,
+      "주임",
+    ]);
+    // 두 직렬화가 서로 오염되지 않고 오류 행1개 외 데이터/규모가 같은지 확인한다.
+    const normal = await readHistoryFile(good);
+    const invalid = await readHistoryFile(bad);
+    expect(normal.errors).toEqual([]);
+    expect(invalid.errors).toEqual([]);
+    expect(normal.parsed).not.toBeNull();
+    expect(invalid.parsed).not.toBeNull();
+    if (!normal.parsed || !invalid.parsed) throw new Error("합성 이력 파일을 읽을 수 없습니다.");
+    const { appointments: normalAppointments, ...normalRest } = normal.parsed;
+    const { appointments: invalidAppointments, ...invalidRest } = invalid.parsed;
+    expect(invalidRest).toEqual(normalRest);
+    expect(normalRest.retirees).toHaveLength(10);
+    expect(
+      new Set(
+        normalAppointments
+          .map((entry) => String(entry.cells.사번))
+          .filter((empNo) => empNo.startsWith("E")),
+      ).size,
+    ).toBe(50);
+    expect(invalidAppointments.slice(0, -1)).toEqual(normalAppointments);
+    expect(invalidAppointments.at(-1)).toMatchObject({
+      row,
+      cells: { 사번: "E0004", 효력일: "2020-01-01", 구분: "발령", 직급: "주임" },
     });
     expect(prefixes(at((await validate(c, bad)).errors, S.appointments, row))).toEqual(["날짜"]);
-    await apply(c, await sampleHistoryFile(c));
+    await expectNoHistory(c);
+    expect((await apply(c, good)).ok).toBe(true);
     expect((await employee(c, "R001", "2017-01-01"))?.grade?.name).toBe("주임");
     const code = await c.run(async (tx) => (await listCodes(tx)).find((x) => x.name === "주임"));
     expect(code).toMatchObject({ validFrom: "1900-01-01", validTo: "2019-12-31" });
-  });
+  }, 120_000);
 
   it("과거 코드 이름이 현재 코드 이름과 겹치면 오류가 난다", async () => {
     const c = await setup();

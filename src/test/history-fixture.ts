@@ -234,11 +234,11 @@ const blockColumn = (label: string) => {
 };
 
 // 내려받은 템플릿에 값을 채운 파일. 코드는 지금 코드 아래 빈 행부터 더한다.
-export async function makeHistoryFile(
+async function makeHistoryWorkbook(
   template: Uint8Array,
   data: HistoryData,
   edit?: (wb: ExcelJS.Workbook) => void,
-): Promise<Uint8Array> {
+): Promise<ExcelJS.Workbook> {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(Buffer.from(template) as unknown as ArrayBuffer);
   const codes = wb.getWorksheet(HISTORY_SHEET.codes) as ExcelJS.Worksheet;
@@ -266,6 +266,15 @@ export async function makeHistoryFile(
     data.concurrents,
   );
   edit?.(wb);
+  return wb;
+}
+
+export async function makeHistoryFile(
+  template: Uint8Array,
+  data: HistoryData,
+  edit?: (wb: ExcelJS.Workbook) => void,
+): Promise<Uint8Array> {
+  const wb = await makeHistoryWorkbook(template, data, edit);
   return new Uint8Array(await writeWorkbook(wb));
 }
 
@@ -280,4 +289,21 @@ export async function sampleHistoryFile(
   const data = historyData(no, opts.n ?? 50, opts.retirees ?? 10);
   change?.(data, no);
   return makeHistoryFile(template, data, opts.edit);
+}
+
+// 같은 회사의 정상 파일과 오류 발령1행 파일을 만든다. 템플릿 생성/읽기는 한 번만 한다.
+// 정상 바이트는 먼저 복사해 두므로 뒤의 셀 변경·직렬화가 정상 파일을 바꾸지 않는다.
+export async function sampleHistoryWithExtraAppointment(
+  company: Awaited<ReturnType<typeof setupMigratedCompany>>,
+  appointment: HistoryData["appointments"][number],
+) {
+  const template = new Uint8Array(await company.asHr((tx) => historyTemplate(tx)));
+  const no = await currentOrgNumbers(template);
+  const data = historyData(no);
+  const wb = await makeHistoryWorkbook(template, data);
+  const good = new Uint8Array(await writeWorkbook(wb));
+  const appointments = [...data.appointments, appointment];
+  fillSheet(wb, HISTORY_SHEET.appointments, inputColumns(APPOINTMENT_COLUMNS), appointments);
+  const bad = new Uint8Array(await writeWorkbook(wb));
+  return { good, bad, row: appointments.length + 1 };
 }
