@@ -41,6 +41,7 @@ import { helpdeskInquiryPostgresCases } from "./helpdesk-inquiry-postgres-cases.
 import { helpdeskPostgresCases } from "./helpdesk-postgres-cases.mjs";
 import { helpdeskRaceBoundaryPostgresCases } from "./helpdesk-race-boundaries-postgres-cases.mjs";
 import { operatorAnnouncementPostgresCases } from "./operator-announcement-postgres-cases.mjs";
+import { operatorArchiveLoginRacePostgresCases } from "./operator-archive-login-races-postgres-cases.mjs";
 import { operatorArchiveSubscriptionRacePostgresCases } from "./operator-archive-subscription-races-postgres-cases.mjs";
 import { operatorFirstAdminRacePostgresCases } from "./operator-first-admin-races-postgres-cases.mjs";
 import { operatorPostgresCases } from "./operator-postgres-cases.mjs";
@@ -700,6 +701,7 @@ try {
   await operatorSubscriptionBoundaryPostgresCases(db, blockedRace);
   await operatorFirstAdminRacePostgresCases(db, blockedRace);
   await operatorArchiveSubscriptionRacePostgresCases(db, blockedRace);
+  await operatorArchiveLoginRacePostgresCases(db, blockedRace);
 } finally {
   await pool.end();
 }
