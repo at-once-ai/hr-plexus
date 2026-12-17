@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import {
@@ -13,6 +13,10 @@ import {
 } from "./ci-reuse.mjs";
 
 const sha = (n) => String(n).repeat(40);
+function tempFixture() {
+  mkdirSync(".data", { recursive: true });
+  return mkdtempSync(join(".data", "ci-reuse-test-"));
+}
 const entry = (path, n = 1, mode = "100644", type = "blob") =>
   `${mode} ${type} ${sha(n)}\t${path}\0`;
 function fixture() {
@@ -47,7 +51,7 @@ function fixture() {
     head_repository: { full_name: c.repository },
     referenced_workflows: [
       {
-        path: `${c.repository}/.github/workflows/ci-full.yml@refs/pull/${c.prNumber}/merge`,
+        path: `${c.repository}/.github/workflows/ci-full.yml@${sha(5)}`,
         ref: `refs/pull/${c.prNumber}/merge`,
         sha: sha(5),
       },
@@ -386,7 +390,7 @@ test("필수결과는 판정/전체실패를 은폐하지 않는다", () => {
   assert.equal(gatePassed("success", "unknown", "100", ["success"]), false);
 });
 test("CLI main/수동 판정은 설치·API 없이 전체검사를 출력한다", () => {
-  const dir = mkdtempSync(join(".data", "ci-reuse-test-"));
+  const dir = tempFixture();
   const script = resolve("scripts/ci-reuse.mjs");
   try {
     execFileSync("git", ["init", "-q", dir]);
@@ -443,6 +447,15 @@ test("같은 부모·다른 트리의 합성 merge를 artifact가 주장해도 �
   // 기존 부모/해시 fixture는 여전히 일치하지만 GitHub의 실제 실행 SHA는 5다.
   assert.equal(findReuse(f.c, f.io).reuse, false);
 });
+test("GitHub metadata의 SHA경로와 정확PR ref를 함께 확인한다", () => {
+  const f = fixture();
+  assert.equal(findReuse(f.c, f.io).reuse, true);
+  f.run.referenced_workflows[0].path = `owner/repo/.github/workflows/ci-full.yml@${sha(6)}`;
+  assert.equal(findReuse(f.c, f.io).reuse, false);
+  f.run.referenced_workflows[0].path =
+    "owner/repo/.github/workflows/ci-full.yml@refs/pull/34/merge";
+  assert.equal(findReuse(f.c, f.io).reuse, true);
+});
 test("GitHub 실행 메타데이터의 PR/경로/SHA 결속이 없으면 전체검사", () => {
   for (const references of [
     undefined,
@@ -497,7 +510,7 @@ test("runtime Markdown은 main trigger와 코드 해시에 포함한다", () => 
 });
 
 test("증거 발급은 실제 merge부모/현재코드해시와 일치할 때만 허용한다", () => {
-  const dir = mkdtempSync(join(".data", "ci-reuse-test-"));
+  const dir = tempFixture();
   const script = resolve("scripts/ci-reuse.mjs");
   const git = (...args) =>
     execFileSync("git", [

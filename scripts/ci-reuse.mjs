@@ -105,7 +105,8 @@ export function findReuse(c, io) {
       const ref = `refs/pull/${c.prNumber}/merge`;
       const references = run.referenced_workflows?.filter(
         (workflow) =>
-          workflow.path === `${c.repository}/.github/workflows/ci-full.yml@${ref}` &&
+          (workflow.path === `${c.repository}/.github/workflows/ci-full.yml@${workflow.sha}` ||
+            workflow.path === `${c.repository}/.github/workflows/ci-full.yml@${ref}`) &&
           workflow.ref === ref &&
           SHA.test(workflow.sha),
       );
