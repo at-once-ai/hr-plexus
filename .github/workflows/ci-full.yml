@@ -1,0 +1,63 @@
+# 로컬 재사용 workflow의 실제 실행 SHA는 GitHub referenced_workflows 메타데이터로 검증한다.
+name: 전체검사 실행 본체
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres:
+    name: PostgreSQL 전체 실행
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: hr_plexus_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432/tcp
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:postgres
+        env:
+          POSTGRES_TEST_URL: postgresql://postgres@localhost:${{ job.services.postgres.ports['5432'] }}/hr_plexus_test
+          BCRYPT_COST: 4
+
+  check:
+    name: 코드·빌드·전체 시험 실행
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: 설치
+        run: npm ci
+      - name: CI 재사용 안전장치 시험
+        run: npm run ci:test
+      - name: 코드 검사(금지 코드 포함)
+        run: npm run check
+      - name: 타입 검사
+        run: npm run typecheck
+      - name: 명도 대비
+        run: npm run design:contrast
+      - name: 라이브러리 점검
+        run: npm run deps:check
+      - name: 운영 빌드
+        run: npm run build
+        env:
+          PGLITE_DATA_DIR: ${{ runner.temp }}/hr-build
+      - name: 전체 시험
+        run: npx vitest run --reporter=verbose

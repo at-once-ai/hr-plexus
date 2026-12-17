@@ -1,13 +1,17 @@
-# GitHub 자동 시험(운영 개선 2026-11-01): 올릴 때마다 코드 검사·타입 검사·명도 대비·라이브러리 점검·전체 시험.
-# 비공개 저장소 무료 사용량을 아끼려고 문서만 바뀐 커밋은 돌리지 않고, 연달아 올리면 앞의 실행은 취소한다.
+# PR 문서 변경은 같은 base/비문서 트리의 전체검사 성공 증거가 있을 때만 재사용한다.
+# main 코드변경/수동실행/판정불가는 전체검사. 기존 필수검사 이름과 실패전파를 유지한다.
 name: 검사
 
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - "docs/**"
-      - "**/*.md"
+    paths:
+      - "**"
+      - "!README.md"
+      - "!PRD.md"
+      - "!CLAUDE.md"
+      - "!docs/**/*.md"
+      - "docs/migration-guide.md"
   pull_request:
   workflow_dispatch:
 
@@ -19,53 +23,82 @@ permissions:
   contents: read
 
 jobs:
+  plan:
+    name: 전체검사 재사용 판정
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      reuse: ${{ steps.plan.outputs.reuse }}
+      digest: ${{ steps.plan.outputs.digest }}
+      workflow: ${{ steps.plan.outputs.workflow }}
+      source: ${{ steps.plan.outputs.source }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: plan
+        name: 검증된 전체검사 성공과 코드 동일성 확인
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          node scripts/ci-reuse.mjs plan
+          --event "$GITHUB_EVENT_PATH" --name "$GITHUB_EVENT_NAME"
+          --repository "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID"
+          --temp "$RUNNER_TEMP" --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
+
+  full:
+    name: 전체 검사 실행
+    needs: plan
+    if: needs.plan.outputs.reuse != 'true'
+    uses: ./.github/workflows/ci-full.yml
+
   postgres:
     name: PostgreSQL 격리와 동시성
+    needs: [plan, full]
+    if: always()
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_DB: hr_plexus_test
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports:
-          - 5432/tcp
-        options: --health-cmd pg_isready --health-interval 5s --health-retries 12
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm run test:postgres
-        env:
-          POSTGRES_TEST_URL: postgresql://postgres@localhost:${{ job.services.postgres.ports[5432] }}/hr_plexus_test
-          BCRYPT_COST: 4
+      - name: 실제 성공 또는 검증된 재사용 결과 확인
+        run: >-
+          node scripts/ci-reuse.mjs gate
+          --plan '${{ needs.plan.result }}' --reuse '${{ needs.plan.outputs.reuse }}'
+          --source '${{ needs.plan.outputs.source }}' --full '${{ needs.full.result }}'
+
   check:
     name: 검사와 전체 시험
+    needs: [plan, full]
+    if: always()
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
         with:
-          node-version: 24
-          cache: npm
-      - name: 설치
-        run: npm ci
-      - name: 코드 검사(금지 코드 포함)
-        run: npm run check
-      - name: 타입 검사
-        run: npm run typecheck
-      - name: 명도 대비
-        run: npm run design:contrast
-      - name: 라이브러리 점검
-        run: npm run deps:check
-      - name: 운영 빌드
-        run: npm run build
-        env:
-          PGLITE_DATA_DIR: ${{ runner.temp }}/hr-build
-      - name: 전체 시험
-        run: npx vitest run --reporter=verbose
+          fetch-depth: 0
+      - name: 실제 성공 또는 검증된 재사용 결과 확인
+        run: >-
+          node scripts/ci-reuse.mjs gate
+          --plan '${{ needs.plan.result }}' --reuse '${{ needs.plan.outputs.reuse }}'
+          --source '${{ needs.plan.outputs.source }}' --full '${{ needs.full.result }}'
+      - id: proof
+        name: 두 전체검사가 성공한 실행에만 재사용 증거 발급
+        if: github.event_name == 'pull_request' && needs.plan.outputs.reuse == 'false' && needs.full.result == 'success'
+        run: >-
+          node scripts/ci-reuse.mjs proof
+          --event "$GITHUB_EVENT_PATH" --name "$GITHUB_EVENT_NAME"
+          --repository "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID"
+          --workflow '${{ needs.plan.outputs.workflow }}' --digest '${{ needs.plan.outputs.digest }}'
+          --file "$RUNNER_TEMP/proof.json" --output "$GITHUB_OUTPUT"
+      - name: 코드 동일성 증거 보관 (7일)
+        if: steps.proof.outputs.created == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ci-full-proof-v1
+          path: ${{ runner.temp }}/proof.json
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
