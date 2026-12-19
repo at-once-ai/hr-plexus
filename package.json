@@ -9,6 +9,7 @@
     "prepare": "git config core.hooksPath .githooks || true",
     "postinstall": "node scripts/patch-exceljs.mjs",
     "test": "vitest run",
+    "ci:test": "node --test scripts/ci-reuse.test.mjs",
     "test:postgres": "tsx scripts/postgres-test.mts",
     "typecheck": "tsc --noEmit",
     "verify:hardening": "npm run deps:check && npm run check && npm run typecheck && npm run design:contrast && npm test -- --maxWorkers=2",
