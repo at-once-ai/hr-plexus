@@ -129,6 +129,8 @@
 
 v1.30.32 기준시각 보충: PR36은14:34:59KST에 이미 main02427ac로 병합됐으며, 결과 정리 중 원격 갱신으로 확인했다. 로컬 기존의존성 검증과 최신main 결합 PR CI를 분리한다.
 
+v1.30.32 CI 결과 보충(정책/기술 결정·버전 변경 없음): 코드e4d000f의 [PR37 CI50788617753](https://github.com/at-once-ai/hr-plexus/actions/runs/50788617753) 두 실제전체job/필수gate가20:16~20:22KST에 성공했다. checkout merge0283cd1(e4d000f into02427ac)·Next16.5.3 빌드·전체61파일662건 및 PG 전체성공을 직접 확인했다. 로컬 기존의존성 결과와 구분하며 문서후속head는 같은base/비문서트리의 이 성공 재사용을 PR Checks에서 확인한다. 최종head 확인/사용자검토·운영승인은 별도이며 자동 병합하지 않는다.
+
 2026-12-19 검증 상태 보충(정책/기술 결정・버전 변경 없음): PR34 보완head ed41150의 [전체CI50055437981](https://github.com/at-once-ai/hr-plexus/actions/runs/50055437981) 실제두전체job 및 필수gate 성공・7일proof 발급을 확인했다. 문서후속head의 재사용은 아직 확인 전이며, 확인 후 PR34에 원본run/경량결과를 남긴다. 사용량 절약을 위해 추가 수동전체실행 없이 기존 승인14.5 정책만 검증한다.
 
 2026-12-21 검증 상태 보충(정책/기술 결정・버전 변경 없음): PR34 최종head c0f99c5의 [CI50427235228](https://github.com/at-once-ai/hr-plexus/actions/runs/50427235228) 두 gate에서 원본50055437981의 reuse=true/full=skipped를 확인했다. 사용자 병합4018b93 및 [main CI50427650121](https://github.com/at-once-ai/hr-plexus/actions/runs/50427650121) 실제두전체job/필수gate 성공까지 확인해 앞의 재사용검증 대기는 종료했다. 사용자 직접 저장소 PUBLIC 전환도 확인했으며, 14.3의 비공개 표기는 최초 운영 당시 기록이다. 비밀값/환경설정/DB/토큰의 Git 제외・검사/재사용 정책・실제 API/SES 및 운영 별도 승인 기준은 유지한다.

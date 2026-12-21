@@ -70,6 +70,8 @@ AI 엔진:   규정 Q&A · 데이터 질의 · 문서 생성 · 보상·인건�
 
 | 날짜 | 구분 | 내용 |
 |---|---|---|
+| 2026-12-21 | PR37 최신main 결합CI 성공 | 코드e4d000f의[CI50788617753](https://github.com/at-once-ai/hr-plexus/actions/runs/50788617753) 두실제전체job/필수gate성공·merge0283cd1/Next16.5.3/전체662/build·PG확인. 결과문서만후속기록하고[PR37](https://github.com/at-once-ai/hr-plexus/pull/37) 최종head Checks를별도확인·검토인계/자동병합없음. 로컬기존deps와구분. |
+| 2026-12-21 | 제품통합 PR37 인계 준비 | 코드e4d000f푸시·[초안PR37](https://github.com/at-once-ai/hr-plexus/pull/37) 생성, base02427ac와 결합한 CI50788617753 전체검사 대기. 로컬662/PG114/build/화면141과 구분·성공전초안/자동병합없음. [결과](docs/phase-lime-integration-evidence-plan.md) |
 | 2026-12-21 | 공통UI·무료원문안내 로컬완료 | 차콜/라임 공통화면 연결·질문표현/관련조항최대5개·0크레딧 안내 구현. 독립0/0→고정집중165/전체662/PG114/build·확장화면141/오류0/400해시유지. 같은3100/DB/3계정재기동. 로컬기존deps와 PR36이이미병합된최신main 결합 PR CI는 구분·자동병합/실제API/SES없음. [결과](docs/phase-lime-integration-evidence-plan.md) |
 | 2026-12-21 | 제품디자인·원문안내 최종검증 착수 | 승인범위 구현·집중165/사전브라우저57/대비·독립최종0/0 후 코드고정·전체/실제PG/build 순차검증 중. 아직 완료/코드커밋 아님·3100임시종료/같은DB·계정보존. 초기집중실패 원본 보존. [진행/재개](docs/phase-lime-integration-evidence-plan.md) |
 | 2026-12-21 | 제품디자인·관련원문 안내 승인 | 사용자 시안 승인으로 기존페이지 전체에 차콜/라임 공통디자인 적용, UI/UX 상시검토 지시. 검색표현 보완·답변불가 시 관련원문최대5개/0크레딧 안내 추천안 승인(PRD v1.30.31). 실제API/법률판단 차단 유지·구현/검증 전. [계획](docs/phase-lime-integration-evidence-plan.md) |
