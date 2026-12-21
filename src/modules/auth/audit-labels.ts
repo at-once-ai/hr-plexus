@@ -11,6 +11,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   "helpdesk.inquiry.keys.rotate": "HR 문의 암호화 키 교체",
   "helpdesk.inquiry.keys.verify": "HR 문의 암호화 키 검증",
   "helpdesk.answer.mock": "시험용 규정 답변 확정",
+  "helpdesk.answer.evidence": "관련 조항 원문 무료 안내",
   "helpdesk.answer.withheld": "규정 답변 보류",
   "helpdesk.credit.view": "헬프데스크 크레딧 조회",
   "helpdesk.credit.limit": "헬프데스크 월 상한 변경",

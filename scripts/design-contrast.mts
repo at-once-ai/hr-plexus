@@ -66,6 +66,12 @@ const PAIRS: [string, string, number, string][] = [
   ["fg", "info-soft", 4.5, "안내 상자 글자"],
   ["line-strong", "surface", 3, "입력 테두리 / 패널"],
   ["on-danger", "danger", 4.5, "위험 단추 글자"],
+  ["on-action", "action", 4.5, "라임 주요 단추 글자"],
+  ["on-action", "action-strong", 4.5, "라임 주요 단추 글자(올렸을 때)"],
+  ["nav-fg", "nav-bg", 4.5, "탐색 메뉴 글자"],
+  ["nav-muted", "nav-bg", 4.5, "탐색 메뉴 보조 글자"],
+  ["nav-fg", "nav-line", 4.5, "탐색 메뉴 올림 글자"],
+  ["action-line", "action", 3, "라임 단추 경계"],
 ];
 
 let failed = 0;

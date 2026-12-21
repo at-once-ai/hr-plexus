@@ -22,7 +22,8 @@ export default async function HelpdeskPage() {
       <header className="page-head">
         <div>
           <h1>HR 헬프데스크</h1>
-          <p className="muted">현재 게시된 전사 공개 규정에서 근거를 확인하세요.</p>
+          <p className="eyebrow">HR 운영</p>
+          <p className="muted">질문과 관련된 게시 조항을 찾고, 원문과 출처를 직접 확인하세요.</p>
         </div>
         <span className="badge warning">시험용 mock</span>
       </header>

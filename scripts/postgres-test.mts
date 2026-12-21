@@ -37,6 +37,7 @@ import { approved } from "@/test/core-hr-fixture";
 import { auditTransactionPostgresCases } from "./audit-transaction-postgres-cases.mjs";
 import { helpdeskAnswerPostgresCases } from "./helpdesk-answer-postgres-cases.mjs";
 import { helpdeskCreditPostgresCases } from "./helpdesk-credit-postgres-cases.mjs";
+import { helpdeskEvidencePostgresCases } from "./helpdesk-evidence-postgres-cases.mjs";
 import { helpdeskInquiryPostgresCases } from "./helpdesk-inquiry-postgres-cases.mjs";
 import { helpdeskPostgresCases } from "./helpdesk-postgres-cases.mjs";
 import { helpdeskRaceBoundaryPostgresCases } from "./helpdesk-race-boundaries-postgres-cases.mjs";
@@ -116,6 +117,7 @@ try {
   await helpdeskPostgresCases(db, blockedRace);
   await helpdeskCreditPostgresCases(db, blockedRace);
   await helpdeskAnswerPostgresCases(db);
+  await helpdeskEvidencePostgresCases(db);
   await helpdeskInquiryPostgresCases(db, blockedRace);
   await auditTransactionPostgresCases(db);
   await helpdeskRaceBoundaryPostgresCases(db);

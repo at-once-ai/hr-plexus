@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 const LINKS = [
   { href: "/operator", label: "고객사" },
@@ -14,6 +14,7 @@ const LINKS = [
 export function OperatorShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
 
   if (pathname === "/operator/login") return children;
 
@@ -27,8 +28,19 @@ export function OperatorShell({ children }: { children: ReactNode }) {
           HR PLEXUS <span>운영사</span>
         </Link>
       </header>
-      <nav className="operator-nav" aria-label="운영사 메뉴">
+      <nav
+        className="operator-nav"
+        aria-label="운영사 메뉴"
+        onKeyDown={(event) => {
+          if (menuOpen && event.key === "Escape") {
+            setMenuOpen(false);
+            toggle.current?.focus();
+          }
+        }}
+      >
+        <p className="menu-label">운영사 워크스페이스</p>
         <button
+          ref={toggle}
           className="secondary operator-menu-toggle"
           type="button"
           aria-expanded={menuOpen}
@@ -59,7 +71,7 @@ export function OperatorShell({ children }: { children: ReactNode }) {
           })}
         </div>
       </nav>
-      <div className="operator-content" id="operator-content">
+      <div className="operator-content" id="operator-content" tabIndex={-1}>
         {children}
       </div>
     </div>

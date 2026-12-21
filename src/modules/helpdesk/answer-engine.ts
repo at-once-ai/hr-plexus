@@ -1,6 +1,7 @@
 import { helpdeskKeys, helpdeskModelConfig, type RecordKeys } from "@/config/env";
 import type { Db, Tx } from "@/db/client";
 import { AuthError, recordAudit, type Session, withContext } from "@/modules/auth";
+import { SubscriptionError } from "@/modules/subscription";
 import {
   type HoldReason,
   inputUpperBound,
@@ -44,12 +45,38 @@ type Answer = {
   credits: 1;
   sources: (Source & { quote: string })[];
 };
-export type HelpdeskAnswerResult = Status | Withheld | Answer;
+type Evidence = {
+  kind: "evidence";
+  mock: true;
+  reason: "conflicting_evidence" | "search_capacity";
+  message: string;
+  credits: 0;
+  canHandoff: true;
+  sources: Source[];
+};
+export type HelpdeskAnswerResult = Status | Withheld | Answer | Evidence;
+const holdMessages: Record<HoldReason, string> = {
+  personal_data: "개인정보가 포함된 질문에는 답하지 않습니다. 개인정보를 제외하고 다시 질문하세요.",
+  individual_record: "개인별 급여·휴가·인사정보는 이 헬프데스크에서 조회하지 않습니다.",
+  legal_judgment: "개별 사건의 법률 판단은 제공하지 않습니다. 내용을 확인한 뒤 HR에 문의하세요.",
+  unsafe_instruction: "질문이나 근거의 지시를 안전하게 처리할 수 없어 안내를 중단했습니다.",
+  no_evidence:
+    "질문 표현에 맞는 게시 조항을 찾지 못했습니다. 핵심 단어나 조항 번호로 다시 질문하세요.",
+  conflicting_evidence:
+    "관련 조항이 여러 개여서 적용 관계를 판단할 수 없습니다. 법률상 모순이 확인됐다는 뜻은 아닙니다.",
+  search_capacity: "검색 범위를 안전하게 처리할 수 없습니다. 질문을 구체화하거나 HR에 문의하세요.",
+  input_limit: "질문과 근거가 처리 한도를 넘었습니다. 질문을 더 짧고 구체적으로 작성하세요.",
+  invalid_output: "근거에 맞는 답변인지 확인할 수 없어 답변을 제공하지 않았습니다.",
+  disabled: "현재 질문 처리가 비활성화되어 있습니다.",
+  provider_failed: "답변 처리를 완료하지 못했습니다. 자동으로 다시 요청하지 않습니다.",
+  provider_unknown: "답변 처리 결과가 불명확합니다. 같은 요청의 처리 상태를 확인하세요.",
+  authorization_changed: "권한·구독 또는 근거 상태가 바뀌어 안내를 중단했습니다.",
+};
 const withheld = (reason: HoldReason): Withheld => ({
   kind: "withheld",
   mock: true,
   reason,
-  message: "규정에서 확인할 수 없습니다. 내용을 확인한 뒤 HR에 문의할 수 있습니다.",
+  message: holdMessages[reason],
   credits: 0,
   canHandoff: true,
 });
@@ -148,6 +175,12 @@ export class HelpdeskAnswerEngine {
       const found = await retrieveEvidence(tx, policy.question, this.keys);
       const bound = inputUpperBound(policy.question, found.sources);
       const reason = found.reason ?? (bound > config.maxInputTokens ? "input_limit" : null);
+      if (
+        (reason === "conflicting_evidence" || reason === "search_capacity") &&
+        found.relatedSources.length > 0
+      ) {
+        return { kind: "evidence" as const, identity, id, sources: found.relatedSources, reason };
+      }
       if (reason) {
         await this.credits.finishWithoutAnswer(tx, id, "not_called");
         return { kind: "done" as const, result: withheld(reason) };
@@ -163,6 +196,52 @@ export class HelpdeskAnswerEngine {
       };
     });
     if (prepared.kind === "done") return prepared.result;
+
+    if (prepared.kind === "evidence") {
+      try {
+        return await this.authorized(token, async (tx) => {
+          if (this.config().mode !== "mock")
+            throw new HelpdeskError("STATE", "안내가 중단되었습니다.");
+          const current = await retrieveEvidence(tx, input.question, this.keys);
+          if (
+            current.reason !== prepared.reason ||
+            current.relatedSources.length !== prepared.sources.length ||
+            current.relatedSources.some(
+              (source, i) => source.clauseId !== prepared.sources[i].clauseId,
+            )
+          )
+            throw new HelpdeskError("STATE", "근거가 변경되어 안내를 중단합니다.");
+          await this.credits.finishWithoutAnswer(tx, prepared.id, "not_called");
+          await recordAudit(tx, {
+            action: "helpdesk.answer.evidence",
+            targetType: "helpdesk_request",
+            targetId: prepared.id,
+            detail: { result: prepared.reason, selected: current.relatedSources.length },
+          });
+          return {
+            kind: "evidence",
+            mock: true,
+            reason: prepared.reason,
+            message:
+              "답변을 단정하지 않고 관련도순 원문을 안내합니다. 법률 적용순위나 충분한 근거라는 뜻은 아닙니다.",
+            credits: 0,
+            canHandoff: true,
+            sources: current.relatedSources,
+          } satisfies Evidence;
+        });
+      } catch (error) {
+        const known =
+          error instanceof AuthError ||
+          error instanceof HelpdeskError ||
+          error instanceof SubscriptionError;
+        const settled = await this.cleanup(
+          prepared.identity,
+          prepared.id,
+          known ? "not_called" : "unknown",
+        );
+        return settlement(settled, known ? "authorization_changed" : "provider_unknown");
+      }
+    }
 
     try {
       const claim = await this.authorized(token, (tx) => this.credits.beginCall(tx, prepared.id));

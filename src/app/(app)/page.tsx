@@ -12,19 +12,23 @@ export default async function Home({
   const { changed } = await searchParams;
   return (
     <main className="page">
-      <h1>안녕하세요</h1>
+      <header className="home-hero">
+        <p className="eyebrow">나의 워크스페이스</p>
+        <h1>안녕하세요.</h1>
+        <p>사람과 업무를 한눈에. 필요한 인사 업무를 시작하세요.</p>
+        <p className="home-identity">
+          <strong>{shell.session.email}</strong>
+          <span>{shell.roles.map((r) => ROLE_NAMES[r]).join(" · ") || "역할 없음"}</span>
+        </p>
+        <a className="btn hero-link" href="/hr/org">
+          조직도 보기 →
+        </a>
+      </header>
       {changed && (
         <p className="notice" role="status">
           비밀번호를 바꿨습니다.
         </p>
       )}
-      <p>
-        <strong>{shell.session.email}</strong>
-        <br />
-        <span className="muted">
-          역할: {shell.roles.map((r) => ROLE_NAMES[r]).join(", ") || "없음"}
-        </span>
-      </p>
 
       {shell.fresh && (
         <section className="notice" aria-labelledby="start-title">
@@ -47,10 +51,13 @@ export default async function Home({
           구독 중인 업무 모듈이 없습니다. 기본 기능(인사 기본 정보·로그인)만 쓸 수 있습니다.
         </p>
       ) : (
-        <ul className="link-list">
+        <ul className="link-list module-cards">
           {shell.menuModules.map((m) => (
             <li key={m.code}>
-              <a href={m.href}>{m.label}</a>
+              <a href={m.href}>
+                <strong>{m.label}</strong>
+                <span>업무 시작 →</span>
+              </a>
             </li>
           ))}
         </ul>
