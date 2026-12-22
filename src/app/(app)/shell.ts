@@ -51,7 +51,11 @@ export const loadShell = cache(async () => {
   return {
     session,
     ...data,
-    menuModules: data.modules.map((m) => ({ code: m, label: moduleLabel(m), href: moduleHref(m) })),
+    menuModules: data.modules.map((m) => ({
+      code: m,
+      label: m === "hr_ops" ? "HR 헬프데스크" : moduleLabel(m),
+      href: moduleHref(m),
+    })),
   };
 });
 

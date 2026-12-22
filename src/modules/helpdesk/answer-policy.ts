@@ -57,6 +57,10 @@ const synonyms: Record<string, string> = {
   점심값: "식대",
   경조금: "경조사",
   연차: "휴가",
+  근로계약서: "근로계약",
+  명시사항: "명시",
+  휴게시간: "휴게",
+  연차휴가: "휴가",
 };
 function terms(question: string) {
   const words =
@@ -64,33 +68,32 @@ function terms(question: string) {
       .normalize("NFKC")
       .toLowerCase()
       .match(/[\p{L}\p{N}]{2,}/gu) ?? [];
-  const result = words
-    .map((word) => {
-      const base =
-        word.length > 2
-          ? word.replace(/(에서는|에서|으로|에는|은|는|을|를|의|에|이|가)$/, "")
-          : word;
-      return synonyms[base] ?? base;
-    })
+  const bases = words.map((word) =>
+    word.length > 2 ? word.replace(/(에서는|에서|으로|에는|은|는|을|를|의|에|이|가)$/, "") : word,
+  );
+  const result = bases
+    .map((base) => synonyms[base] ?? base)
     .filter(
       (word) =>
         !/^(알려주세요|알려줘|알려|어떻게|되나요|인가요|있나요|규정|기준|관련|대한|무엇|설명|주세요)$/.test(
           word,
         ),
     );
-  return [...new Set(result)].slice(0, 30);
+  // 기존 동의어와 원 표현을 함께 검색한다. 예: 연차→휴가만 바꾸면
+  // 여러 휴가 중 연차 조항의 높은 관련도를 잃는다. 원문 자체는 바꾸지 않는다.
+  return [...new Set([...result, ...bases.filter((word) => word === "연차")])].slice(0, 30);
 }
 
-export function selectEvidence(
-  question: string,
-  sources: Source[],
-): { sources: Source[]; reason: HoldReason | null } {
+function rankEvidence(question: string, sources: Source[]) {
   const tokens = terms(question);
-  const scored = sources
+  return sources
     .map((source) => {
-      const name = source.name.normalize("NFKC").toLowerCase();
-      const title = source.title.normalize("NFKC").toLowerCase();
-      const body = source.body.normalize("NFKC").toLowerCase();
+      // 유급 휴가/유급휴가처럼 띄어쓰기가 다른 표현도 후보로 찾는다.
+      const normalized = (value: string) =>
+        value.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+      const name = normalized(source.name);
+      const title = normalized(source.title);
+      const body = normalized(source.body);
       const score = tokens.reduce(
         (sum, t) =>
           sum +
@@ -103,6 +106,22 @@ export function selectEvidence(
     })
     .filter((item) => item.score > 0)
     .sort((a, b) => b.score - a.score || a.source.clauseId.localeCompare(b.source.clauseId));
+}
+
+// 답변으로 사용할 수 있다는 판정이 아니다. 서로 다른 관련 조항은 원문 안내로만
+// 보여주며, 잘못된 법률 적용순위/충돌 해소를 추측하지 않는다.
+export function relatedEvidence(question: string, sources: Source[]): Source[] {
+  if (questionPolicy(question).reason) return [];
+  const scored = rankEvidence(question, sources);
+  if (scored.some((item) => unsafeSource(item.source))) return [];
+  return scored.slice(0, 5).map((item) => item.source);
+}
+
+export function selectEvidence(
+  question: string,
+  sources: Source[],
+): { sources: Source[]; reason: HoldReason | null } {
+  const scored = rankEvidence(question, sources);
   if (!scored.length) return { sources: [], reason: "no_evidence" };
   if (scored.some((item) => unsafeSource(item.source)))
     return { sources: [], reason: "unsafe_instruction" };

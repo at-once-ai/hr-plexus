@@ -115,7 +115,7 @@ test("개인정보/개인기록/법적판단/악성지시·disabled는 호출0·
   ).toHaveLength(0);
 });
 
-test("초안/미래/중단/타고객사 규정은 검색에서 제외하고 없음/상충은 보류한다", async () => {
+test("초안/미래/중단/타고객사 규정은 제외하고 없음은 보류·다중근거는 무료 원문만 안내한다", async () => {
   const f = await fixture();
   const other = await fixture();
   await f.c.as("hrAll", (tx) => f.regulations.stop(tx, f.v.id, 2));
@@ -155,8 +155,178 @@ test("초안/미래/중단/타고객사 규정은 검색에서 제외하고 없�
   }
   expect(
     await f.engine.ask(f.token, { requestId: randomUUID(), question: "식대 기준" }),
-  ).toMatchObject({ kind: "withheld", reason: "conflicting_evidence", credits: 0 });
+  ).toMatchObject({ kind: "evidence", reason: "conflicting_evidence", credits: 0 });
 });
+
+async function addRelatedRules(f: Awaited<ReturnType<typeof fixture>>, count = 1) {
+  const v = await f.c.as("hrAll", (tx) =>
+    f.regulations.createDraft(tx, {
+      expectedRevision: 0,
+      title: "추가 합성 복리후생",
+      effectiveFrom: TODAY,
+      clauses: Array.from({ length: count }, (_, i) => ({
+        name: `식대 참고 ${i}`,
+        body: `식대는 별도 합성 기준 ${i}를 확인한다.`,
+      })),
+    }),
+  );
+  await f.c.as("hrAll", (tx) => f.regulations.publish(tx, v.id, 1));
+  return v;
+}
+
+test("같은본문6개는 답변상한을 유지하며 최대5개 무료 원문만 안내한다", async () => {
+  const generate = vi.fn(new MockHelpdeskModel().generate.bind(new MockHelpdeskModel()));
+  const f = await fixture({ kind: "mock", generate });
+  const v = await f.c.as("hrAll", (tx) =>
+    f.regulations.createDraft(tx, {
+      expectedRevision: 0,
+      title: "합성 휴게",
+      effectiveFrom: TODAY,
+      clauses: Array.from({ length: 6 }, (_, i) => ({
+        name: `휴게 ${i}`,
+        body: "휴게 동일본문 합성",
+      })),
+    }),
+  );
+  await f.c.as("hrAll", (tx) => f.regulations.publish(tx, v.id, 1));
+  const result = await f.engine.ask(f.token, { requestId: randomUUID(), question: "휴게시간" });
+  expect(result).toMatchObject({ kind: "evidence", reason: "search_capacity", credits: 0 });
+  if (result.kind !== "evidence") throw new Error("합성 안내 없음");
+  expect(result.sources).toHaveLength(5);
+  expect(generate).not.toHaveBeenCalled();
+  expect(await f.c.as("admin", (tx) => f.credits.balance(tx))).toMatchObject({
+    used: 0,
+    reserved: 0,
+  });
+});
+
+test.each(["documents", "bytes"] as const)(
+  "전체검색 %s 상한은 무료안내로 우회하지 않는다",
+  async (mode) => {
+    const generate = vi.fn(new MockHelpdeskModel().generate.bind(new MockHelpdeskModel()));
+    const f = await fixture({ kind: "mock", generate });
+    const count = mode === "documents" ? 50 : 8;
+    for (let i = 0; i < count; i++) {
+      const v = await f.c.as("hrAll", (tx) =>
+        f.regulations.createDraft(tx, {
+          expectedRevision: 0,
+          title: `검색 상한 합성 ${i}`,
+          effectiveFrom: TODAY,
+          clauses: Array.from({ length: mode === "documents" ? 1 : 100 }, (_, j) => ({
+            name: `식대 ${j}`,
+            body: mode === "documents" ? `식대 합성 ${i}` : "가".repeat(1900),
+          })),
+        }),
+      );
+      await f.c.as("hrAll", (tx) => f.regulations.publish(tx, v.id, 1));
+    }
+    const result = await f.engine.ask(f.token, { requestId: randomUUID(), question: "식대 기준" });
+    expect(result).toMatchObject({ kind: "withheld", reason: "search_capacity", credits: 0 });
+    expect(result).not.toHaveProperty("sources");
+    expect(generate).not.toHaveBeenCalled();
+    expect(await f.c.as("admin", (tx) => f.credits.balance(tx))).toMatchObject({
+      used: 0,
+      reserved: 0,
+    });
+  },
+);
+
+test("관련 원문5개까지는 호출0·차감0·예약해제·동일ID상태만·원문무보관을 유지한다", async () => {
+  const generate = vi.fn(new MockHelpdeskModel().generate.bind(new MockHelpdeskModel()));
+  const f = await fixture({ kind: "mock", generate });
+  await addRelatedRules(f, 6);
+  const input = { requestId: randomUUID(), question: "식대 기준을 알려주세요" };
+  const result = await f.engine.ask(f.token, input);
+  expect(result).toMatchObject({ kind: "evidence", mock: true, credits: 0, canHandoff: true });
+  if (result.kind !== "evidence") throw new Error("합성 원문안내 미반환");
+  expect(result.sources).toHaveLength(5);
+  expect(new Set(result.sources.map((s) => s.clauseId)).size).toBe(5);
+  expect(result).not.toHaveProperty("answer");
+  expect(generate).not.toHaveBeenCalled();
+  expect(await f.c.as("admin", (tx) => f.credits.balance(tx))).toMatchObject({
+    used: 0,
+    reserved: 0,
+  });
+  expect(await f.engine.ask(f.token, input)).toMatchObject({
+    kind: "status",
+    state: "released",
+    credits: 0,
+    responseRecoverable: false,
+  });
+  await expect(f.engine.ask(f.token, { ...input, question: "다른 질문" })).rejects.toMatchObject({
+    code: "CONFLICT",
+  });
+  const logs = JSON.stringify(await f.c.run((tx) => tx.select().from(auditLogs)));
+  expect(logs).not.toContain(input.question);
+  for (const source of result.sources) expect(logs).not.toContain(source.body);
+});
+
+test.each(["stop", "account", "subscription"] as const)(
+  "원문안내 준비 후 %s 변경은 재검증으로 원문 노출을 막는다",
+  async (mode) => {
+    const generate = vi.fn(new MockHelpdeskModel().generate.bind(new MockHelpdeskModel()));
+    const f = await fixture({ kind: "mock", generate });
+    await addRelatedRules(f);
+    let clock = new Date("2026-10-30T14:59:00Z");
+    const currentSession = await login(
+      db,
+      { email: f.c.email("a1"), password: PASSWORD },
+      { now: clock },
+    );
+    let changed = false;
+    const wrapped = new Proxy(db, {
+      get(target, property) {
+        if (property === "transaction")
+          return async (...args: Parameters<typeof db.transaction>) => {
+            const result = await target.transaction(...args);
+            const shape = result as { kind?: string; mock?: boolean } | undefined;
+            if (!changed && shape?.kind === "evidence" && shape.mock === undefined) {
+              changed = true;
+              if (mode === "stop") await f.c.as("hrAll", (tx) => f.regulations.stop(tx, f.v.id, 2));
+              else if (mode === "account")
+                await f.c.as("admin", (tx) => disableUser(tx, f.c.users.a1));
+              else {
+                await withContext(
+                  db,
+                  f.c.tenantId,
+                  { kind: "system" },
+                  async (tx) => {
+                    const period = (await listPeriods(tx)).find((p) => p.module === "hr_ops");
+                    if (!period) throw new Error("합성 구독 없음");
+                    await changeEndDate(tx, {
+                      subscriptionId: period.id,
+                      endDate: TODAY,
+                      reason: "원문안내 중 합성 구독종료",
+                    });
+                  },
+                  { now: clock },
+                );
+                clock = new Date("2026-10-30T15:01:00Z");
+              }
+            }
+            return result;
+          };
+        const value = Reflect.get(target, property);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const result = await new HelpdeskAnswerEngine(wrapped, { ...f.options, now: () => clock }).ask(
+      currentSession.token,
+      {
+        requestId: randomUUID(),
+        question: "식대 기준",
+      },
+    );
+    expect(changed).toBe(true);
+    expect(result).toMatchObject({ kind: "withheld", reason: "authorization_changed", credits: 0 });
+    expect(result).not.toHaveProperty("sources");
+    expect(generate).not.toHaveBeenCalled();
+    expect(await f.c.as("admin", (tx) => f.credits.balance(tx))).toMatchObject({
+      used: 0,
+      reserved: 0,
+    });
+  },
+);
 
 test("가짜 인용/과장 답변/큰 출력/예외는 원문을 노출하지 않고0크레딧 처리한다", async () => {
   for (const mode of ["fake", "extra", "large", "throw"] as const) {

@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 type Group = { label: string; links: { href: string; label: string }[] };
 
@@ -9,11 +9,26 @@ type Group = { label: string; links: { href: string; label: string }[] };
 export function Nav({ groups }: { groups: Group[] }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
   const current = (href: string) =>
     href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
   return (
-    <nav className="sidenav" aria-label="주 메뉴">
+    <nav
+      className="sidenav"
+      aria-label="주 메뉴"
+      onKeyDown={(event) => {
+        if (open && event.key === "Escape") {
+          setOpen(false);
+          toggle.current?.focus();
+        }
+      }}
+    >
+      <div className="sidenav-brand">
+        <strong>HR PLEXUS</strong>
+        <span>인사 통합 플랫폼</span>
+      </div>
       <button
+        ref={toggle}
         type="button"
         className="secondary menu-toggle"
         aria-expanded={open}
@@ -42,6 +57,7 @@ export function Nav({ groups }: { groups: Group[] }) {
           </div>
         ))}
       </div>
+      <p className="sidenav-note">역할과 구독 범위의 메뉴만 표시합니다.</p>
     </nav>
   );
 }

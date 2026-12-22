@@ -4,7 +4,7 @@ import type { Tx } from "@/db/client";
 import { lockTimeline } from "@/db/timeline-lock";
 import { recordAudit } from "@/modules/auth";
 import { requireSubscribed } from "@/modules/subscription";
-import { type HoldReason, type Source, selectEvidence } from "./answer-policy";
+import { type HoldReason, relatedEvidence, type Source, selectEvidence } from "./answer-policy";
 import { decryptRegulation } from "./crypto";
 import { contentOf, HelpdeskError, notFound } from "./fields";
 import { helpdeskVersions } from "./schema";
@@ -33,8 +33,8 @@ export async function retrieveEvidence(
     )
     .orderBy(asc(helpdeskVersions.id))
     .limit(51);
-  let result: { sources: Source[]; reason: HoldReason | null };
-  if (rows.length > 50) result = { sources: [], reason: "search_capacity" };
+  let result: { sources: Source[]; reason: HoldReason | null; relatedSources: Source[] };
+  if (rows.length > 50) result = { sources: [], reason: "search_capacity", relatedSources: [] };
   else {
     const sources: Source[] = [];
     const keys = rows.length ? keySource() : null;
@@ -72,9 +72,17 @@ export async function retrieveEvidence(
           body: clause.body,
         });
     }
-    result = exceeded
-      ? { sources: [], reason: "search_capacity" }
+    const selected = exceeded
+      ? { sources: [], reason: "search_capacity" as const }
       : selectEvidence(question, sources);
+    result = {
+      ...selected,
+      relatedSources:
+        !exceeded &&
+        (selected.reason === "conflicting_evidence" || selected.reason === "search_capacity")
+          ? relatedEvidence(question, sources)
+          : [],
+    };
   }
   await recordAudit(tx, {
     action: "helpdesk.answer.search",

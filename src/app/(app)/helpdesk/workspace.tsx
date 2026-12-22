@@ -177,7 +177,7 @@ function QuestionView({
       <h2>규정에 질문</h2>
       <p className="muted">
         일반 질문·답변은 이 화면의 메모리에만 표시합니다. 화면을 떠나면 사라집니다. 정상 근거 답변만
-        시험용 1크레딧, 보류는 0입니다. 처리 불명은 예약이 남을 수 있습니다.
+        시험용 1크레딧, 관련 원문 안내·보류는 0입니다. 처리 불명은 예약이 남을 수 있습니다.
       </p>
       <form method="post" onSubmit={submit}>
         <label>
@@ -255,7 +255,29 @@ function QuestionView({
           ))}
         </article>
       )}
-      {result?.kind === "withheld" && (
+      {result?.kind === "evidence" && (
+        <article className="evidence-guide" aria-labelledby="evidence-heading">
+          <div className="page-head">
+            <h3 id="evidence-heading">관련 조항 안내</h3>
+            <span className="badge">0 테스트 크레딧</span>
+          </div>
+          <p>AI 답변이나 법률 판단이 아닙니다. 관련도순 최대 5개 원문을 직접 확인하세요.</p>
+          <ol className="evidence-list">
+            {result.sources.map((s, index) => (
+              <li key={s.clauseId}>
+                <details open={index === 0}>
+                  <summary>{s.name}</summary>
+                  <p className="muted">
+                    {s.title} · 버전 {s.number} · 시행 {s.effectiveFrom}
+                  </p>
+                  <p className="helpdesk-text">{s.body}</p>
+                </details>
+              </li>
+            ))}
+          </ol>
+        </article>
+      )}
+      {(result?.kind === "withheld" || result?.kind === "evidence") && (
         <div>
           <p className="alert" role="status">
             {result.message} · 사용 0 테스트 크레딧

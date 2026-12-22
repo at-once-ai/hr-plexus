@@ -65,7 +65,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           ...(settings.length ? [{ label: "설정", links: settings }] : []),
         ]}
       />
-      <div className="content" id="content">
+      <div className="content" id="content" tabIndex={-1}>
         {children}
       </div>
     </div>
