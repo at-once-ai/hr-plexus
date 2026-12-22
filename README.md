@@ -70,6 +70,8 @@ AI 엔진:   규정 Q&A · 데이터 질의 · 문서 생성 · 보상·인건�
 
 | 날짜 | 구분 | 내용 |
 |---|---|---|
+| 2026-12-22 | UI/UX 개선 PR38 코드CI성공 | 코드65203c4의[CI50957704153](https://github.com/at-once-ai/hr-plexus/actions/runs/50957704153) 실제두전체job/필수gate·전체675/build·PG성공. 문서만결과기록·최종head 재사용확인후[PR38](https://github.com/at-once-ai/hr-plexus/pull/38) 사용자검토/자동병합없음. 로컬675/PG114/최종화면28+141과구분. [결과](docs/phase-uiux-feedback-plan.md) |
+| 2026-12-22 | UI/UX 개선 PR38 CI대기 | 제품65203c4푸시·[초안PR38](https://github.com/at-once-ai/hr-plexus/pull/38) 생성/CI50957704153 전체검사대기. 로컬675/PG114/build·최종브라우저28+141/오류0와CI구분·성공전초안/자동병합없음. 문서기록은CI결과와묶어후속커밋. [결과](docs/phase-uiux-feedback-plan.md) |
 | 2026-12-22 | UI/UX 개선 로컬완료 | PRD v1.30.34·비밀번호/실제대기·스켈레톤/사원조건·초기화·빈결과/근거위계·접기 적용. 독립0/0→405해시고정 집중14/전체675/기존PG114/build·최종브라우저28+141/오류0, 같은3100·DB/계정유지. 점검기초기실패보존·PR CI/사용자검토별도. [결과/순차확인](docs/phase-uiux-feedback-plan.md) |
 | 2026-12-22 | UI/UX 개선 고정검증 착수 | 승인범위 구현·집중14/사전브라우저28/페이지오류0·독립재검토0/0 후 제품고정·전체/실제PG/build 순차진행. PR37 병합mainCI성공, 기존DB·계정보존/3100임시종료. 최종통과·제품커밋 전. [진행/재개](docs/phase-uiux-feedback-plan.md) |
 | 2026-12-22 | UI/UX 개선 승인·순차 재개 | PR37 사용자 병합21e0cad 확인. PRD v1.30.33으로 입력/대기/사원필터·빈결과/헬프데스크 위계·접근성 개선 승인 선반영. 기존DB·계정/무보관·멱등/API·SES보류 유지. [계획](docs/phase-uiux-feedback-plan.md) |
