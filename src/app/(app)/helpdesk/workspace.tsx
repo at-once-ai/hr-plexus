@@ -9,6 +9,7 @@ import type {
   RegulationDetail,
   RegulationList,
 } from "@/modules/helpdesk/client";
+import { BusyButton, PendingStatus } from "../../ui-feedback";
 
 class ApiFailure extends Error {
   constructor(
@@ -67,9 +68,9 @@ function useTask() {
     run,
     notice: (
       <>
-        <p role="status" aria-live="polite">
-          {busy ? "처리 중입니다…" : ""}
-        </p>
+        <PendingStatus busy={busy}>
+          요청을 처리하고 있습니다. 자동으로 다시 요청하지 않습니다.
+        </PendingStatus>
         {error && (
           <p className="alert error" role="alert">
             {error}
@@ -189,15 +190,24 @@ function QuestionView({
             value={question}
             disabled={task.busy || request !== null}
             onChange={(e) => setQuestion(e.target.value)}
-            aria-describedby="question-note"
+            aria-describedby="question-note question-count"
           />
         </label>
         <p id="question-note" className="muted">
           2000자 이내. 개인정보·급여·개별 휴가 정보·법적 판단을 요청하지 마세요.
         </p>
-        <button type="submit" className="btn" disabled={!enabled || task.busy || request !== null}>
+        <p id="question-count" className="input-count">
+          {question.length} / 2000자
+        </p>
+        <BusyButton
+          type="submit"
+          className="btn"
+          busy={task.busy}
+          busyLabel="처리 중…"
+          disabled={!enabled || request !== null}
+        >
           시험 질문 보내기
-        </button>
+        </BusyButton>
       </form>
       {task.notice}
       {request && (
@@ -240,18 +250,25 @@ function QuestionView({
         </p>
       )}
       {result?.kind === "answer" && (
-        <article>
-          <h3>시험용 mock 답변</h3>
+        <article className="answer-guide" aria-labelledby="answer-heading">
+          <div className="page-head">
+            <h3 id="answer-heading">시험용 mock 답변</h3>
+            <span className="badge">1 테스트 크레딧</span>
+          </div>
+          <p className="muted">
+            실제 AI가 생성한 답변이 아닙니다. 아래 원문 근거를 함께 확인하세요.
+          </p>
           <p className="helpdesk-text">{result.answer}</p>
           <p>확정 사용: 1 테스트 크레딧</p>
           <h3>원문 근거</h3>
-          {result.sources.map((s) => (
-            <blockquote key={s.clauseId}>
-              <p>
-                {s.title} · 버전 {s.number} · 시행 {s.effectiveFrom} · {s.name}
+          {result.sources.map((s, index) => (
+            <details className="source-detail" key={s.clauseId} open={index === 0}>
+              <summary>{s.name}</summary>
+              <p className="muted">
+                {s.title} · 버전 {s.number} · 시행 {s.effectiveFrom}
               </p>
               <p className="helpdesk-text">{s.quote}</p>
-            </blockquote>
+            </details>
           ))}
         </article>
       )}
@@ -279,9 +296,11 @@ function QuestionView({
       )}
       {(result?.kind === "withheld" || result?.kind === "evidence") && (
         <div>
+          {result.kind === "withheld" && <h3>답변 보류 · 원문 답변 없음</h3>}
           <p className="alert" role="status">
             {result.message} · 사용 0 테스트 크레딧
           </p>
+          <p className="muted">내용 확인 후 직접 접수하기 전에는 HR에 문의가 전달되지 않습니다.</p>
           {!handoff ? (
             <button type="button" className="btn secondary" onClick={() => setHandoff(true)}>
               HR 문의 내용 확인

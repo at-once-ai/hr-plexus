@@ -41,6 +41,8 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
     if (data.search) p.set("q", data.search);
     return `/hr/employees?${p}`;
   };
+  const resetLink = `/hr/employees?${new URLSearchParams({ date: data.date })}`;
+  const filtered = Boolean(data.org || data.status || data.search);
   return (
     <main className="page wide">
       <div className="page-head">
@@ -86,7 +88,27 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
         </label>
         <button type="submit">조회</button>
       </form>
-      <div className="table-wrap">
+      <div className="filter-summary">
+        <ul className="filter-chips" aria-label="적용된 조회 조건">
+          <li>기준일 {data.date}</li>
+          {data.org && (
+            <li>조직 {data.orgs.find((o) => o.id === data.org)?.label ?? "선택한 조직"}</li>
+          )}
+          {data.status && <li>상태 {STATUS_LABELS[data.status]}</li>}
+          {data.search && <li>검색: {data.search}</li>}
+        </ul>
+        {filtered && <a href={resetLink}>조건 초기화</a>}
+      </div>
+      <p className="hint" id="employee-table-note">
+        표가 화면보다 넓으면 표 영역을 좌우로 스크롤하세요.
+      </p>
+      <section
+        className="table-wrap"
+        aria-label="사원 조회 결과"
+        aria-describedby="employee-table-note"
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: 모바일 폭에서도 키보드로 가로 표를 스크롤할 수 있어야 한다.
+        tabIndex={0}
+      >
         <table>
           <caption>
             {data.date} 기준 {data.total}명 · {data.page}쪽
@@ -108,6 +130,12 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
               <tr>
                 <td colSpan={8} className="empty">
                   조건에 맞는 사원이 없습니다.
+                  <p>
+                    {filtered
+                      ? "검색어·조직·상태 조건을 줄이거나 초기화해 보세요."
+                      : "기준일과 조회 가능한 조직 범위를 확인해 보세요."}
+                  </p>
+                  {filtered && <a href={resetLink}>기준일 유지하고 조건 초기화</a>}
                 </td>
               </tr>
             )}
@@ -131,7 +159,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
             ))}
           </tbody>
         </table>
-      </div>
+      </section>
       <nav className="pager" aria-label="쪽 넘기기">
         {data.page > 1 && <a href={link(data.page - 1)}>← 이전 50명</a>}
         {data.hasMore && <a href={link(data.page + 1)}>다음 50명 →</a>}
