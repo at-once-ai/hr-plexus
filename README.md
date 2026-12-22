@@ -2,7 +2,7 @@
 
 여러 HR 시스템(DX)을 하나의 데이터 기반 위에 모듈로 제공하고, 그 데이터를 활용하는 AI 에이전트(AX)를 붙여, 기업이 필요한 모듈만 골라 구독하는 HR 플랫폼입니다.
 
-> 현재 단계: 1단계 개발(PRD v1.30.32 확정). **승인된 차콜·라임 공통 UI와 무료 관련 조항 안내를 구현**했습니다. 독립최종0/0 후 로컬 전체662/실제PG114/build·확장브라우저141건/페이지오류0을 확인했습니다. 로컬은 기존 의존성 기준이며, 이미 PR36이 병합된 최신main과 결합한 이 작업의 PR CI는 별도로 확인합니다. [구현/검증/한계](docs/phase-lime-integration-evidence-plan.md). 실제 AI 답변·법률판단·현행성 검증을 의미하지 않으며 실제 LLM/SES·고객 데이터 전송·운영 사용은 별도 승인 전 금지합니다. [CI 재사용 개선](docs/phase-ci-efficiency-plan.md)과 [R3-A 오프라인 평가](docs/phase1-7-evaluation-prep-plan.md)의 과거 완료 근거는 해당 문서에 보존합니다. 모든 개발은 [`PRD.md`](PRD.md)를 기준으로 합니다.
+> 현재 단계: 1단계 개발(PRD v1.30.34 확정). **차콜·라임을 유지하면서 입력·실제대기·사원필터/빈결과·헬프데스크 근거 표시를 개선**했습니다. 독립최종0/0 후 고정전체675/기존실제PG114/build·최종브라우저28+141건/페이지오류0을 확인했습니다. [이번 구현/검증/한계·다음순서](docs/phase-uiux-feedback-plan.md). PR37은 사용자 병합·mainCI성공이며 이번 코드PR CI/사용자직접확인은 별도입니다. 실제 AI 답변·법률판단·현행성 검증을 의미하지 않으며 실제 LLM/SES·고객 데이터 전송·운영 사용은 별도 승인 전 금지합니다. [이전 제품통합](docs/phase-lime-integration-evidence-plan.md)·[CI 재사용](docs/phase-ci-efficiency-plan.md)·[R3-A 오프라인 평가](docs/phase1-7-evaluation-prep-plan.md)의 과거근거는 보존합니다. 모든 개발은 [`PRD.md`](PRD.md)를 기준으로 합니다.
 
 > **2026-12-21 확인환경:** `http://localhost:3100/login`에서 같은3개 시험계정으로 새 UI를 확인합니다. `HR 헬프데스크`에서 근로계약서 명시사항/휴게시간/연차 유급휴가를 질문하면 관련 원문을 최대5개·0크레딧으로 안내합니다. DB/암호/키는 그대로이며 원문 안내는 AI 답변이 아닙니다. 3102는 이전 독립 시안으로 보존합니다. [최신 결과/재개](docs/phase-lime-integration-evidence-plan.md).
 
@@ -70,6 +70,11 @@ AI 엔진:   규정 Q&A · 데이터 질의 · 문서 생성 · 보상·인건�
 
 | 날짜 | 구분 | 내용 |
 |---|---|---|
+| 2026-12-22 | UI/UX 개선 PR38 코드CI성공 | 코드65203c4의[CI50957704153](https://github.com/at-once-ai/hr-plexus/actions/runs/50957704153) 실제두전체job/필수gate·전체675/build·PG성공. 문서만결과기록·최종head 재사용확인후[PR38](https://github.com/at-once-ai/hr-plexus/pull/38) 사용자검토/자동병합없음. 로컬675/PG114/최종화면28+141과구분. [결과](docs/phase-uiux-feedback-plan.md) |
+| 2026-12-22 | UI/UX 개선 PR38 CI대기 | 제품65203c4푸시·[초안PR38](https://github.com/at-once-ai/hr-plexus/pull/38) 생성/CI50957704153 전체검사대기. 로컬675/PG114/build·최종브라우저28+141/오류0와CI구분·성공전초안/자동병합없음. 문서기록은CI결과와묶어후속커밋. [결과](docs/phase-uiux-feedback-plan.md) |
+| 2026-12-22 | UI/UX 개선 로컬완료 | PRD v1.30.34·비밀번호/실제대기·스켈레톤/사원조건·초기화·빈결과/근거위계·접기 적용. 독립0/0→405해시고정 집중14/전체675/기존PG114/build·최종브라우저28+141/오류0, 같은3100·DB/계정유지. 점검기초기실패보존·PR CI/사용자검토별도. [결과/순차확인](docs/phase-uiux-feedback-plan.md) |
+| 2026-12-22 | UI/UX 개선 고정검증 착수 | 승인범위 구현·집중14/사전브라우저28/페이지오류0·독립재검토0/0 후 제품고정·전체/실제PG/build 순차진행. PR37 병합mainCI성공, 기존DB·계정보존/3100임시종료. 최종통과·제품커밋 전. [진행/재개](docs/phase-uiux-feedback-plan.md) |
+| 2026-12-22 | UI/UX 개선 승인·순차 재개 | PR37 사용자 병합21e0cad 확인. PRD v1.30.33으로 입력/대기/사원필터·빈결과/헬프데스크 위계·접근성 개선 승인 선반영. 기존DB·계정/무보관·멱등/API·SES보류 유지. [계획](docs/phase-uiux-feedback-plan.md) |
 | 2026-12-21 | PR37 최신main 결합CI 성공 | 코드e4d000f의[CI50788617753](https://github.com/at-once-ai/hr-plexus/actions/runs/50788617753) 두실제전체job/필수gate성공·merge0283cd1/Next16.5.3/전체662/build·PG확인. 결과문서만후속기록하고[PR37](https://github.com/at-once-ai/hr-plexus/pull/37) 최종head Checks를별도확인·검토인계/자동병합없음. 로컬기존deps와구분. |
 | 2026-12-21 | 제품통합 PR37 인계 준비 | 코드e4d000f푸시·[초안PR37](https://github.com/at-once-ai/hr-plexus/pull/37) 생성, base02427ac와 결합한 CI50788617753 전체검사 대기. 로컬662/PG114/build/화면141과 구분·성공전초안/자동병합없음. [결과](docs/phase-lime-integration-evidence-plan.md) |
 | 2026-12-21 | 공통UI·무료원문안내 로컬완료 | 차콜/라임 공통화면 연결·질문표현/관련조항최대5개·0크레딧 안내 구현. 독립0/0→고정집중165/전체662/PG114/build·확장화면141/오류0/400해시유지. 같은3100/DB/3계정재기동. 로컬기존deps와 PR36이이미병합된최신main 결합 PR CI는 구분·자동병합/실제API/SES없음. [결과](docs/phase-lime-integration-evidence-plan.md) |

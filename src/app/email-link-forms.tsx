@@ -2,12 +2,14 @@
 
 import { useActionState, useEffect, useState } from "react";
 import { type FormState, finishEmailLinkAction, requestPasswordResetAction } from "./actions";
+import { BusyButton, PasswordField, PendingStatus } from "./ui-feedback";
 
 function Feedback({ state }: { state: FormState }) {
   if (!state) return null;
   const text = "error" in state ? state.error : state.ok;
   return (
     <p
+      id="email-feedback"
       className={"error" in state ? "error" : "alert success"}
       role={"error" in state ? "alert" : "status"}
     >
@@ -35,28 +37,33 @@ function SetPasswordForm({ token, purpose }: { token: string; purpose: "invite" 
       <input type="hidden" name="token" value={token} />
       <input type="hidden" name="purpose" value={purpose} />
       <label htmlFor="newPassword">새 비밀번호</label>
-      <input
+      <PasswordField
         id="newPassword"
+        label="새 비밀번호"
         name="newPassword"
-        type="password"
         autoComplete="new-password"
         minLength={10}
+        aria-describedby={`password-rule${state ? " email-feedback" : ""}`}
         required
       />
-      <p className="hint">10자 이상, 영문과 숫자를 모두 넣으세요.</p>
+      <p id="password-rule" className="hint">
+        10자 이상, 영문과 숫자를 모두 넣으세요.
+      </p>
       <label htmlFor="confirmPassword">새 비밀번호 확인</label>
-      <input
+      <PasswordField
         id="confirmPassword"
+        label="새 비밀번호 확인"
         name="confirmPassword"
-        type="password"
         autoComplete="new-password"
         minLength={10}
+        aria-describedby={`password-rule${state ? " email-feedback" : ""}`}
         required
       />
       <Feedback state={state} />
-      <button type="submit" disabled={pending}>
-        {pending ? "저장 중…" : "비밀번호 설정"}
-      </button>
+      <BusyButton type="submit" busy={pending} busyLabel="저장 중…">
+        비밀번호 설정
+      </BusyButton>
+      <PendingStatus busy={pending}>비밀번호 설정 결과를 확인하고 있습니다.</PendingStatus>
     </form>
   );
 }
@@ -87,12 +94,14 @@ export function PasswordResetForm() {
         type="email"
         autoComplete="email"
         maxLength={254}
+        aria-describedby={state ? "email-feedback" : undefined}
         required
       />
       <Feedback state={state} />
-      <button type="submit" disabled={pending}>
-        {pending ? "요청 중…" : "재설정 안내 받기"}
-      </button>
+      <BusyButton type="submit" busy={pending} busyLabel="요청 중…">
+        재설정 안내 받기
+      </BusyButton>
+      <PendingStatus busy={pending}>재설정 안내 요청을 처리하고 있습니다.</PendingStatus>
     </form>
   );
 }
