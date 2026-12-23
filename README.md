@@ -70,6 +70,8 @@ AI 엔진:   규정 Q&A · 데이터 질의 · 문서 생성 · 보상·인건�
 
 | 날짜 | 구분 | 내용 |
 |---|---|---|
+| 2026-12-23 | 재설계 제품연결 로컬 완료 | PRD v1.30.36. 공통/업무·헬프데스크 배치와 조직도 화면·출력 연결, 독립보완·재검토0/0 뒤413해시고정 전체695/실제PG114/build/최종화면120·오류0 통과. 실제AI/메일·운영보류 유지, PR CI·사용자확인 별도. [결과](docs/phase-workspace-redesign-integration-plan.md) |
+| 2026-12-23 | 재설계 제품연결 검증 중 | 실제연결 미커밋 구현의 타입·집중41건·코드검사·양테마대비 통과. 첫 화면진단은 로그인 무응답으로 중단, 동일DB 확인서버 재시작 후 새 진단·독립검토 진행 중. 전체/PG/build·최종화면은 아직 전. [상태](docs/phase-workspace-redesign-integration-plan.md) |
 | 2026-12-22 | 재설계 시안 승인·제품연결 | 이전작업의시험성공과사용성부족을구분. 독립3103/3104 시안·메뉴왕복확인후 사용자다음작업승인, PRD v1.30.35로 공통/헬프데스크→조직도·출력→기존6화면 실제자료연결 계획선반영. PR38병합/mainCI성공, 실제권한/DB·계정/API·SES보류 유지. [계획](docs/phase-workspace-redesign-integration-plan.md) |
 | 2026-12-22 | UI/UX 개선 PR38 코드CI성공 | 코드65203c4의[CI50957704153](https://github.com/at-once-ai/hr-plexus/actions/runs/50957704153) 실제두전체job/필수gate·전체675/build·PG성공. 문서만결과기록·최종head 재사용확인후[PR38](https://github.com/at-once-ai/hr-plexus/pull/38) 사용자검토/자동병합없음. 로컬675/PG114/최종화면28+141과구분. [결과](docs/phase-uiux-feedback-plan.md) |
 | 2026-12-22 | UI/UX 개선 PR38 CI대기 | 제품65203c4푸시·[초안PR38](https://github.com/at-once-ai/hr-plexus/pull/38) 생성/CI50957704153 전체검사대기. 로컬675/PG114/build·최종브라우저28+141/오류0와CI구분·성공전초안/자동병합없음. 문서기록은CI결과와묶어후속커밋. [결과](docs/phase-uiux-feedback-plan.md) |

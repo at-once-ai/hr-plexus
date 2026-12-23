@@ -6,6 +6,7 @@
 export type DiagramInput = {
   id: string;
   name: string;
+  caption?: string;
   // 상자 둘째·셋째 줄(조직장, 인원 등). 비우면 줄이 줄어든다
   lines: string[];
   children: DiagramInput[];
@@ -20,6 +21,9 @@ export type PlacedBox = {
   y: number;
   w: number;
   h: number;
+  caption?: string;
+  titleLines: string[];
+  detailLines: string[];
 };
 
 export type Diagram = {
@@ -30,16 +34,48 @@ export type Diagram = {
   height: number;
 };
 
-export const BOX_W = 168;
-const LINE_H = 18;
-const PAD_Y = 10;
-const GAP_X = 20;
-const GAP_Y = 40;
-const STACK_GAP = 10;
+export const BOX_W = 240;
+const GAP_X = 56;
+const GAP_Y = 64;
+const STACK_GAP = 18;
 const STACK_INDENT = 18;
 const MARGIN = 16;
 
-const boxHeight = (n: DiagramInput) => PAD_Y * 2 + LINE_H * (1 + n.lines.length);
+// 한글/넓은 글자는 2단위로 보수적으로 감싼다. 말줄임으로 원문을 버리지 않는다.
+export function wrapDiagramText(text: string, maxUnits: number): string[] {
+  const lines: string[] = [];
+  let current = "";
+  let units = 0;
+  for (const ch of text) {
+    const width = (ch.codePointAt(0) ?? 0) <= 0xff && !/[MWmw@%ÆæŒœ]/.test(ch) ? 1 : 2;
+    if (current && units + width > maxUnits) {
+      lines.push(current);
+      current = "";
+      units = 0;
+    }
+    current += ch;
+    units += width;
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+const textLines = (n: DiagramInput) => ({
+  titleLines: wrapDiagramText(n.name, 26),
+  detailLines: n.lines.flatMap((line) => wrapDiagramText(line, 34)),
+});
+const boxHeight = (n: DiagramInput) => {
+  const { titleLines, detailLines } = textLines(n);
+  return 48 + Math.max(2, titleLines.length) * 22 + Math.max(2, detailLines.length) * 18;
+};
+
+export function pngExportSize(width: number, height: number) {
+  const w = width * 2;
+  const h = height * 2;
+  if (![w, h].every((n) => Number.isSafeInteger(n) && n > 0 && n <= 8192) || w * h > 16_000_000)
+    return null;
+  return { width: w, height: h, scale: 2 };
+}
 
 // 표시 깊이로 자른 나무(깊이 0 = 시작 조직만)
 export function trimDepth(node: DiagramInput, depth: number): DiagramInput {
@@ -83,7 +119,18 @@ export function layoutDiagram(root: DiagramInput): Diagram {
     const h = boxHeight(n);
     if (n.children.length === 0 || stacks(n)) {
       const x = stacks(n) ? left : left + (size.w - BOX_W) / 2;
-      boxes.push({ id: n.id, name: n.name, lines: n.lines, level, x, y: top, w: BOX_W, h });
+      boxes.push({
+        id: n.id,
+        name: n.name,
+        caption: n.caption,
+        lines: n.lines,
+        ...textLines(n),
+        level,
+        x,
+        y: top,
+        w: BOX_W,
+        h,
+      });
       if (stacks(n)) {
         // 부모 왼쪽 아래에서 내려가는 세로선, 자식마다 짧은 가로선
         const railX = x + STACK_INDENT / 2;
@@ -95,6 +142,8 @@ export function layoutDiagram(root: DiagramInput): Diagram {
             id: c.id,
             name: c.name,
             lines: c.lines,
+            caption: c.caption,
+            ...textLines(c),
             level: level + 1,
             x: x + STACK_INDENT,
             y,
@@ -131,6 +180,8 @@ export function layoutDiagram(root: DiagramInput): Diagram {
       id: n.id,
       name: n.name,
       lines: n.lines,
+      caption: n.caption,
+      ...textLines(n),
       level,
       x: cx - BOX_W / 2,
       y: top,

@@ -1587,6 +1587,10 @@ details > summary {
 }
 
 @media print {
+  .print-page {
+    --muted: #62695e;
+  }
+
   .print-page .no-print {
     display: none;
   }

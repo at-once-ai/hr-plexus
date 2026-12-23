@@ -16,8 +16,4 @@ export function printPaper(value: unknown): Paper {
 
 export const isPrintDate = isCalendarDate;
 
-export function printHeadcount(total: number | null, leave: number | null, limited: boolean) {
-  // 조직도 전사 공개 여부와 별개로 출력물의 범위 밖 인원은 숨긴다(PRD 14.7 1-2b).
-  if (limited || total === null) return "인원 비공개";
-  return `${total}명${leave ? ` · 휴직 ${leave}` : ""}`;
-}
+export { diagramHeadcount as printHeadcount } from "@/lib/org-diagram-view";
