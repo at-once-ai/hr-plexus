@@ -1,3 +1,4 @@
+import { WorkspaceIcon } from "../workspace-icon";
 import { loadShell, ROLE_NAMES } from "./shell";
 
 export const dynamic = "force-dynamic";
@@ -10,20 +11,62 @@ export default async function Home({
 }) {
   const shell = await loadShell();
   const { changed } = await searchParams;
+  const quick = [
+    ...(shell.seesPeople
+      ? [{ href: "/hr/employees", title: "사원 찾기", text: "소속 · 사번 · 재직 상태" }]
+      : []),
+    ...(shell.hr
+      ? [{ href: "/hr/changes", title: "발령 확인", text: "승인대기 · 확정 발령" }]
+      : []),
+    ...(shell.modules.includes("hris")
+      ? [
+          {
+            href: shell.hr ? "/hris" : "/hris/me",
+            title: "인사기록",
+            text: "기본 정보 · 인사기록카드",
+          },
+        ]
+      : []),
+    ...(shell.admin ? [{ href: "/settings", title: "설정", text: "회사 · 계정 · 기능 관리" }] : []),
+  ];
   return (
-    <main className="page">
-      <header className="home-hero">
+    <main className="page wide">
+      <header className="workspace-home-heading">
         <p className="eyebrow">나의 워크스페이스</p>
-        <h1>안녕하세요.</h1>
+        <h1>
+          오늘의 인사 업무를
+          <br />
+          한곳에서 시작하세요.
+        </h1>
         <p>사람과 업무를 한눈에. 필요한 인사 업무를 시작하세요.</p>
         <p className="home-identity">
           <strong>{shell.session.email}</strong>
           <span>{shell.roles.map((r) => ROLE_NAMES[r]).join(" · ") || "역할 없음"}</span>
         </p>
-        <a className="btn hero-link" href="/hr/org">
-          조직도 보기 →
-        </a>
       </header>
+      <div className="workspace-home-grid">
+        <section className="workspace-home-feature">
+          <p className="workspace-kicker">인사 기본</p>
+          <h2>
+            조직의 현재 모습을
+            <br />
+            살펴보세요.
+          </h2>
+          <p>기준일의 조직 구조와 인원을 확인하고, 권한 범위 안의 사원 정보를 이어서 확인합니다.</p>
+          <a className="btn" href="/hr/org">
+            조직도 보기 →
+          </a>
+        </section>
+        <div className="workspace-quick-actions">
+          {quick.map((item) => (
+            <a key={item.href} href={item.href}>
+              <WorkspaceIcon href={item.href} />
+              <strong>{item.title}</strong>
+              <span>{item.text}</span>
+            </a>
+          ))}
+        </div>
+      </div>
       {changed && (
         <p className="notice" role="status">
           비밀번호를 바꿨습니다.

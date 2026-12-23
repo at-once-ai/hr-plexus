@@ -54,7 +54,7 @@ export default async function ChangesPage({
       {q.status && !hasOption(CHANGE_STATUS_LABELS, q.status) && (
         <p className="alert">발령 상태를 다시 선택하세요.</p>
       )}
-      <nav className="tabs" aria-label="상태">
+      <nav className="workspace-tabs" aria-label="상태">
         {tabs.map(([key, label]) => (
           <a
             key={key}

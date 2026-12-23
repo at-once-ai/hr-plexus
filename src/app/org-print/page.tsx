@@ -1,31 +1,24 @@
 import { getDb } from "@/db/client";
-import { BOX_W, type DiagramInput, fitText, layoutDiagram, trimDepth } from "@/lib/org-diagram";
+import { layoutDiagram, trimDepth } from "@/lib/org-diagram";
+import { orgDiagramInput } from "@/lib/org-diagram-view";
 import { recordAudit, todayOf, withSession } from "@/modules/auth";
 import {
   BEGINNING,
   dataStartDate,
   flattenOrgChart,
   getTenant,
-  type OrgNode,
   orgChartAsOf,
   orgPath,
 } from "@/modules/core-hr";
+import { OrgDiagramSvg } from "../org-diagram-svg";
 import { requireSession } from "../session";
-import { isPrintDate, PAPERS, printHeadcount, printPaper } from "./options";
+import { isPrintDate, PAPERS, printPaper } from "./options";
 import { PrintToolbar } from "./toolbar";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "조직도 출력 · HR 플랫폼" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-// 단계별 색(인쇄·PNG에도 그대로 나오도록 SVG 속성으로 넣는다. 디자인 토큰 --brand 계열과 맞춤)
-const LEVEL_STYLE = [
-  { fill: "#1f5f99", stroke: "#1f5f99", text: "#ffffff", sub: "#dbe8f4" },
-  { fill: "#e6eff7", stroke: "#1f5f99", text: "#17212b", sub: "#3d4b59" },
-  { fill: "#ffffff", stroke: "#7b8a99", text: "#17212b", sub: "#546372" },
-];
-const FONT = "Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif";
 
 type Search = {
   date?: string;
@@ -103,29 +96,9 @@ export default async function OrgPrintPage({ searchParams }: { searchParams: Pro
     );
   }
 
-  const toInput = (n: OrgNode): DiagramInput => {
-    const lines: string[] = [];
-    if (showLeader) {
-      lines.push(
-        n.leaders.length
-          ? `조직장 ${n.leaders.map((l) => l.name + (l.concurrent ? "(겸)" : "")).join(", ")}`
-          : n.isRoot
-            ? ""
-            : "조직장 공석",
-      );
-    }
-    if (showCount) {
-      lines.push(printHeadcount(n.totalHeadcount, n.leaveCount, n.limited));
-    }
-    return {
-      id: n.id,
-      name: n.name,
-      lines: lines.filter(Boolean),
-      children: n.children.map(toInput),
-    };
-  };
-  const diagram = layoutDiagram(trimDepth(toInput(data.root), depth));
-  const units = Math.floor((BOX_W - 16) / 7);
+  const diagram = layoutDiagram(
+    trimDepth(orgDiagramInput(data.root, showLeader, showCount), depth),
+  );
 
   return (
     <main className={`print-page paper-${paper}`}>
@@ -198,67 +171,11 @@ export default async function OrgPrintPage({ searchParams }: { searchParams: Pro
         </strong>
         <span>기준일 {data.date}</span>
       </header>
-      <svg
+      <OrgDiagramSvg
         id="org-diagram"
-        xmlns="http://www.w3.org/2000/svg"
-        viewBox={`0 0 ${diagram.width} ${diagram.height}`}
-        width={diagram.width}
-        height={diagram.height}
-        role="img"
-        aria-label={`${data.tenantName} 조직도, 기준일 ${data.date}`}
-        className="org-diagram"
-        fontFamily={FONT}
-      >
-        <rect x={0} y={0} width={diagram.width} height={diagram.height} fill="#ffffff" />
-        {diagram.edges.map((points) => (
-          <polyline
-            key={points.map((p) => p.join(",")).join(" ")}
-            points={points.map((p) => p.join(",")).join(" ")}
-            fill="none"
-            stroke="#8a99a8"
-            strokeWidth={1.2}
-          />
-        ))}
-        {diagram.boxes.map((b) => {
-          const s = LEVEL_STYLE[Math.min(b.level, LEVEL_STYLE.length - 1)];
-          return (
-            <g key={b.id}>
-              <rect
-                x={b.x}
-                y={b.y}
-                width={b.w}
-                height={b.h}
-                rx={6}
-                fill={s.fill}
-                stroke={s.stroke}
-                strokeWidth={1.2}
-              />
-              <text
-                x={b.x + b.w / 2}
-                y={b.y + 24}
-                textAnchor="middle"
-                fontSize={13}
-                fontWeight={700}
-                fill={s.text}
-              >
-                {fitText(b.name, units)}
-              </text>
-              {b.lines.map((line, i) => (
-                <text
-                  key={line}
-                  x={b.x + b.w / 2}
-                  y={b.y + 24 + (i + 1) * 18}
-                  textAnchor="middle"
-                  fontSize={11}
-                  fill={s.sub}
-                >
-                  {fitText(line, units + 2)}
-                </text>
-              ))}
-            </g>
-          );
-        })}
-      </svg>
+        diagram={diagram}
+        label={`${data.tenantName} 조직도, 기준일 ${data.date}`}
+      />
       <p className="print-foot">
         출력 {session.email} · 이 문서에는 개인정보(조직장 이름)가 들어 있을 수 있으니 회사 안에서만
         쓰세요.

@@ -29,14 +29,28 @@ export default async function CompanyPage() {
   }
   return (
     <main className="page">
-      <h1>회사 설정</h1>
-      <dl className="facts">
-        <dt>회사 이름</dt>
-        <dd>{data.name}</dd>
-        <dt>시간대</dt>
-        <dd>{data.timezone}</dd>
-      </dl>
-      <p className="hint">회사 이름·시간대를 바꾸려면 운영사에 문의하세요.</p>
+      <header className="page-head">
+        <div>
+          <h1>회사 설정</h1>
+          <p className="muted">회사 기본 정보와 조직도 공개 범위를 확인합니다.</p>
+        </div>
+        <a className="btn secondary" href="/settings">
+          설정 개요
+        </a>
+      </header>
+      <section className="panel">
+        <dl className="workspace-facts">
+          <div>
+            <dt>회사 이름</dt>
+            <dd>{data.name}</dd>
+          </div>
+          <div>
+            <dt>시간대</dt>
+            <dd>{data.timezone}</dd>
+          </div>
+        </dl>
+        <p className="hint">회사 이름·시간대를 바꾸려면 운영사에 문의하세요.</p>
+      </section>
 
       <section className="panel" aria-labelledby="directory-title">
         <h2 id="directory-title">조직도 전사 공개</h2>

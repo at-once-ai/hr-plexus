@@ -1,7 +1,10 @@
 import { getDb } from "@/db/client";
 import { isCalendarDate } from "@/lib/input";
+import { layoutDiagram } from "@/lib/org-diagram";
+import { orgDiagramInput } from "@/lib/org-diagram-view";
 import { todayOf, withSession } from "@/modules/auth";
-import { migrationInfo, type OrgNode, orgChartAsOf } from "@/modules/core-hr";
+import { flattenOrgChart, migrationInfo, type OrgNode, orgChartAsOf } from "@/modules/core-hr";
+import { OrgCanvas } from "../../../org-canvas";
 import { loadShell } from "../../shell";
 
 export const dynamic = "force-dynamic";
@@ -91,7 +94,7 @@ export default async function OrgPage({
           </a>
         )}
         <a className="btn secondary" href={`/org-print?date=${data.date}`}>
-          도식 보기·PDF 저장
+          도식 출력·PDF·PNG 저장
         </a>
       </form>
       {data.date > data.today && (
@@ -105,7 +108,18 @@ export default async function OrgPage({
           보입니다).
         </p>
       )}
-      <section className="panel">
+      {!beforeData && (
+        <OrgCanvas
+          diagram={layoutDiagram(orgDiagramInput(data.chart))}
+          rootId={data.chart.id}
+          date={data.date}
+          peopleOrgIds={flattenOrgChart(data.chart)
+            .filter((node) => node.headcount !== null)
+            .map((node) => node.id)}
+        />
+      )}
+      <details className="workspace-help org-hierarchy-view" open={Boolean(beforeData)}>
+        <summary>계층 목록으로 보기</summary>
         <p className="muted">
           전체{" "}
           {data.chart.totalHeadcount === null
@@ -115,7 +129,7 @@ export default async function OrgPage({
         <ul className="org-tree root">
           <Node node={data.chart} date={data.date} />
         </ul>
-      </section>
+      </details>
     </main>
   );
 }

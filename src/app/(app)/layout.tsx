@@ -30,6 +30,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   ];
   const settings = shell.admin
     ? [
+        { href: "/settings", label: "설정 개요" },
         { href: "/settings/accounts", label: "계정·역할" },
         { href: "/settings/company", label: "회사 설정" },
         ...(shell.modules.includes("hris")
@@ -58,8 +59,9 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         </div>
       </header>
       <Nav
+        tenantName={shell.tenantName}
         groups={[
-          { label: "메뉴", links },
+          { label: "워크스페이스", links },
           { label: "인사 기본", links: people },
           ...(work.length ? [{ label: "데이터 이관", links: work }] : []),
           ...(settings.length ? [{ label: "설정", links: settings }] : []),

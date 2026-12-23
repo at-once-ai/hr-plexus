@@ -115,8 +115,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
           </caption>
           <thead>
             <tr>
-              <th scope="col">사번</th>
-              <th scope="col">이름</th>
+              <th scope="col">사원</th>
               <th scope="col">소속</th>
               <th scope="col">직급</th>
               <th scope="col">직위</th>
@@ -128,7 +127,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
           <tbody>
             {data.rows.length === 0 && (
               <tr>
-                <td colSpan={8} className="empty">
+                <td colSpan={7} className="empty">
                   조건에 맞는 사원이 없습니다.
                   <p>
                     {filtered
@@ -141,9 +140,19 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
             )}
             {data.rows.map((r) => (
               <tr key={r.employeeId}>
-                <td className="nowrap">{r.empNo}</td>
-                <td className="nowrap">
-                  <a href={`/hr/employees/${r.employeeId}?date=${data.date}`}>{r.name}</a>
+                <td>
+                  <a
+                    className="workspace-person-link"
+                    href={`/hr/employees/${r.employeeId}?date=${data.date}`}
+                  >
+                    <span className="workspace-person-initial" aria-hidden="true">
+                      {r.name.slice(0, 1)}
+                    </span>
+                    <span>
+                      <strong>{r.name}</strong>
+                      <small>{r.empNo}</small>
+                    </span>
+                  </a>
                 </td>
                 <td>{r.orgPath || r.org}</td>
                 <td>{r.grade}</td>
