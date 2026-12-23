@@ -882,6 +882,12 @@ html {
 .org-hierarchy-view {
   margin-top: 20px;
 }
+.org-people-list {
+  white-space: pre-line;
+  line-height: 1.9;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
 @media (max-width: 1100px) {
   .hd-question-layout {
     grid-template-columns: minmax(0, 1fr) 220px;

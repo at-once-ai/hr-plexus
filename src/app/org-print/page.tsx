@@ -1,16 +1,17 @@
 import { getDb } from "@/db/client";
 import { layoutDiagram, trimDepth } from "@/lib/org-diagram";
-import { orgDiagramInput } from "@/lib/org-diagram-view";
+import { orgDisplayInput } from "@/lib/org-diagram-view";
 import { recordAudit, todayOf, withSession } from "@/modules/auth";
 import {
   BEGINNING,
   dataStartDate,
-  flattenOrgChart,
+  flattenOrgDisplay,
   getTenant,
-  orgChartAsOf,
-  orgPath,
+  type OrgDisplayNode,
+  orgDisplayAsOf,
 } from "@/modules/core-hr";
 import { OrgDiagramSvg } from "../org-diagram-svg";
+import { OrgViewSelect } from "../org-view-select";
 import { requireSession } from "../session";
 import { isPrintDate, PAPERS, printPaper } from "./options";
 import { PrintToolbar } from "./toolbar";
@@ -27,6 +28,7 @@ type Search = {
   leader?: string;
   count?: string;
   paper?: string;
+  view?: string;
 };
 
 // 조직도 도식 출력(PRD 14.7 1-2b): 위→아래 상자·선 도식, PDF(브라우저 인쇄)·PNG 저장.
@@ -57,8 +59,9 @@ export default async function OrgPrintPage({ searchParams }: { searchParams: Pro
     const date = q.date ?? today;
     const dataFrom = (await dataStartDate(tx)) ?? BEGINNING;
     if (date < dataFrom) return { beforeData: true as const, date, dataFrom };
-    const chart = await orgChartAsOf(tx, date);
-    const all = flattenOrgChart(chart);
+    const display = await orgDisplayAsOf(tx, date, q.view === "people");
+    const chart = display.chart;
+    const all = flattenOrgDisplay(chart);
     const root = (q.root && UUID.test(q.root) && all.find((o) => o.id === q.root)) || chart;
     const tenant = await getTenant(tx);
     await recordAudit(tx, {
@@ -66,20 +69,20 @@ export default async function OrgPrintPage({ searchParams }: { searchParams: Pro
       targetType: "org",
       targetId: root.id,
       asOf: date,
-      detail: { depth: depth === 99 ? "all" : depth, paper },
+      detail: {
+        depth: depth === 99 ? "all" : depth,
+        paper,
+        view: display.showPeople ? "people" : "basic",
+      },
     });
     return {
       beforeData: false as const,
       date,
       tenantName: tenant.name,
-      chart,
+      canShowPeople: display.canShowPeople,
+      showPeople: display.showPeople,
       root,
-      orgs: all.map((o) => ({
-        id: o.id,
-        label: o.isRoot
-          ? `${o.name}(전체)`
-          : (orgPath(chart, o.id) ?? [o.name]).slice(1).join(" > "),
-      })),
+      orgs: displayOptions(chart),
     };
   });
 
@@ -97,12 +100,13 @@ export default async function OrgPrintPage({ searchParams }: { searchParams: Pro
   }
 
   const diagram = layoutDiagram(
-    trimDepth(orgDiagramInput(data.root, showLeader, showCount), depth),
+    trimDepth(orgDisplayInput(data.root, showLeader, showCount), depth),
   );
 
   return (
     <main className={`print-page paper-${paper}`}>
       <form className="filters no-print" method="get">
+        <OrgViewSelect canShowPeople={data.canShowPeople} showPeople={data.showPeople} />
         <label>
           기준일
           <input type="date" name="date" defaultValue={data.date} />
@@ -129,14 +133,14 @@ export default async function OrgPrintPage({ searchParams }: { searchParams: Pro
           </select>
         </label>
         <label>
-          조직장
+          조직장 구분
           <select name="leader" defaultValue={showLeader ? "on" : "off"}>
             <option value="on">표시</option>
             <option value="off">숨김</option>
           </select>
         </label>
         <label>
-          인원
+          인원수
           <select name="count" defaultValue={showCount ? "on" : "off"}>
             <option value="on">표시</option>
             <option value="off">숨김</option>
@@ -155,19 +159,31 @@ export default async function OrgPrintPage({ searchParams }: { searchParams: Pro
         <button type="submit" className="secondary">
           다시 그리기
         </button>
-        <PrintToolbar fileName={`조직도-${data.tenantName}-${data.date}`} />
-        <a className="btn secondary" href={`/hr/org?date=${data.date}`}>
+        <PrintToolbar
+          fileName={`조직도-${data.tenantName}-${data.date}-${data.showPeople ? "상세" : "기본"}`}
+        />
+        <a
+          className="btn secondary"
+          href={`/hr/org?${new URLSearchParams({ date: data.date, view: data.showPeople ? "people" : "basic" })}`}
+        >
           조직도로 돌아가기
         </a>
       </form>
+      {q.view === "people" && !data.canShowPeople && (
+        <p className="notice no-print" role="status">
+          상세 조직도를 볼 권한이 없어 인원수가 표시된 기본 버전을 보여드립니다.
+        </p>
+      )}
       <p className="hint no-print">
-        PDF로 저장: 인쇄 창에서 대상(프린터)을 "PDF로 저장"으로 고르세요. 인원은 내 권한 범위
-        안에서만 보이고, 하위 조직까지 합친 인원입니다.
+        PDF로 저장: 인쇄 창에서 대상(프린터)을 "PDF로 저장"으로 고르세요. 인원수는 모든 직원에게
+        공개되며 겸직자는 중복 계산하지 않습니다. 이름·직책은 허용된 역할의 상세 버전에만
+        표시됩니다.
       </p>
 
       <header className="print-head">
         <strong>
-          {data.tenantName} 조직도{data.root.isRoot ? "" : ` · ${data.root.name}`}
+          {data.tenantName} 조직도{data.root.isRoot ? "" : ` · ${data.root.name}`} ·{" "}
+          {data.showPeople ? "상세" : "기본"}
         </strong>
         <span>기준일 {data.date}</span>
       </header>
@@ -177,9 +193,25 @@ export default async function OrgPrintPage({ searchParams }: { searchParams: Pro
         label={`${data.tenantName} 조직도, 기준일 ${data.date}`}
       />
       <p className="print-foot">
-        출력 {session.email} · 이 문서에는 개인정보(조직장 이름)가 들어 있을 수 있으니 회사 안에서만
-        쓰세요.
+        출력 {session.email} ·{" "}
+        {data.showPeople
+          ? "구성원 이름·직책이 포함된 문서입니다. 회사 안에서만 사용하세요."
+          : "회사 내부 확인용 조직도입니다."}
       </p>
     </main>
   );
+}
+
+function displayOptions(root: OrgDisplayNode) {
+  const options: { id: string; label: string }[] = [];
+  const visit = (node: OrgDisplayNode, path: string[]) => {
+    const names = [...path, node.name];
+    options.push({
+      id: node.id,
+      label: node.isRoot ? `${node.name}(전체)` : names.slice(1).join(" > "),
+    });
+    for (const child of node.children) visit(child, names);
+  };
+  visit(root, []);
+  return options;
 }

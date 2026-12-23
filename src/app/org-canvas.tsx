@@ -9,11 +9,13 @@ export function OrgCanvas({
   rootId,
   date,
   peopleOrgIds,
+  view = "basic",
 }: {
   diagram: Diagram;
   rootId: string;
   date: string;
   peopleOrgIds: string[];
+  view?: "basic" | "people";
 }) {
   const viewport = useRef<HTMLElement>(null);
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
@@ -139,9 +141,7 @@ export function OrgCanvas({
             <h2>{selected.name}</h2>
             <span className="badge">{selected.caption ?? "조직"}</span>
             <div className="org-inspector-lines">
-              {selected.lines.map((line) => (
-                <p key={line}>{line}</p>
-              ))}
+              <p className="org-people-list">{selected.lines.join("\n")}</p>
             </div>
             {peopleOrgIds.includes(selected.id) && (
               <a
@@ -153,15 +153,15 @@ export function OrgCanvas({
             )}
             <a
               className="btn secondary"
-              href={`/org-print?${new URLSearchParams({ root: selected.id, date })}`}
+              href={`/org-print?${new URLSearchParams({ root: selected.id, date, view })}`}
             >
               선택 조직 출력
             </a>
           </>
         )}
         <p className="hint">
-          인원은 현재 권한 범위 안에서만 표시됩니다. 그림을 저장하려면 출력 화면에서 범위와 표시
-          항목을 확인하세요.
+          인원수는 모든 직원에게 공개됩니다. 이름·직책은 허용된 역할의 상세 버전에만 표시됩니다.
+          출력 화면에서 범위와 표시 항목을 확인하세요.
         </p>
       </aside>
     </div>

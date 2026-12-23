@@ -1,4 +1,5 @@
 import type { OrgNode } from "@/modules/core-hr";
+import type { OrgDisplayNode } from "@/modules/core-hr/org-display";
 import type { DiagramInput } from "./org-diagram";
 
 export function diagramHeadcount(total: number | null, leave: number | null, limited: boolean) {
@@ -24,5 +25,32 @@ export function orgDiagramInput(node: OrgNode, showLeader = true, showCount = tr
     caption: node.isRoot ? "회사" : node.kind === "temporary" ? "한시 조직" : "조직",
     lines,
     children: node.children.map((child) => orgDiagramInput(child, showLeader, showCount)),
+  };
+}
+
+export function orgDisplayInput(
+  node: OrgDisplayNode,
+  showLeader = true,
+  showCount = true,
+): DiagramInput {
+  const lines: string[] = [];
+  if (showCount) {
+    lines.push(
+      node.isRoot
+        ? `전체 ${node.totalHeadcount}명`
+        : `소속 ${node.headcount}명${node.totalHeadcount !== node.headcount ? ` · 하위 포함 ${node.totalHeadcount}명` : ""}`,
+    );
+  }
+  for (const person of node.people ?? []) {
+    lines.push(
+      `${person.name} · ${person.duty ?? "직책 미지정"}${person.concurrent ? " (겸직)" : ""}${showLeader && person.leader ? " · 조직장" : ""}`,
+    );
+  }
+  return {
+    id: node.id,
+    name: node.name,
+    caption: node.isRoot ? "회사" : node.kind === "temporary" ? "한시 조직" : "조직",
+    lines,
+    children: node.children.map((child) => orgDisplayInput(child, showLeader, showCount)),
   };
 }
