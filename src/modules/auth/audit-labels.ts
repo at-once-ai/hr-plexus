@@ -2,6 +2,10 @@
 // 새 종류를 남기면 여기에 이름을 더한다. 없는 종류는 원래 값을 그대로 보여 준다.
 
 export const AUDIT_LABELS: Record<string, string> = {
+  "econtract.create": "시험 계약 초안 생성",
+  "econtract.revise": "시험 계약 초안 판 추가",
+  "econtract.cancel": "시험 계약 초안 취소",
+  "econtract.view": "시험 계약 초안 열람",
   "helpdesk.answer.search": "규정 답변 근거 검색",
   "helpdesk.inquiry.create": "HR 문의 접수",
   "helpdesk.inquiry.list": "HR 문의 목록 열람",
@@ -126,6 +130,7 @@ export function auditLabel(action: string) {
 }
 
 const TARGET_LABELS: Record<string, string> = {
+  econtract: "전자계약",
   regulation: "규정",
   certificate: "증명서",
   user: "계정",
