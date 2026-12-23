@@ -63,8 +63,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         groups={[
           { label: "워크스페이스", links },
           { label: "인사 기본", links: people },
-          ...(work.length ? [{ label: "데이터 이관", links: work }] : []),
-          ...(settings.length ? [{ label: "설정", links: settings }] : []),
+          ...(work.length ? [{ label: "데이터 이관", links: work, collapsible: true }] : []),
+          ...(settings.length ? [{ label: "설정", links: settings, collapsible: true }] : []),
         ]}
       />
       <div className="content" id="content" tabIndex={-1}>

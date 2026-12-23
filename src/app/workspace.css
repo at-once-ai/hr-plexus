@@ -71,6 +71,52 @@ html {
   margin: 20px 12px 8px;
   letter-spacing: 0.5px;
 }
+.menu-group-collapsible {
+  margin-top: 8px;
+  border: 0;
+  padding: 0;
+}
+.menu-group-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 7px;
+  color: var(--nav-muted);
+  font-size: 12px;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+.menu-group-toggle::-webkit-details-marker {
+  display: none;
+}
+.menu-group-toggle::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  margin-right: 3px;
+  flex: none;
+}
+.menu-group-toggle:hover {
+  background: var(--nav-line);
+  color: var(--nav-fg);
+}
+.menu-group-toggle-current {
+  color: var(--action);
+}
+.menu-group-toggle:focus-visible {
+  outline: 2px solid var(--action);
+  outline-offset: -2px;
+}
+.menu-group-collapsible[open] > .menu-group-toggle::after {
+  transform: rotate(45deg);
+}
 .sidenav .menu-group a {
   display: flex;
   align-items: center;
