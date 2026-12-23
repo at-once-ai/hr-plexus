@@ -70,6 +70,7 @@ AI 엔진:   규정 Q&A · 데이터 질의 · 문서 생성 · 보상·인건�
 
 | 날짜 | 구분 | 내용 |
 |---|---|---|
+| 2026-12-23 | PR40 CI 성공 | 보조메뉴접기 [PR40](https://github.com/at-once-ai/hr-plexus/pull/40) 코드b28d7fa의 [CI51223400952](https://github.com/at-once-ai/hr-plexus/actions/runs/51223400952) 실제코드·빌드·전체시험/PG 및 필수gate 성공. 문서최종head 재사용확인 후 사용자검토·자동병합없음. |
 | 2026-12-23 | 보조메뉴 접기 로컬 완료 | 설정·데이터이관 기본접힘/현재그룹자동펼침·수동토글·모바일키보드 적용. 독립증거보완 재확인0/0 뒤413해시고정 전체706/기존PG114/build/최종메뉴96+기존화면출력120·오류0 통과. PR CI·사용자확인 별도. [결과](docs/phase-collapsible-navigation-plan.md) |
 | 2026-12-23 | 보조메뉴 접기 승인 | PR39 병합 확인. 설정·데이터이관 기본접힘/현재그룹자동펼침·상시업무유지·PC/모바일 적용을 사용자 승인, PRD v1.30.37로 선반영. 교육헬프데스크 작업물 적용은 수령후 별도 확인. [계획](docs/phase-collapsible-navigation-plan.md) |
 | 2026-12-23 | PR39 CI 성공 | [PR39](https://github.com/at-once-ai/hr-plexus/pull/39) 코드d4a20f5의 [CI51212260508](https://github.com/at-once-ai/hr-plexus/actions/runs/51212260508) 실제코드·빌드·전체시험/PG 및 필수검사 성공. 결과문서 최종head는 같은 성공의 재사용을 별도확인, 사용자검토·자동병합없음. |
