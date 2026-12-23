@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { OrgNode } from "@/modules/core-hr";
-import { diagramHeadcount, orgDiagramInput } from "./org-diagram-view";
+import type { OrgDisplayNode, OrgNode } from "@/modules/core-hr";
+import { layoutDiagram } from "./org-diagram";
+import { diagramHeadcount, orgDiagramInput, orgDisplayInput } from "./org-diagram-view";
 
 function fixture(overrides: Partial<OrgNode> = {}): OrgNode {
   return {
@@ -25,6 +26,40 @@ function fixture(overrides: Partial<OrgNode> = {}): OrgNode {
     ...overrides,
   };
 }
+
+describe("새 조직도 버전별 표시", () => {
+  const basic: OrgDisplayNode = {
+    id: "org",
+    code: "ORG",
+    name: "합성 조직",
+    isRoot: false,
+    kind: "regular",
+    unit: null,
+    headcount: 3,
+    totalHeadcount: 7,
+    people: null,
+    children: [],
+  };
+  it("기본에는 공개된 주 소속·합계만 넣고 인원비공개나 휴직을 붙이지 않는다", () => {
+    expect(orgDisplayInput(basic).lines).toEqual(["소속 3명 · 하위 포함 7명"]);
+    expect(orgDisplayInput({ ...basic, isRoot: true }).lines).toEqual(["전체 7명"]);
+  });
+  it("상세 이름·직책·겸직은 원문 보존하고 조직장구분/인원수 숨김은 별도 적용한다", () => {
+    const node = {
+      ...basic,
+      people: [
+        { name: "긴 이름".repeat(12), duty: "팀장", concurrent: true, leader: true },
+        { name: "<script>합성</script>", duty: null, concurrent: false, leader: false },
+      ],
+    };
+    const input = orgDisplayInput(node, false, false);
+    expect(input.lines).toHaveLength(2);
+    expect(input.lines[0]).toContain("팀장 (겸직)");
+    expect(input.lines[0]).not.toContain("조직장");
+    expect(input.lines[1]).toContain("직책 미지정");
+    expect(layoutDiagram(input).boxes[0].detailLines.join("")).toBe(input.lines.join(""));
+  });
+});
 
 describe("조직도 최소 표시 투영", () => {
   it("허용된 표시 줄만 전달하고 사원목록·조직장 식별자를 버린다", () => {

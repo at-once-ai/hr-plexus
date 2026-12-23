@@ -1589,6 +1589,10 @@ details > summary {
 @media print {
   .print-page {
     --muted: #62695e;
+    --org-print-height: 189mm;
+    height: var(--org-print-height);
+    display: flex;
+    flex-direction: column;
   }
 
   .print-page .no-print {
@@ -1603,18 +1607,26 @@ details > summary {
     min-height: 0;
   }
 
-  .org-diagram {
+  .print-page .org-diagram {
     border: 0;
     width: 100%;
-    max-height: 180mm;
+    height: 0;
+    min-height: 0;
+    max-height: none;
+    flex: 1 1 0;
   }
 
-  .paper-a4p .org-diagram,
-  .paper-a3p .org-diagram {
-    max-height: 260mm;
+  .paper-a4p,
+  .paper-a3l {
+    --org-print-height: 276mm;
   }
 
-  .paper-a3l .org-diagram {
-    max-height: 270mm;
+  .paper-a3p {
+    --org-print-height: 399mm;
+  }
+
+  .print-head,
+  .print-foot {
+    flex: none;
   }
 }

@@ -5,10 +5,9 @@ const mocks = vi.hoisted(() => ({
   getDb: vi.fn(() => ({})),
   todayOf: vi.fn(async () => "2026-11-13"),
   dataStartDate: vi.fn<() => Promise<string | null>>(async () => null),
-  orgChartAsOf: vi.fn(),
+  orgDisplayAsOf: vi.fn(),
   recordAudit: vi.fn(),
 }));
-
 vi.mock("@/db/client", () => ({ getDb: mocks.getDb }));
 vi.mock("@/modules/auth", () => ({
   todayOf: mocks.todayOf,
@@ -19,29 +18,41 @@ vi.mock("@/modules/auth", () => ({
 vi.mock("@/modules/core-hr", () => ({
   BEGINNING: "1900-01-01",
   dataStartDate: mocks.dataStartDate,
-  orgChartAsOf: mocks.orgChartAsOf,
+  orgDisplayAsOf: mocks.orgDisplayAsOf,
   getTenant: async () => ({ name: "시험회사" }),
-  flattenOrgChart: (root: unknown) => [root],
-  orgPath: () => [],
+  flattenOrgDisplay: (root: unknown) => [root],
 }));
 vi.mock("../session", () => ({ requireSession: async () => ({ email: "hr@sample.test" }) }));
 vi.mock("./toolbar", () => ({ PrintToolbar: () => null }));
 
 import OrgPrintPage from "./page";
 
-describe("조직도 출력 페이지 연결", () => {
+const chart = (
+  people:
+    | { name: string; duty: string | null; concurrent: boolean; leader: boolean }[]
+    | null = null,
+) => ({
+  id: "root",
+  code: "ROOT",
+  name: "시험회사",
+  isRoot: true,
+  kind: "regular",
+  unit: null,
+  headcount: 0,
+  totalHeadcount: 50,
+  people,
+  children: [],
+});
+
+describe("조직도 기본/상세 출력 연결", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.dataStartDate.mockResolvedValue(null);
-    mocks.orgChartAsOf.mockResolvedValue({
-      id: "root",
-      name: "시험회사",
-      isRoot: true,
-      leaders: [],
-      totalHeadcount: 50,
-      leaveCount: 2,
-      limited: false,
-      children: [],
+    mocks.orgDisplayAsOf.mockResolvedValue({
+      chart: chart(),
+      canShowPeople: true,
+      showPeople: false,
+      peopleOrgIds: [],
     });
   });
 
@@ -53,22 +64,18 @@ describe("조직도 출력 페이지 연결", () => {
       );
       expect(html).toContain("실제 존재하는 날짜");
       expect(mocks.getDb).not.toHaveBeenCalled();
-      expect(mocks.orgChartAsOf).not.toHaveBeenCalled();
+      expect(mocks.orgDisplayAsOf).not.toHaveBeenCalled();
       expect(mocks.recordAudit).not.toHaveBeenCalled();
     },
   );
 
-  it.each(["0001-01-01", "1899-12-31"])(
-    "데이터 시작 전 %s 는 조직도를 조회하지 않는다",
-    async (date) => {
-      const html = renderToStaticMarkup(
-        await OrgPrintPage({ searchParams: Promise.resolve({ date }) }),
-      );
-      expect(html).toContain("조회할 데이터가 없습니다");
-      expect(html).toContain("1900-01-01");
-      expect(mocks.orgChartAsOf).not.toHaveBeenCalled();
-    },
-  );
+  it.each(["0001-01-01", "1899-12-31"])("데이터 시작 전 %s 는 조회하지 않는다", async (date) => {
+    const html = renderToStaticMarkup(
+      await OrgPrintPage({ searchParams: Promise.resolve({ date }) }),
+    );
+    expect(html).toContain("조회할 데이터가 없습니다");
+    expect(mocks.orgDisplayAsOf).not.toHaveBeenCalled();
+  });
 
   it("이관 데이터 시작 전은 거부하고 시작일은 조회한다", async () => {
     mocks.dataStartDate.mockResolvedValue("2020-01-01");
@@ -76,61 +83,65 @@ describe("조직도 출력 페이지 연결", () => {
       await OrgPrintPage({ searchParams: Promise.resolve({ date: "2019-12-31" }) }),
     );
     expect(html).toContain("2020-01-01");
-    expect(mocks.orgChartAsOf).not.toHaveBeenCalled();
+    expect(mocks.orgDisplayAsOf).not.toHaveBeenCalled();
     await OrgPrintPage({ searchParams: Promise.resolve({ date: "2020-01-01" }) });
-    expect(mocks.orgChartAsOf).toHaveBeenCalledWith(expect.anything(), "2020-01-01");
+    expect(mocks.orgDisplayAsOf).toHaveBeenCalledWith(expect.anything(), "2020-01-01", false);
   });
 
-  it.each([true, false])("권한 범위 제한 %s 를 실제 SVG에 반영한다", async (limited) => {
-    mocks.orgChartAsOf.mockResolvedValueOnce({
-      id: "root",
-      name: "시험회사",
-      isRoot: true,
-      leaders: [],
-      totalHeadcount: 50,
-      leaveCount: 2,
-      limited,
-      children: [],
-    });
+  it("기본은 인원수를 표시하고 구성원 이름·휴직정보를 넣지 않는다", async () => {
     const html = renderToStaticMarkup(await OrgPrintPage({ searchParams: Promise.resolve({}) }));
-    expect(html.includes("인원 비공개")).toBe(limited);
-    expect(html.includes("50명")).toBe(!limited);
-    expect(html.includes("휴직 2")).toBe(!limited);
+    expect(html).toContain("50명");
+    expect(html).not.toContain("인원 비공개");
+    expect(html).not.toContain("휴직");
     expect(mocks.recordAudit).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
         action: "view.org_chart_print",
         asOf: "2026-11-13",
+        detail: expect.objectContaining({ view: "basic" }),
       }),
     );
   });
 
-  it("부모·자식의 권한 범위가 달라도 각 조직의 인원을 따로 숨긴다", async () => {
-    const child = (id: string, totalHeadcount: number, limited: boolean) => ({
-      id,
-      name: id,
-      isRoot: false,
-      leaders: [],
-      totalHeadcount,
-      leaveCount: 0,
-      limited,
-      children: [],
+  it("허용된 상세버전의 이름·직책·겸직을 출력하고 복귀링크/감사에도 버전을 유지한다", async () => {
+    mocks.orgDisplayAsOf.mockResolvedValueOnce({
+      chart: chart([{ name: "합성 구성원", duty: "팀장", concurrent: true, leader: true }]),
+      canShowPeople: true,
+      showPeople: true,
     });
-    mocks.orgChartAsOf.mockResolvedValueOnce({
-      id: "root",
-      name: "시험회사",
-      isRoot: true,
-      leaders: [],
-      totalHeadcount: 99,
-      leaveCount: 2,
-      limited: true,
-      children: [child("범위 안 팀", 7, false), child("범위 밖 팀", 22, true)],
+    const html = renderToStaticMarkup(
+      await OrgPrintPage({ searchParams: Promise.resolve({ view: "people" }) }),
+    );
+    expect(html).toContain("합성 구성원");
+    expect(html).toContain("팀장");
+    expect(html).toContain("겸직");
+    expect(html).toContain("view=people");
+    expect(mocks.orgDisplayAsOf).toHaveBeenCalledWith(expect.anything(), "2026-11-13", true);
+    expect(mocks.recordAudit).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ detail: expect.objectContaining({ view: "people" }) }),
+    );
+  });
+
+  it("상세권한 없는 URL 변조는 서버 기본결과만 출력하며 상세선택지도 숨긴다", async () => {
+    mocks.orgDisplayAsOf.mockResolvedValueOnce({
+      chart: chart(),
+      canShowPeople: false,
+      showPeople: false,
     });
-    const html = renderToStaticMarkup(await OrgPrintPage({ searchParams: Promise.resolve({}) }));
-    expect(html.match(/>인원 비공개</g)).toHaveLength(2);
-    expect(html).toContain("7명");
-    expect(html).not.toContain("99명");
-    expect(html).not.toContain("22명");
-    expect(html).not.toContain("휴직 2");
+    const html = renderToStaticMarkup(
+      await OrgPrintPage({ searchParams: Promise.resolve({ view: "people" }) }),
+    );
+    expect(html).toContain("상세 조직도를 볼 권한이 없어");
+    expect(html).not.toContain('<option value="people"');
+    expect(html).toContain("50명");
+    expect(html).toContain("view=basic");
+  });
+
+  it("기존 인원수 숨김 선택을 SVG에 반영한다", async () => {
+    const html = renderToStaticMarkup(
+      await OrgPrintPage({ searchParams: Promise.resolve({ count: "off" }) }),
+    );
+    expect(html).not.toContain("50명");
   });
 });

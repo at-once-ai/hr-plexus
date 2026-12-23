@@ -1,4 +1,5 @@
 // Core HR 모듈의 공개 창구. 다른 모듈은 이 파일에서만 가져다 쓴다(PRD 14.4-8 모듈 경계).
+
 export {
   addConcurrent,
   addHire,
@@ -66,6 +67,7 @@ export {
   orgCodeProblem,
   ROOT_ORG_CODE,
 } from "./org-codes";
+export { flattenOrgDisplay, type OrgDisplayNode, orgDisplayAsOf } from "./org-display";
 export {
   type EmployeeView,
   employeeAsOf,
