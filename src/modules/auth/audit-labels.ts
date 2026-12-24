@@ -2,6 +2,11 @@
 // 새 종류를 남기면 여기에 이름을 더한다. 없는 종류는 원래 값을 그대로 보여 준다.
 
 export const AUDIT_LABELS: Record<string, string> = {
+  "helpdesk.package.snapshot.save": "연결 전 규정묶음·평가 초안 저장",
+  "helpdesk.package.bundle.view": "규정묶음 초안 열람",
+  "helpdesk.package.evaluation.view": "정답셋 초안 열람",
+  "helpdesk.package.keys.rotate": "규정묶음·정답셋 키 교체",
+  "helpdesk.package.keys.verify": "규정묶음·정답셋 키 검증",
   "econtract.create": "시험 계약 초안 생성",
   "econtract.revise": "시험 계약 초안 판 추가",
   "econtract.cancel": "시험 계약 초안 취소",
