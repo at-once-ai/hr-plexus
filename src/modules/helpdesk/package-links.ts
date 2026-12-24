@@ -95,7 +95,7 @@ const whereSet = (tenant: string, id: string, revision: number) =>
     eq(policyLinkSets.revision, revision),
   );
 
-// 전사HR 내부 연결만 제공한다. 실제규정은 여전히 draft이며 게시/직원공개/API/UI는 없다.
+// 전사HR 내부 연결만 제공한다. 연결 직후 규정은 draft이며 게시와 중단은 package-publish.ts가 맡는다.
 export class PolicyPackageLinks {
   constructor(private readonly keys: () => RecordKeys = helpdeskKeys) {}
 

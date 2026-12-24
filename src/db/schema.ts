@@ -7,6 +7,7 @@ export * from "@/modules/helpdesk/credit-schema";
 export * from "@/modules/helpdesk/inquiry-schema";
 export * from "@/modules/helpdesk/link-schema";
 export * from "@/modules/helpdesk/package-schema";
+export * from "@/modules/helpdesk/publish-schema";
 export * from "@/modules/helpdesk/schema";
 export * from "@/modules/hris/certificates/schema";
 export * from "@/modules/hris/schema";
