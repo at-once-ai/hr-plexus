@@ -36,6 +36,7 @@ import { setupAuthCompany, TODAY } from "@/test/auth-fixture";
 import { approved } from "@/test/core-hr-fixture";
 import { auditTransactionPostgresCases } from "./audit-transaction-postgres-cases.mjs";
 import { econtractPostgresCases } from "./econtract-postgres-cases.mjs";
+import { functionSearchPathPostgresCases } from "./function-search-path-postgres-cases.mjs";
 import { helpdeskAnswerPostgresCases } from "./helpdesk-answer-postgres-cases.mjs";
 import { helpdeskCreditPostgresCases } from "./helpdesk-credit-postgres-cases.mjs";
 import { helpdeskEvidencePostgresCases } from "./helpdesk-evidence-postgres-cases.mjs";
@@ -118,6 +119,7 @@ try {
   await migrate(postgres, { migrationsFolder: MIGRATIONS_FOLDER });
   // 두 드라이버의 쿼리·트랜잭션 공통 경로를 실행한다. 앱 기본 연결은 PGlite다.
   const db = postgres as unknown as Db;
+  await functionSearchPathPostgresCases(db);
   await helpdeskPostgresCases(db, blockedRace);
   await helpdeskCreditPostgresCases(db, blockedRace);
   await helpdeskAnswerPostgresCases(db);
