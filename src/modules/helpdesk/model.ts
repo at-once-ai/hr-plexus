@@ -1,4 +1,6 @@
+import type { AiConnection } from "@/modules/ai";
 import type { ModelOutput, Source } from "./answer-policy";
+import type { IssuePlan } from "./conversation";
 
 export type ModelRequest = { question: string; sources: { id: string; text: string }[] };
 export interface HelpdeskModel {
@@ -36,3 +38,19 @@ export class MockHelpdeskModel implements HelpdeskModel {
 export function modelRequest(question: string, sources: Source[]): ModelRequest {
   return { question, sources: sources.map((s) => ({ id: s.clauseId, text: s.body })) };
 }
+// 답할 용건을 한 요청에 묶는다. 순서로 짝을 맞추며 회사·사용자·조항 제목·출처는 넣지 않는다.
+export type ConversationRequest = { issues: ModelRequest[] };
+export const conversationRequest = (issues: IssuePlan[]): ConversationRequest => ({
+  issues: issues.map((p) => modelRequest(p.resolved, p.sources)),
+});
+export const mockConnection: AiConnection = {
+  kind: "mock",
+  async generate(feature, input, signal) {
+    const model = new MockHelpdeskModel();
+    if (feature === "helpdesk.answer") return model.generate(input as ModelRequest, signal);
+    const results = [];
+    for (const issue of (input as ConversationRequest).issues)
+      results.push(JSON.parse(await model.generate(issue, signal)));
+    return JSON.stringify({ results });
+  },
+};

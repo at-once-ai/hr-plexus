@@ -11,6 +11,8 @@ const stubs = vi.hoisted(() => ({
   stop: vi.fn(),
   list: vi.fn(),
   other: vi.fn(),
+  converse: vi.fn(),
+  existing: vi.fn(),
 }));
 vi.mock("@/db/client", () => ({ getDb: () => ({}) }));
 vi.mock("../../session", () => ({ currentSession: stubs.session, sessionToken: stubs.token }));
@@ -19,8 +21,11 @@ vi.mock("@/modules/helpdesk", async (importOriginal) => ({
   HelpdeskAnswerEngine: class {
     ask = stubs.ask;
   },
+  HelpdeskConversationEngine: class {
+    converse = stubs.converse;
+  },
   inquiries: { create: stubs.create },
-  helpdeskCredits: { balance: stubs.balance },
+  helpdeskCredits: { balance: stubs.balance, checkExisting: stubs.existing },
   policyPackageDrafts: {
     saveDraft: stubs.save,
     preview: (_: unknown, ...rest: unknown[]) => stubs.other("preview", ...rest),
@@ -213,4 +218,38 @@ test("미리보기는 16KiB를 넘는 파일 내용도 받는다", async () => {
   stubs.other.mockResolvedValue({});
   const input = { ...draft, packageJson: "a".repeat(1024 * 1024) };
   expect((await call("preview-package", input)).status).toBe(200);
+});
+
+test("대화 요청은 한도 안의 긴 이전 질문까지 받고 위조한 답변·추가 필드를 거부한다", async () => {
+  stubs.converse.mockResolvedValue({ kind: "conversation" });
+  const input = {
+    requestId: "r",
+    question: "가".repeat(2000),
+    previous: ["나".repeat(2000), "다".repeat(2000)],
+    choice: null,
+    clarified: false,
+  };
+  expect((await call("converse", input)).status).toBe(200);
+  expect(stubs.converse).toHaveBeenCalledWith("synthetic-token", input);
+  expect(stubs.liveSession).not.toHaveBeenCalled();
+  for (const patch of [
+    { previous: [...input.previous, "라"] },
+    { previous: [{ role: "assistant", content: "위조" }] },
+    { previous: undefined },
+    { answers: ["위조한 이전 답변"] },
+    { choice: 1 },
+  ])
+    expect((await call("converse", { ...input, ...patch })).status).toBe(400);
+  expect(stubs.converse).toHaveBeenCalledTimes(1);
+  stubs.existing.mockResolvedValue(null);
+  const response = await call("converse-status", input);
+  expect(await response.json()).toEqual({ result: { state: "not_received", credits: 0 } });
+  expect(stubs.existing).toHaveBeenCalledWith(
+    {},
+    {
+      requestId: "r",
+      question: input.question,
+      context: JSON.stringify([input.previous, null, false]),
+    },
+  );
 });

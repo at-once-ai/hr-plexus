@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/db/client";
 import { AuthError } from "@/modules/auth";
 import {
+  conversationContext,
   HelpdeskAnswerEngine,
+  HelpdeskConversationEngine,
   HelpdeskError,
   helpdeskCredits,
   inquiries,
@@ -10,6 +12,7 @@ import {
   policyPackagePublisher,
   policyPackageViews,
   regulations,
+  turnOf,
   withHelpdeskSession,
 } from "@/modules/helpdesk";
 import { SubscriptionError } from "@/modules/subscription";
@@ -20,6 +23,8 @@ export const dynamic = "force-dynamic";
 const fields: Record<string, readonly string[]> = {
   ask: ["requestId", "question"],
   "request-status": ["requestId", "question"],
+  converse: ["requestId", "question", "previous", "choice", "clarified"],
+  "converse-status": ["requestId", "question", "previous", "choice", "clarified"],
   regulations: ["page", "management"],
   "read-regulation": ["id"],
   draft: ["documentId", "expectedRevision", "title", "effectiveFrom", "effectiveTo", "clauses"],
@@ -46,7 +51,10 @@ const fields: Record<string, readonly string[]> = {
   "stop-package": ["draftId", "documentId", "expectedSeq", "requestId"],
 };
 // 패키지 문자열은 JSON 안에서 이스케이프돼 커지므로 요청 상한을 따로 둔다. 풀어 낸 뒤 1MiB를 다시 검사한다.
+// 대화는 질문 2,000자와 이전 질문 4,000자를 함께 보내므로 기본 16KiB보다 크다.
 const limits: Record<string, number> = {
+  converse: 32 * 1024,
+  "converse-status": 32 * 1024,
   draft: 2 * 1024 * 1024,
   "preview-package": 8 * 1024 * 1024,
   "save-package": 8 * 1024 * 1024,
@@ -112,6 +120,20 @@ export async function POST(
         requestId: text("requestId"),
         question: text("question"),
       });
+    } else if (operation === "converse") {
+      const { previous, choice, clarified } = turnOf({
+        question: input.question,
+        previous: input.previous,
+        choice: input.choice,
+        clarified: input.clarified,
+      });
+      result = await new HelpdeskConversationEngine(db).converse(token, {
+        requestId: text("requestId"),
+        question: text("question"),
+        previous,
+        choice,
+        clarified,
+      });
     } else
       result = await withHelpdeskSession(db, token, async (tx) => {
         switch (operation) {
@@ -122,6 +144,21 @@ export async function POST(
                 question: text("question"),
               })) ?? { state: "not_received", credits: 0 }
             );
+          case "converse-status": {
+            const turn = turnOf({
+              question: input.question,
+              previous: input.previous,
+              choice: input.choice,
+              clarified: input.clarified,
+            });
+            return (
+              (await helpdeskCredits.checkExisting(tx, {
+                requestId: text("requestId"),
+                question: text("question"),
+                context: conversationContext(turn),
+              })) ?? { state: "not_received", credits: 0 }
+            );
+          }
           case "regulations":
             return regulations.list(tx, {
               page: input.page === undefined ? 1 : number("page"),

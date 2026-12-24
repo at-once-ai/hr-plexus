@@ -1,5 +1,6 @@
 import { helpdeskKeys, helpdeskModelConfig, type RecordKeys } from "@/config/env";
 import type { Db, Tx } from "@/db/client";
+import { AiGateway } from "@/modules/ai";
 import { AuthError, recordAudit, type Session, withContext } from "@/modules/auth";
 import { SubscriptionError } from "@/modules/subscription";
 import {
@@ -11,11 +12,11 @@ import {
 } from "./answer-policy";
 import { HelpdeskCredits } from "./credits";
 import { HelpdeskError, idOf } from "./fields";
-import { type HelpdeskModel, MockHelpdeskModel, modelRequest } from "./model";
+import { type HelpdeskModel, MockHelpdeskModel, type ModelRequest, modelRequest } from "./model";
 import { retrieveEvidence } from "./retrieval";
 import { withHelpdeskSession } from "./session";
 
-type Options = {
+export type EngineOptions = {
   credits?: HelpdeskCredits;
   keys?: () => RecordKeys;
   config?: typeof helpdeskModelConfig;
@@ -23,14 +24,14 @@ type Options = {
   now?: () => Date;
   timeoutMs?: number;
 };
-type Status = {
+export type Status = {
   kind: "status";
   mock: true;
   state: string;
   credits: number | null;
   responseRecoverable: false;
 };
-type Withheld = {
+export type Withheld = {
   kind: "withheld";
   mock: true;
   reason: HoldReason;
@@ -55,7 +56,7 @@ type Evidence = {
   sources: Source[];
 };
 export type HelpdeskAnswerResult = Status | Withheld | Answer | Evidence;
-const holdMessages: Record<HoldReason, string> = {
+export const holdMessages: Record<HoldReason, string> = {
   personal_data: "개인정보가 포함된 질문에는 답하지 않습니다. 개인정보를 제외하고 다시 질문하세요.",
   individual_record: "개인별 급여·휴가·인사정보는 이 헬프데스크에서 조회하지 않습니다.",
   legal_judgment: "개별 사건의 법률 판단은 제공하지 않습니다. 내용을 확인한 뒤 HR에 문의하세요.",
@@ -71,8 +72,11 @@ const holdMessages: Record<HoldReason, string> = {
   provider_failed: "답변 처리를 완료하지 못했습니다. 자동으로 다시 요청하지 않습니다.",
   provider_unknown: "답변 처리 결과가 불명확합니다. 같은 요청의 처리 상태를 확인하세요.",
   authorization_changed: "권한·구독 또는 근거 상태가 바뀌어 안내를 중단했습니다.",
+  too_many_issues: "한 번에 3가지까지 물을 수 있습니다. 질문을 나눠 다시 보내 주세요.",
+  needs_topic: "무엇에 대한 질문인지 알 수 없습니다. 주제를 함께 적어 주세요.",
+  choice_changed: "선택한 조항을 더 이상 쓸 수 없습니다. 다시 질문해 주세요.",
 };
-const withheld = (reason: HoldReason): Withheld => ({
+export const withheld = (reason: HoldReason): Withheld => ({
   kind: "withheld",
   mock: true,
   reason,
@@ -80,7 +84,7 @@ const withheld = (reason: HoldReason): Withheld => ({
   credits: 0,
   canHandoff: true,
 });
-const status = (state: string, credits: number | null): Status => ({
+export const status = (state: string, credits: number | null): Status => ({
   kind: "status",
   mock: true,
   state,
@@ -88,22 +92,22 @@ const status = (state: string, credits: number | null): Status => ({
   responseRecoverable: false,
 });
 // 예약 해제가 확인된 경우에만 0크레딧 보류를 확정한다.
-const settlement = (settled: { state: string } | null, reason: HoldReason) => {
+export const settlement = (settled: { state: string } | null, reason: HoldReason) => {
   if (settled?.state === "used") return status("used", 1);
   if (settled?.state === "released") return withheld(reason);
   return status(settled?.state ?? "unknown", null);
 };
 
 export class HelpdeskAnswerEngine {
-  private readonly credits: HelpdeskCredits;
-  private readonly keys: () => RecordKeys;
-  private readonly config: typeof helpdeskModelConfig;
+  protected readonly credits: HelpdeskCredits;
+  protected readonly keys: () => RecordKeys;
+  protected readonly config: typeof helpdeskModelConfig;
   private readonly model: HelpdeskModel;
   private readonly now: () => Date;
-  private readonly timeoutMs: number;
+  protected readonly timeoutMs: number;
   constructor(
     private readonly db: Db,
-    options: Options = {},
+    options: EngineOptions = {},
   ) {
     this.credits = options.credits ?? new HelpdeskCredits();
     this.keys = options.keys ?? helpdeskKeys;
@@ -115,11 +119,11 @@ export class HelpdeskAnswerEngine {
       throw new HelpdeskError("INPUT", "응답 대기 설정을 확인하세요.");
   }
 
-  private async authorized<T>(token: string, fn: (tx: Tx, session: Session) => Promise<T>) {
+  protected async authorized<T>(token: string, fn: (tx: Tx, session: Session) => Promise<T>) {
     return withHelpdeskSession(this.db, token, fn, this.now);
   }
 
-  private async cleanup(
+  protected async cleanup(
     identity: Session,
     requestId: string,
     outcome: "not_called" | "withheld" | "failed" | "unknown",
@@ -234,11 +238,8 @@ export class HelpdeskAnswerEngine {
           error instanceof AuthError ||
           error instanceof HelpdeskError ||
           error instanceof SubscriptionError;
-        const settled = await this.cleanup(
-          prepared.identity,
-          prepared.id,
-          known ? "not_called" : "unknown",
-        );
+        // 원문 안내는 모델을 부르지 않으므로 오류 종류와 관계없이 예약을 푼다.
+        const settled = await this.cleanup(prepared.identity, prepared.id, "not_called");
         return settlement(settled, known ? "authorization_changed" : "provider_unknown");
       }
     }
@@ -251,38 +252,30 @@ export class HelpdeskAnswerEngine {
       return settlement(settled, "authorization_changed");
     }
 
-    const abort = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let raw: unknown;
-    try {
-      raw = await Promise.race([
-        this.model.generate(modelRequest(prepared.question, prepared.sources), abort.signal),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => {
-            abort.abort();
-            reject(new Error("timeout"));
-          }, this.timeoutMs);
-        }),
-      ]);
-    } catch {
-      const unknown = abort.signal.aborted;
+    const model = this.model;
+    const gateway = new AiGateway({
+      kind: model.kind,
+      generate: (_, input, signal) => model.generate(input as ModelRequest, signal),
+    });
+    const called = await gateway.call(
+      "helpdesk.answer",
+      modelRequest(prepared.question, prepared.sources),
+      { timeoutMs: this.timeoutMs },
+    );
+    if (!called.ok && called.reason !== "invalid_output") {
+      const unknown = called.reason === "timeout";
       const settled = await this.cleanup(
         prepared.identity,
         prepared.id,
         unknown ? "unknown" : "failed",
       );
       return settlement(settled, unknown ? "provider_unknown" : "provider_failed");
-    } finally {
-      if (timer) clearTimeout(timer);
     }
 
     let output: ReturnType<typeof validateOutput> = null;
-    if (
-      typeof raw === "string" &&
-      Buffer.byteLength(raw, "utf8") <= prepared.config.maxOutputTokens
-    ) {
+    if (called.ok) {
       try {
-        output = validateOutput(JSON.parse(raw), prepared.sources);
+        output = validateOutput(JSON.parse(called.text), prepared.sources);
       } catch {
         /* 원문/내부 오류를 로그에 남기지 않는다. */
       }
@@ -316,7 +309,7 @@ export class HelpdeskAnswerEngine {
           detail: {
             modelConfigVersion: prepared.config.version,
             inputTokenUpperBound: prepared.bound,
-            outputTokenUpperBound: Buffer.byteLength(raw as string, "utf8"),
+            outputTokenUpperBound: called.ok ? Buffer.byteLength(called.text, "utf8") : 0,
             result: "answered",
           },
         });

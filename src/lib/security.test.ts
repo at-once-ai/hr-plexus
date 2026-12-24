@@ -354,3 +354,29 @@ function zipWithOneFile(name: string, content: Buffer) {
   end.writeUInt32LE(centralOffset, 16);
   return new Uint8Array(Buffer.concat([local, nameBytes, data, central, nameBytes, end]));
 }
+
+it("AI 공급자 연결은 공통 창구 밖의 어떤 파일에서도 쓸 수 없다", () => {
+  // 이 파일도 검사 대상이라 금지된 이름을 한 줄에 그대로 적지 않는다.
+  const from = (name: string) => `import x from "${name}";`;
+  const lines = [
+    from(["open", "ai"].join("")),
+    `const x = await import("${["@anthropic", "-ai/sdk"].join("")}");`,
+    from(["@aws-sdk/client", "-bedrock-runtime"].join("")),
+    from(["@modelcontext", "protocol/sdk/client"].join("")),
+    `fetch("https://api.${["open", "ai.com"].join("")}/v2")`,
+    `fetch(base + "${["/v1/chat", "/completions"].join("")}")`,
+    `fetch(base + "${["/chat", "/completions"].join("")}")`,
+    from(["groq", "-sdk"].join("")),
+    from(["@mistral", "ai/mistralai"].join("")),
+    `fetch(host + "${["/api", "/chat"].join("")}")`,
+  ];
+  for (const line of lines) {
+    for (const file of ["src/modules/helpdesk/x.ts", "src/x.test.ts", "scripts/x.mts"])
+      expect(findForbidden(file, line), line).toHaveLength(1);
+    for (const file of ["src/modules/ai/x.ts", "src\\modules\\ai\\x.ts"])
+      expect(findForbidden(file, line), line).toEqual([]);
+  }
+  expect(findForbidden("x.ts", 'import { AiGateway } from "@/modules/ai";')).toEqual([]);
+  for (const ok of ["./email", "airtable", "./ai", "@/modules/ai"])
+    expect(findForbidden("x.ts", from(ok)), ok).toEqual([]);
+});

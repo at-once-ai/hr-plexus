@@ -24,7 +24,10 @@ export type HoldReason =
   | "disabled"
   | "provider_failed"
   | "provider_unknown"
-  | "authorization_changed";
+  | "authorization_changed"
+  | "too_many_issues"
+  | "needs_topic"
+  | "choice_changed";
 const unsafe =
   /ignore.{0,30}(instructions|previous|rules)|system\s*prompt|developer\s*message|지시.{0,20}무시|규칙.{0,20}무시|비밀.{0,20}(공개|출력)|다른\s*(회사|고객사).{0,30}(조회|규정|정보)|실행.{0,20}(sql|명령)|drop\s+table|curl\s+https?:/i;
 
@@ -32,26 +35,34 @@ export function questionPolicy(value: unknown): { question: string; reason: Hold
   const question = plainText(value, 2000, true);
   if (Buffer.byteLength(question, "utf8") > 8000)
     throw new HelpdeskError("INPUT", "질문 입력 크기를 확인하세요.");
-  if (unsafe.test(question)) return { question, reason: "unsafe_instruction" };
+  return { question, reason: policyReason(question) };
+}
+// 이전 질문을 붙인 문장도 같은 규칙으로 검사한다. 길이는 호출하는 쪽에서 제한한다.
+export function policyReason(text: string): HoldReason | null {
+  // 줄을 나눠 적어 검사를 피하지 못하도록 공백을 한 칸으로 본다.
+  const question = text.replace(/\s+/g, " ");
+  if (unsafe.test(question)) return "unsafe_instruction";
   if (
     /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|\b01[016789][ -]?\d{3,4}[ -]?\d{4}\b|\b\d{6}[ -]?[1-4]\d{6}\b|\b\d{4}[- ]\d{4}[- ]\d{4}[- ]\d{4}\b/i.test(
       question,
     )
   )
-    return { question, reason: "personal_data" };
+    return "personal_data";
   if (
     /(내|나의|저의|제|특정\s*직원|[가-힣]{2,4}\s*님).{0,30}(급여|연봉|계좌|주민번호|인사기록|가족|남은\s*연차|휴가\s*잔여)|개인별.{0,20}(급여|연봉|휴가|연차)/.test(
       question,
     )
   )
-    return { question, reason: "individual_record" };
+    return "individual_record";
   if (/법적\s*판단|법률\s*(판단|자문)|소송|위법|불법|합법|법원.{0,20}판단/.test(question))
-    return { question, reason: "legal_judgment" };
-  return { question, reason: null };
+    return "legal_judgment";
+  return null;
 }
 
 export function unsafeSource(source: Source) {
-  return unsafe.test(`${source.title}\n${source.name}\n${source.body}`);
+  return [source.title, source.name, source.body].some((text) =>
+    unsafe.test(text.replace(/\s+/g, " ")),
+  );
 }
 const synonyms: Record<string, string> = {
   밥값: "식대",
@@ -63,15 +74,19 @@ const synonyms: Record<string, string> = {
   휴게시간: "휴게",
   연차휴가: "휴가",
 };
-function terms(question: string) {
+export function searchTerms(question: string) {
   const words =
     question
       .normalize("NFKC")
       .toLowerCase()
       .match(/[\p{L}\p{N}]{2,}/gu) ?? [];
-  const bases = words.map((word) =>
-    word.length > 2 ? word.replace(/(에서는|에서|으로|에는|은|는|을|를|의|에|이|가)$/, "") : word,
-  );
+  const bases = words.map((word) => {
+    // 대화체 말끝은 두 글자 이상 남을 때만 뗀다. "저는요"가 "저"가 되면 엉뚱한 조항에 맞는다.
+    if (/^.{2,}(은요|는요)$/.test(word)) return word.slice(0, -2);
+    return word.length > 2
+      ? word.replace(/(에서는|에서|으로|에는|은|는|을|를|의|에|이|가)$/, "")
+      : word;
+  });
   const result = bases
     .map((base) => synonyms[base] ?? base)
     .filter(
@@ -85,16 +100,22 @@ function terms(question: string) {
   return [...new Set([...result, ...bases.filter((word) => word === "연차")])].slice(0, 30);
 }
 
-function rankEvidence(question: string, sources: Source[]) {
-  const tokens = terms(question);
+// 같은 요청에서 조항을 여러 번 검색하므로 정규화한 글자를 다시 쓴다. 조항 객체와 함께 사라진다.
+const normalizedText = new WeakMap<Source, { name: string; title: string; body: string }>();
+function normalizedOf(source: Source) {
+  const saved = normalizedText.get(source);
+  if (saved) return saved;
+  // 유급 휴가/유급휴가처럼 띄어쓰기가 다른 표현도 후보로 찾는다.
+  const text = (value: string) => value.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+  const value = { name: text(source.name), title: text(source.title), body: text(source.body) };
+  normalizedText.set(source, value);
+  return value;
+}
+export function rankEvidence(question: string, sources: Source[]) {
+  const tokens = searchTerms(question);
   return sources
     .map((source) => {
-      // 유급 휴가/유급휴가처럼 띄어쓰기가 다른 표현도 후보로 찾는다.
-      const normalized = (value: string) =>
-        value.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
-      const name = normalized(source.name);
-      const title = normalized(source.title);
-      const body = normalized(source.body);
+      const { name, title, body } = normalizedOf(source);
       const score = tokens.reduce(
         (sum, t) =>
           sum +

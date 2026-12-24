@@ -18,6 +18,18 @@ import { helpdeskVersions } from "./schema";
 
 export const HELPDESK_ANSWER_FEATURE = "helpdesk.answer";
 type Scope = { tenant: string; user: string | null; month: string };
+// context는 대화 요청의 이전 질문과 선택이다. 같은 ID로 이것만 바꿔도 다른 요청으로 본다.
+type RequestInput = { requestId: string; question: string; context?: string };
+const fingerprintOf = (key: Buffer, c: Scope, id: string, input: RequestInput) =>
+  createHmac("sha256", key)
+    .update(
+      JSON.stringify(
+        input.context === undefined
+          ? ["helpdesk-request-v1", c.tenant, c.user, id, input.question]
+          : ["helpdesk-conversation-v1", c.tenant, c.user, id, input.question, input.context],
+      ),
+    )
+    .digest("hex");
 const stateError = () =>
   new HelpdeskError("STATE", "요청 처리 상태를 다시 확인하세요. 자동 재호출하지 마세요.");
 
@@ -197,16 +209,14 @@ export class HelpdeskCredits {
     return { revision: b.revision + 1 };
   }
 
-  async reserve(tx: Tx, input: { requestId: string; question: string }) {
+  async reserve(tx: Tx, input: RequestInput) {
     const c = await scope(tx);
     await requireSubscribed(tx, "hr_ops");
     const id = idOf(input.requestId);
     plainText(input.question, 2000, true);
     const key = this.key();
     if (key.length !== 32) throw new HelpdeskError("CRYPTO", "요청 지문 키 설정을 확인하세요.");
-    const fingerprint = createHmac("sha256", key)
-      .update(JSON.stringify(["helpdesk-request-v1", c.tenant, c.user, id, input.question]))
-      .digest("hex");
+    const fingerprint = fingerprintOf(key, c, id, input);
     const [existing] = await tx
       .select()
       .from(helpdeskCreditRequests)
@@ -230,16 +240,14 @@ export class HelpdeskCredits {
   }
 
   // 거부/disabled 응답도 이전에 처리한 동일ID의 다른 본문을 덮어쓰지 않는다.
-  async checkExisting(tx: Tx, input: { requestId: string; question: string }) {
+  async checkExisting(tx: Tx, input: RequestInput) {
     const c = await scope(tx);
     await requireSubscribed(tx, "hr_ops");
     const id = idOf(input.requestId);
     plainText(input.question, 2000, true);
     const key = this.key();
     if (key.length !== 32) throw new HelpdeskError("CRYPTO", "요청 지문 키 설정을 확인하세요.");
-    const fingerprint = createHmac("sha256", key)
-      .update(JSON.stringify(["helpdesk-request-v1", c.tenant, c.user, id, input.question]))
-      .digest("hex");
+    const fingerprint = fingerprintOf(key, c, id, input);
     const [r] = await tx
       .select()
       .from(helpdeskCreditRequests)
@@ -297,7 +305,8 @@ export class HelpdeskCredits {
     if (
       !Array.isArray(evidenceVersionIds) ||
       evidenceVersionIds.length < 1 ||
-      evidenceVersionIds.length > 5
+      // 용건 3개에 근거가 5개씩일 때까지 받는다.
+      evidenceVersionIds.length > 15
     )
       throw stateError();
     const ids = [...new Set(evidenceVersionIds.map(idOf))];

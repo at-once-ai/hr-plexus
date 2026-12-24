@@ -1,0 +1,228 @@
+import {
+  type HoldReason,
+  policyReason,
+  rankEvidence,
+  type Source,
+  searchTerms,
+  unsafeSource,
+} from "./answer-policy";
+import { HelpdeskError, idOf, plainText } from "./fields";
+
+// 대화 판정(PRD 14.12-16). 규칙으로만 동작하며 저장소와 모델을 쓰지 않는다.
+export const CONVERSATION_LIMITS = {
+  previous: 3,
+  previousChars: 4000,
+  issues: 3,
+  options: 5,
+  // 앞 주제를 찾을 때 거슬러 올라갈 용건 수. 잘게 나눈 이전 질문으로 검색을 늘리지 못하게 한다.
+  earlier: 6,
+};
+
+export type Turn = {
+  question: string;
+  previous: string[];
+  // 되묻기에서 직원이 고른 조항. 위조될 수 있으므로 현재 후보 안에 있을 때만 쓴다.
+  choice: string | null;
+  // 이 용건을 이미 되물었는지. 거짓으로 보내도 안내 방식만 달라지고 근거와 과금은 같다.
+  clarified: boolean;
+};
+export type IssuePlan = {
+  question: string;
+  // 이어지는 질문이면 앞 주제를 붙인 문장이다.
+  resolved: string;
+  status: "answer" | "clarify" | "evidence" | "withheld";
+  reason: HoldReason | null;
+  sources: Source[];
+};
+const inputError = () => new HelpdeskError("INPUT", "대화 입력을 확인하세요.");
+
+export function turnOf(value: {
+  question: unknown;
+  previous: unknown;
+  choice: unknown;
+  clarified: unknown;
+}): Turn {
+  const question = plainText(value.question, 2000, true);
+  if (!Array.isArray(value.previous) || value.previous.length > CONVERSATION_LIMITS.previous)
+    throw inputError();
+  const previous = value.previous.map((v) => plainText(v, 2000, true));
+  if (
+    previous.reduce((n, v) => n + Array.from(v).length, 0) > CONVERSATION_LIMITS.previousChars ||
+    typeof value.clarified !== "boolean"
+  )
+    throw inputError();
+  return {
+    question,
+    previous,
+    choice: value.choice === null ? null : idOf(value.choice),
+    clarified: value.clarified,
+  };
+}
+
+// 개인정보와 악성 지시는 용건 하나가 아니라 대화 전체를 멈춘다.
+type Stop = "personal_data" | "unsafe_instruction";
+const isStop = (reason: HoldReason | null): reason is Stop =>
+  reason === "personal_data" || reason === "unsafe_instruction";
+// 여러 질문에 나눠 적은 번호나 지시도 이어 붙여 본다.
+export function blockedReason(turn: Turn): Stop | null {
+  const all = [...turn.previous, turn.question];
+  for (const text of [...all, all.join(" "), all.join("")]) {
+    const reason = policyReason(text);
+    if (isStop(reason)) return reason;
+  }
+  return null;
+}
+
+const GREETING =
+  /^(안녕하세요|안녕)[\s,.!~]+|[\s,.!~]+(감사합니다|고맙습니다|수고하세요|수고하십니다)[\s.!~]*$/g;
+const FOLLOW =
+  /^(그럼|그러면|그렇다면|그건|그거|그게|그것은|그것|이건|이거|이것은|이것|거기는|거기|그때는|그때|방금|아까)(?=[\s,.!]|$)[\s,.!]*/;
+// 어느 규정에나 나오는 말이다. 이것만으로는 무엇에 대한 질문인지 알 수 없다.
+const GENERIC =
+  /^(신청|한도|기한|기간|방법|대상|절차|서류|금액|조건|지급|승인|지원|사용|마감|횟수|자격|언제까지|얼마)+$/;
+
+// 물음표, 묻거나 부탁하는 문장의 끝, 이음말에서만 나눈다. "~다."로 끝나는 설명과 줄바꿈은 뒤의
+// 질문에 붙여 둔다. 떼어 내면 주제를 잃은 질문이 다른 규정과 맞을 수 있다.
+export function issuesOf(question: string): string[] {
+  const parts = question
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(GREETING, "")
+    .split(/[?？]+|(?<=나요|가요|까요|니까|은요|는요|주세요|줘)[.。!]+(?:\s|$)|\s(?:그리고|또한)\s/)
+    .map((part) => part.trim().replace(/^(그리고|또한|또)[\s,]+/, ""))
+    .filter((part) => searchTerms(part).length > 0);
+  const unique = [...new Set(parts)];
+  return unique.length ? unique : [question];
+}
+
+// 묻거나 설명하는 말투. 규정에 없는 것이 당연하므로 모르는 주제로 보지 않는다.
+const ASKING =
+  /(나요|가요|까요|니까|니다|세요|어요|아요|해요|예요|이에요|줘|는지|인지)$|^(언제|얼마|어떻게|어디|누가|누구|무엇|뭐|몇|왜)/;
+
+const rank = (text: string, among: Source[]) => rankEvidence(text, among);
+const found = (text: string, among: Source[]) => rank(text, among).map((v) => v.source);
+const hits = new WeakMap<Source[], Map<string, boolean>>();
+function appears(term: string, sources: Source[]) {
+  const seen = hits.get(sources) ?? new Map<string, boolean>();
+  hits.set(sources, seen);
+  const saved = seen.get(term) ?? rank(term, sources).length > 0;
+  seen.set(term, saved);
+  return saved;
+}
+// 일반적인 말과 묻는 말투를 뺀, 무엇에 대한 질문인지 정하는 단어.
+const topicWords = (text: string) =>
+  searchTerms(text).filter((term) => !GENERIC.test(term) && !ASKING.test(term));
+const covers = (source: Source, words: string[]) =>
+  words.every((term) => rank(term, [source]).length > 0);
+// 어느 조항에도 없는 단어를 무시하고 나머지로 답하면 "기숙사 신청"에 교육비 신청을 답하게 된다.
+const hasUnknown = (text: string, sources: Source[]) =>
+  topicWords(text).some((term) => !appears(term, sources));
+// 주제어가 하나도 없으면 앞 주제 없이는 뜻이 통하지 않는다. 규정 글자와 우연히 맞는지는 보지 않는다.
+const lacksTopic = (text: string) => topicWords(text).length === 0;
+
+function decide(issue: string, resolved: string, candidates: Source[], turn: Turn, sure = true) {
+  const plan = (
+    status: IssuePlan["status"],
+    reason: HoldReason | null,
+    sources: Source[],
+  ): IssuePlan => ({ question: issue, resolved, status, reason, sources });
+  if (!candidates.length) return plan("withheld", "no_evidence", []);
+  if (candidates.some(unsafeSource)) return plan("withheld", "unsafe_instruction", []);
+  const options = candidates.slice(0, CONVERSATION_LIMITS.options);
+  if (turn.choice) {
+    const chosen = options.find((s) => s.clauseId === turn.choice);
+    return chosen ? plan("answer", null, [chosen]) : plan("withheld", "choice_changed", []);
+  }
+  const single = new Set(candidates.map((s) => s.body)).size === 1;
+  if (sure && single && candidates.length <= CONVERSATION_LIMITS.options)
+    return plan("answer", null, candidates);
+  // 고를 것이 하나뿐이면 되묻지 않고 원문을 보여 준다.
+  return plan(
+    turn.clarified || options.length < 2 ? "evidence" : "clarify",
+    "conflicting_evidence",
+    options,
+  );
+}
+
+function planIssue(issue: string, earlier: string[], turn: Turn, sources: Source[]) {
+  const rest = issue.replace(FOLLOW, "").trim();
+  const marked = rest !== issue;
+  // 바로 앞에서 거슬러 올라가 홀로 뜻이 통하는 질문을 앞 주제로 삼는다.
+  const vague = lacksTopic(rest);
+  const needs = marked || vague;
+  // "그럼 식대는요?"처럼 이음말 뒤에 새 주제가 있으면 그 주제로 바뀐 것이다. "그럼 신청은요?"는 건너뛴다.
+  const alone = earlier.flatMap((text) => {
+    const said = text.replace(FOLLOW, "").trim();
+    return said === text || !lacksTopic(said) ? [said] : [];
+  });
+  const clear = needs ? alone.findLast((text) => !lacksTopic(text)) : undefined;
+  // 앞 질문도 "지원 알려줘"처럼 일반적인 말뿐이면 후보를 보여 줄 때만 쓰고 답은 확정하지 않는다.
+  const anchor = clear ?? (needs ? alone.at(-1) : undefined);
+  const resolved = anchor ? `${anchor} ${rest}`.trim() : rest || issue;
+  const reason = policyReason(resolved);
+  if (isStop(reason)) return reason;
+  const held = (why: HoldReason): IssuePlan => ({
+    question: issue,
+    resolved,
+    status: "withheld",
+    reason: why,
+    sources: [],
+  });
+  if (reason) return held(reason);
+  const asked = searchTerms(rest).length > 0;
+  const known = !hasUnknown(rest, sources);
+  if (!anchor)
+    return asked
+      ? decide(issue, resolved, found(rest, sources), turn, known && !vague)
+      : held("needs_topic");
+
+  const words = searchTerms(anchor).filter((term) => !clear || !GENERIC.test(term));
+  const topic = rank(words.join(" "), sources);
+  const own = asked ? found(rest, sources) : [];
+  // "그럼 식대는요?"처럼 조항 이름을 그대로 대면 주제를 바꾼 것으로 본다.
+  const names = topicWords(rest);
+  const renamed = own.filter((s) => names.includes(s.name.replace(/\s+/g, "").toLowerCase()));
+  if (marked && known && renamed.length && renamed.length === own.length)
+    return decide(issue, resolved, renamed, turn);
+  // 단어 하나만 겹치는 조항은 앞 주제로 보지 않는다. 가장 잘 맞는 조항이 한 규정에 모일 때만
+  // 답을 확정하고, 나머지는 함께 보여 주며 직원이 고르게 한다.
+  const best = topic.filter((v) => v.score === topic[0].score).map((v) => v.source);
+  const oneRule = new Set(best.map((s) => s.documentId)).size === 1;
+  // "휴가 신청"에서 "신청"만 맞는 교육비 조항을 고르지 않도록 주제어를 모두 담은 조항만 남긴다.
+  const both = (asked ? found(rest, best) : best).filter((s) => covers(s, names));
+  // 앞 질문의 주제어가 둘 이상이면 모두 담은 조항일 때만 확정한다.
+  const certain =
+    clear &&
+    known &&
+    !hasUnknown(clear, sources) &&
+    both.every((s) => covers(s, topicWords(clear)));
+  if (certain && oneRule && both.length && !turn.choice) {
+    const plan = decide(issue, resolved, both, turn);
+    if (plan.status === "answer") return plan;
+  }
+  const options = [...both, ...best, ...own, ...topic.map((v) => v.source)];
+  const unique = [...new Map(options.map((s) => [s.clauseId, s])).values()];
+  return decide(issue, resolved, unique, turn, false);
+}
+
+export function planTurn(turn: Turn, sources: Source[]): IssuePlan[] | HoldReason {
+  const issues = issuesOf(turn.question);
+  if (issues.length > CONVERSATION_LIMITS.issues) return "too_many_issues";
+  if (turn.choice && issues.length !== 1) throw inputError();
+  const earlier = turn.previous.flatMap(issuesOf);
+  const plans: IssuePlan[] = [];
+  for (const [i, issue] of issues.entries()) {
+    const before = [...earlier, ...issues.slice(0, i)].slice(-CONVERSATION_LIMITS.earlier);
+    const plan = planIssue(issue, before, turn, sources);
+    if (typeof plan === "string") return plan;
+    plans.push(plan);
+  }
+  return plans;
+}
+// 전달 직전에 같은 판정과 같은 근거인지 비교한다. 새 판은 조항 ID가 달라진다.
+export const planSignature = (plan: IssuePlan[] | HoldReason) =>
+  JSON.stringify(
+    Array.isArray(plan)
+      ? plan.map((p) => [p.resolved, p.status, p.reason, p.sources.map((s) => s.clauseId)])
+      : plan,
+  );

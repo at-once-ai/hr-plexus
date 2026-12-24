@@ -70,6 +70,7 @@ AI 엔진:   규정 Q&A · 데이터 질의 · 문서 생성 · 보상·인건�
 
 | 날짜 | 구분 | 내용 |
 |---|---|---|
+| 2026-12-25 | B-1 대화 서버·공통 AI 창구 로컬완료 | [결과/한계](docs/phase-helpdesk-b1-server-plan.md). 이어 묻기·되묻기·여러 용건·질문당 최대1크레딧. 전체1001/실제PG159/build 성공. 화면은 B-2, 실제AI 없음. |
 | 2026-12-25 | PR52 병합·AI 제공 방식 결정·B-1 착수 | main5e3bf09 병합·CI51675379352 성공. PRD54: 기밀 기능은 고객사 자체 LLM 연결, 비기밀은 자사 제공. [실현 가능성](docs/ai-connection-feasibility.md)·[B-1 계획](docs/phase-helpdesk-b1-server-plan.md). 실제 연결 없음. |
 | 2026-12-25 | A2c 통합검증 로컬완료 | [결과/한계](docs/phase-helpdesk-a2c-integration-plan.md). 구독 종료 때 예약 크레딧이 남는 결함 1건 수정. 전체957/실제PG155/운영 빌드 브라우저25/build 성공. 새 PR CI 별도. |
 | 2026-12-25 | 대화형 헬프데스크·공통 AI 창구 방향 승인 | PRD53의 14.12-16(대화)·14.13(모든 AI 기능의 단일 연결 창구, 기능별 모델, 키/MCP 기준). [대화 설계](docs/phase-helpdesk-b-conversation-proposal.md). 구현 전·실제 연결과 키 사용 없음. |
