@@ -504,15 +504,22 @@ test.each(["subscription", "account"] as const)(
       mode === "account"
         ? () => f.c.as("admin", (tx) => disableUser(tx, f.c.users.a1))
         : () =>
-            f.c.run(async (tx) => {
-              const period = (await listPeriods(tx)).find((p) => p.module === "hr_ops");
-              if (!period) throw new Error("합성 구독 없음");
-              return changeEndDate(tx, {
-                subscriptionId: period.id,
-                endDate: TODAY,
-                reason: "합성 호출 중 종료",
-              });
-            });
+            // 실제 오늘 날짜로 실행하면 이미 지난 종료일이라 거부되므로 시험 시각을 그대로 쓴다.
+            withContext(
+              db,
+              f.c.tenantId,
+              { kind: "system" },
+              async (tx) => {
+                const period = (await listPeriods(tx)).find((p) => p.module === "hr_ops");
+                if (!period) throw new Error("합성 구독 없음");
+                return changeEndDate(tx, {
+                  subscriptionId: period.id,
+                  endDate: TODAY,
+                  reason: "합성 호출 중 종료",
+                });
+              },
+              { now: clock },
+            );
     // 구독 종료일은 포함되므로 최종 재확인 시각을 다음 날로 이동한다.
     let clock = new Date("2026-10-30T14:59:00Z");
     const currentSession = await login(
@@ -534,7 +541,7 @@ test.each(["subscription", "account"] as const)(
     });
     expect(
       await engine.ask(currentSession.token, { requestId: randomUUID(), question: "식대 기준" }),
-    ).toMatchObject({ kind: "withheld", credits: 0 });
+    ).toMatchObject({ kind: "withheld", reason: "authorization_changed", credits: 0 });
     const rows = await db
       .select()
       .from(helpdeskCreditRequests)

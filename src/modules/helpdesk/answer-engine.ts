@@ -332,7 +332,10 @@ export class HelpdeskAnswerEngine {
         } satisfies Answer;
       });
     } catch (error) {
-      const known = error instanceof AuthError || error instanceof HelpdeskError;
+      const known =
+        error instanceof AuthError ||
+        error instanceof HelpdeskError ||
+        error instanceof SubscriptionError;
       const settled = await this.cleanup(
         prepared.identity,
         prepared.id,
