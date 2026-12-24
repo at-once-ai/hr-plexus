@@ -35,6 +35,7 @@ import {
 import { setupAuthCompany, TODAY } from "@/test/auth-fixture";
 import { approved } from "@/test/core-hr-fixture";
 import { auditTransactionPostgresCases } from "./audit-transaction-postgres-cases.mjs";
+import { econtractPostgresCases } from "./econtract-postgres-cases.mjs";
 import { helpdeskAnswerPostgresCases } from "./helpdesk-answer-postgres-cases.mjs";
 import { helpdeskCreditPostgresCases } from "./helpdesk-credit-postgres-cases.mjs";
 import { helpdeskEvidencePostgresCases } from "./helpdesk-evidence-postgres-cases.mjs";
@@ -120,6 +121,7 @@ try {
   await helpdeskAnswerPostgresCases(db);
   await helpdeskEvidencePostgresCases(db);
   await orgDiagramPostgresCases(db);
+  await econtractPostgresCases(db, blockedRace);
   await helpdeskInquiryPostgresCases(db, blockedRace);
   await auditTransactionPostgresCases(db);
   await helpdeskRaceBoundaryPostgresCases(db);

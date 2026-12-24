@@ -66,6 +66,18 @@ export function operatorKeys(source: Source = process.env): RecordKeys {
   }
 }
 
+// 전자계약 본문은 기존 HRIS/운영사/헬프데스크 키와 별도 수명으로 관리한다.
+export function econtractKeys(source: Source = process.env): RecordKeys {
+  try {
+    return recordKeys({
+      HRIS_ACTIVE_KEY_VERSION: source.ECONTRACT_ACTIVE_KEY_VERSION,
+      HRIS_ENCRYPTION_KEYS: source.ECONTRACT_ENCRYPTION_KEYS,
+    });
+  } catch {
+    throw new EnvError(["ECONTRACT_ACTIVE_KEY_VERSION", "ECONTRACT_ENCRYPTION_KEYS"]);
+  }
+}
+
 export function operatorNetworkConfig(source: Source = process.env) {
   const names = ["OPERATOR_PROXY_TOKEN", "OPERATOR_RATE_LIMIT_KEY"] as const;
   const values = names.map((name) => source[name] ?? "");
