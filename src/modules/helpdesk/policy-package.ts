@@ -1,8 +1,8 @@
 import { isCalendarDate } from "@/lib/input";
 import { parseStrictJson } from "@/lib/strict-json";
-import { datesOf, HELP_DESK_LIMITS, HelpdeskError, plainText, UUID } from "./fields";
+import { at, datesOf, HELP_DESK_LIMITS, HelpdeskError, plainText, UUID } from "./fields";
 
-// A1 전용 메모리 형식. 인증/DB/실제 검색/모델 호출 경로에는 아직 연결하지 않는다.
+// 규정 묶음 전용 형식. 권한과 저장은 package-drafts.ts가 맡는다.
 export const POLICY_PACKAGE_LIMITS = {
   bytes: 1024 * 1024,
   documents: 10,
@@ -61,7 +61,8 @@ export type PackagePublication = {
 };
 
 const validated = new WeakSet<object>();
-const invalid = () => new HelpdeskError("INPUT", "규정 묶음의 형식·참조·버전을 확인하세요.");
+const invalid = (message = "규정 묶음의 형식·참조·버전을 확인하세요.") =>
+  new HelpdeskError("INPUT", message);
 function object(value: unknown, keys: readonly string[]): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw invalid();
   if (Object.keys(value).length !== keys.length || !keys.every((key) => Object.hasOwn(value, key)))
@@ -69,7 +70,8 @@ function object(value: unknown, keys: readonly string[]): Record<string, unknown
   return value as Record<string, unknown>;
 }
 function list(value: unknown, max: number, min = 0): unknown[] {
-  if (!Array.isArray(value) || value.length < min || value.length > max) throw invalid();
+  if (!Array.isArray(value) || value.length < min || value.length > max)
+    throw invalid(`항목은 ${min}~${max}개여야 합니다.`);
   return value;
 }
 function key(value: unknown): string {
@@ -86,7 +88,7 @@ function revision(value: unknown): number {
   return value as number;
 }
 function date(value: unknown): string {
-  if (!isCalendarDate(value)) throw invalid();
+  if (!isCalendarDate(value)) throw invalid("날짜를 확인하세요.");
   return value;
 }
 function option<T extends string>(value: unknown, options: readonly T[]): T {
@@ -94,7 +96,8 @@ function option<T extends string>(value: unknown, options: readonly T[]): T {
   return value as T;
 }
 function distinct<T>(values: T[], identity: (item: T) => string): T[] {
-  if (new Set(values.map(identity)).size !== values.length) throw invalid();
+  if (new Set(values.map(identity)).size !== values.length)
+    throw invalid("같은 식별자나 내용이 중복되었습니다.");
   return values;
 }
 function freeze<T>(value: T): DeepReadonly<T> {
@@ -107,10 +110,10 @@ function freeze<T>(value: T): DeepReadonly<T> {
 function assertValidated(value: PolicyPackage) {
   if (!value || !validated.has(value)) throw invalid();
 }
-function criteria(value: unknown): string[] {
+function criteria(value: unknown, name: string): string[] {
   return distinct(
-    list(value, POLICY_PACKAGE_LIMITS.criteria).map((v) =>
-      plainText(v, HELP_DESK_LIMITS.body, true),
+    list(value, POLICY_PACKAGE_LIMITS.criteria).map((v, i) =>
+      at(`${name} ${i + 1}`, () => plainText(v, HELP_DESK_LIMITS.body, true)),
     ),
     (v) => v,
   );
@@ -128,27 +131,31 @@ function document(value: unknown): Document {
     "clauses",
   ]);
   const kind = option(d.kind, ["company", "template", "law_reference"] as const);
-  const source = d.source === "" ? "" : plainText(d.source, 1000);
-  const applicability = d.applicability === "" ? "" : plainText(d.applicability, 2000, true);
-  const reviewedOn = d.reviewedOn === null ? null : date(d.reviewedOn);
-  if (kind === "law_reference" && (!source || !applicability || !reviewedOn)) throw invalid();
+  const source = d.source === "" ? "" : at("출처", () => plainText(d.source, 1000));
+  const applicability =
+    d.applicability === "" ? "" : at("적용 조건", () => plainText(d.applicability, 2000, true));
+  const reviewedOn = d.reviewedOn === null ? null : at("검토일", () => date(d.reviewedOn));
+  if (kind === "law_reference" && (!source || !applicability || !reviewedOn))
+    throw invalid("법령 참고자료에는 출처·검토일·적용 조건이 모두 필요합니다.");
   return {
     key: key(d.key),
-    title: plainText(d.title, HELP_DESK_LIMITS.name),
+    title: at("제목", () => plainText(d.title, HELP_DESK_LIMITS.name)),
     kind,
     source,
     reviewedOn,
     applicability,
-    ...datesOf(d.effectiveFrom, d.effectiveTo),
+    ...at("시행 기간", () => datesOf(d.effectiveFrom, d.effectiveTo)),
     clauses: distinct(
-      list(d.clauses, HELP_DESK_LIMITS.clauses, 1).map((raw) => {
-        const c = object(raw, ["key", "name", "body"]);
-        return {
-          key: key(c.key),
-          name: plainText(c.name, HELP_DESK_LIMITS.name),
-          body: plainText(c.body, HELP_DESK_LIMITS.body, true),
-        };
-      }),
+      list(d.clauses, HELP_DESK_LIMITS.clauses, 1).map((raw, i) =>
+        at(`조항 ${i + 1}`, () => {
+          const c = object(raw, ["key", "name", "body"]);
+          return {
+            key: key(c.key),
+            name: at("이름", () => plainText(c.name, HELP_DESK_LIMITS.name)),
+            body: at("본문", () => plainText(c.body, HELP_DESK_LIMITS.body, true)),
+          };
+        }),
+      ),
       (c) => c.key,
     ),
   };
@@ -156,40 +163,43 @@ function document(value: unknown): Document {
 function evaluationCase(value: unknown, documents: Document[]): EvaluationCase {
   const c = object(value, ["id", "asOf", "question", "history", "expected"]);
   const e = object(c.expected, ["route", "mustInclude", "mustNotInclude", "citations"]);
-  const asOf = date(c.asOf);
+  const asOf = at("기준일", () => date(c.asOf));
   const route = option(e.route, ["answer", "clarify", "handoff"] as const);
-  const mustInclude = criteria(e.mustInclude);
-  const mustNotInclude = criteria(e.mustNotInclude);
-  if (mustInclude.some((item) => mustNotInclude.includes(item))) throw invalid();
+  const mustInclude = criteria(e.mustInclude, "필수 내용");
+  const mustNotInclude = criteria(e.mustNotInclude, "금지 내용");
+  if (mustInclude.some((item) => mustNotInclude.includes(item)))
+    throw invalid("필수 내용과 금지 내용에 같은 항목이 있습니다.");
   const citations = distinct(
-    list(e.citations, POLICY_PACKAGE_LIMITS.citations).map((raw) => {
-      const r = object(raw, ["documentKey", "clauseKey"]);
-      const ref = { documentKey: key(r.documentKey), clauseKey: key(r.clauseKey) };
-      const d = documents.find((doc) => doc.key === ref.documentKey);
-      if (
-        !d ||
-        d.kind === "template" ||
-        !d.clauses.some((clause) => clause.key === ref.clauseKey) ||
-        d.effectiveFrom > asOf ||
-        (d.effectiveTo !== null && d.effectiveTo < asOf)
-      )
-        throw invalid();
-      return ref;
-    }),
+    list(e.citations, POLICY_PACKAGE_LIMITS.citations).map((raw, i) =>
+      at(`근거 ${i + 1}`, () => {
+        const r = object(raw, ["documentKey", "clauseKey"]);
+        const ref = { documentKey: key(r.documentKey), clauseKey: key(r.clauseKey) };
+        const d = documents.find((doc) => doc.key === ref.documentKey);
+        if (!d?.clauses.some((clause) => clause.key === ref.clauseKey))
+          throw invalid("이 판에 없는 조항을 가리킵니다. 근거를 다시 선택하세요.");
+        if (d.kind === "template") throw invalid("미채택 서식은 근거로 쓸 수 없습니다.");
+        if (d.effectiveFrom > asOf || (d.effectiveTo !== null && d.effectiveTo < asOf))
+          throw invalid("문항 기준일에 시행 중인 조항이 아닙니다.");
+        return ref;
+      }),
+    ),
     (r) => `${r.documentKey}/${r.clauseKey}`,
   );
-  if (route === "answer" && (!citations.length || !mustInclude.length)) throw invalid();
+  if (route === "answer" && (!citations.length || !mustInclude.length))
+    throw invalid("안내 문항에는 필수 내용과 근거 조항이 1개 이상 필요합니다.");
   return {
     id: key(c.id),
     asOf,
-    question: plainText(c.question, HELP_DESK_LIMITS.body, true),
-    history: list(c.history, POLICY_PACKAGE_LIMITS.history).map((raw) => {
-      const m = object(raw, ["role", "content"]);
-      return {
-        role: option(m.role, ["user", "assistant"] as const),
-        content: plainText(m.content, HELP_DESK_LIMITS.body, true),
-      };
-    }),
+    question: at("질문", () => plainText(c.question, HELP_DESK_LIMITS.body, true)),
+    history: list(c.history, POLICY_PACKAGE_LIMITS.history).map((raw, i) =>
+      at(`이전 대화 ${i + 1}`, () => {
+        const m = object(raw, ["role", "content"]);
+        return {
+          role: option(m.role, ["user", "assistant"] as const),
+          content: plainText(m.content, HELP_DESK_LIMITS.body, true),
+        };
+      }),
+    ),
     expected: { route, mustInclude, mustNotInclude, citations },
   };
 }
@@ -201,7 +211,9 @@ export function policyBundleContentOf(value: unknown): PackageData["bundle"] {
     key: key(b.key),
     revision: revision(b.revision),
     documents: distinct(
-      list(b.documents, POLICY_PACKAGE_LIMITS.documents).map(document),
+      list(b.documents, POLICY_PACKAGE_LIMITS.documents).map((d, i) =>
+        at(`문서 ${i + 1}`, () => document(d)),
+      ),
       (d) => d.key,
     ),
   };
@@ -222,7 +234,9 @@ export function parsePolicyPackage(text: string, contextTenantId: string): Polic
     throw invalid();
   }
   const p = object(raw, ["schemaVersion", "tenantId", "bundle", "evaluation"]);
-  if (p.schemaVersion !== 1 || tenant(p.tenantId) !== tenant(contextTenantId)) throw invalid();
+  if (p.schemaVersion !== 1) throw invalid();
+  if (tenant(p.tenantId) !== tenant(contextTenantId))
+    throw invalid("현재 회사의 규정 묶음 파일이 아닙니다.");
   const bundle = policyBundleContentOf(p.bundle);
   const e = object(p.evaluation, [
     "key",
@@ -245,8 +259,8 @@ export function parsePolicyPackage(text: string, contextTenantId: string): Polic
       bundleRevision: bundle.revision,
       purpose: option(e.purpose, ["adjustment", "holdout"] as const),
       cases: distinct(
-        list(e.cases, POLICY_PACKAGE_LIMITS.cases, 1).map((c) =>
-          evaluationCase(c, bundle.documents),
+        list(e.cases, POLICY_PACKAGE_LIMITS.cases, 1).map((c, i) =>
+          at(`문항 ${i + 1}`, () => evaluationCase(c, bundle.documents)),
         ),
         (c) => c.id,
       ),
@@ -325,7 +339,13 @@ export function planPolicyPackageUpdate(
     previous.tenantId !== next.tenantId ||
     previous.bundle.key !== next.bundle.key ||
     previous.evaluation.key !== next.evaluation.key ||
-    previous.evaluation.purpose !== next.evaluation.purpose ||
+    previous.evaluation.purpose !== next.evaluation.purpose
+  )
+    throw new HelpdeskError(
+      "CONFLICT",
+      "기존 묶음과 key 또는 정답셋 용도가 다릅니다. 화면에서 만든 묶음은 '새 판으로 수정'을 사용하세요.",
+    );
+  if (
     next.bundle.revision < previous.bundle.revision ||
     next.evaluation.revision < previous.evaluation.revision ||
     (next.bundle.revision === previous.bundle.revision &&
@@ -335,7 +355,7 @@ export function planPolicyPackageUpdate(
   )
     throw new HelpdeskError(
       "CONFLICT",
-      "같은 버전을 덮어쓰거나 다른 회사의 자료로 바꿀 수 없습니다.",
+      "저장된 판은 덮어쓸 수 없습니다. 바뀐 규정과 정답셋의 revision을 이전보다 올리세요.",
     );
   const reasons: string[] = [];
   if (next.bundle.revision !== previous.bundle.revision) reasons.push("bundle_changed");

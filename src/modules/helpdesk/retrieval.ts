@@ -70,6 +70,7 @@ export async function retrieveEvidence(
           title: content.title,
           name: clause.name,
           body: clause.body,
+          ...(content.reference ? { reference: content.reference } : {}),
         });
     }
     const selected = exceeded

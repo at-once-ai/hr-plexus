@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useState } from "react";
 import type {
   CreditBalance,
   HelpdeskAnswerResult,
@@ -9,90 +9,12 @@ import type {
   RegulationDetail,
   RegulationList,
 } from "@/modules/helpdesk/client";
-import { BusyButton, PendingStatus } from "../../ui-feedback";
+import { BusyButton } from "../../ui-feedback";
 import { WorkspaceDialog } from "../../workspace-ui";
+import { PackageView } from "./packages";
+import { SourceReference } from "./reference";
+import { ApiFailure, api, useInitialTask, useTask } from "./task";
 
-class ApiFailure extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
-    super(message);
-  }
-}
-async function api<T>(operation: string, input: object = {}): Promise<T> {
-  let response: Response;
-  let data: { error?: unknown; result?: unknown };
-  try {
-    response = await fetch(`/api/helpdesk/${operation}`, {
-      method: "POST",
-      credentials: "same-origin",
-      cache: "no-store",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
-    });
-    data = await response.json();
-  } catch {
-    throw new Error(
-      "요청 결과를 확인하지 못했습니다. 자동 재요청하지 않습니다. 같은 요청의 처리 상태를 확인하세요.",
-    );
-  }
-  if (!response.ok)
-    throw new ApiFailure(
-      typeof data.error === "string" ? data.error : "처리 상태를 확인하지 못했습니다.",
-      response.status,
-    );
-  return data.result as T;
-}
-function useTask() {
-  const running = useRef(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const run = useCallback(async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
-    if (running.current) return;
-    running.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      return await fn();
-    } catch (e) {
-      setError(
-        e instanceof Error ? e.message : "처리하지 못했습니다. 자동으로 다시 요청하지 않습니다.",
-      );
-    } finally {
-      running.current = false;
-      setBusy(false);
-    }
-  }, []);
-  return {
-    busy,
-    run,
-    notice: (
-      <>
-        <PendingStatus busy={busy}>
-          요청을 처리하고 있습니다. 자동으로 다시 요청하지 않습니다.
-        </PendingStatus>
-        {error && (
-          <p className="alert error" role="alert">
-            {error}
-          </p>
-        )}
-      </>
-    ),
-  };
-}
-function useInitialTask(run: ReturnType<typeof useTask>["run"], load: () => Promise<void>) {
-  useEffect(() => {
-    let active = true;
-    // Strict Mode의 첫 Effect 정리 후에만 조회한다. 변경 요청 취소/재시도는 하지 않는다.
-    void Promise.resolve().then(() => {
-      if (active) void run(load);
-    });
-    return () => {
-      active = false;
-    };
-  }, [run, load]);
-}
 const states: Record<string, string> = {
   open: "접수",
   resolved: "처리완료",
@@ -117,7 +39,7 @@ export function HelpdeskWorkspace({
   enabled: boolean;
 }) {
   const [view, setView] = useState("ask");
-  const [handoffPending, setHandoffPending] = useState(false);
+  const [locked, setLocked] = useState(false);
   return (
     <>
       {!enabled && (
@@ -136,16 +58,19 @@ export function HelpdeskWorkspace({
             aria-current={view === key ? "page" : undefined}
             key={key}
             onClick={() => setView(key)}
-            disabled={handoffPending}
+            disabled={locked}
           >
             {label}
           </button>
         ))}
       </nav>
-      {view === "ask" && (
-        <QuestionView enabled={enabled} pending={handoffPending} setPending={setHandoffPending} />
-      )}
-      {view === "regulations" && <RegulationView manage={manage} />}
+      {view === "ask" && <QuestionView enabled={enabled} pending={locked} setPending={setLocked} />}
+      {view === "regulations" &&
+        (manage ? (
+          <RegulationManagement setLocked={setLocked} />
+        ) : (
+          <RegulationView manage={false} />
+        ))}
       {view === "inquiries" && <InquiryView manage={manage} enabled={enabled} />}
       {view === "credits" && admin && <CreditView />}
     </>
@@ -271,6 +196,7 @@ function QuestionView({
                   {s.title} · 버전 {s.number} · 시행 {s.effectiveFrom}
                 </p>
                 <p className="helpdesk-text">{s.quote}</p>
+                {s.reference && <SourceReference reference={s.reference} />}
               </details>
             ))}
           </article>
@@ -291,6 +217,7 @@ function QuestionView({
                       {s.title} · 버전 {s.number} · 시행 {s.effectiveFrom}
                     </p>
                     <p className="helpdesk-text">{s.body}</p>
+                    {s.reference && <SourceReference reference={s.reference} />}
                   </details>
                 </li>
               ))}
@@ -593,6 +520,44 @@ function InquiryView({ manage, enabled }: { manage: boolean; enabled: boolean })
     </section>
   );
 }
+// 관리 구분은 전사 HR에게만 보인다. 일반 직원에게는 메뉴도 초안 건수도 내려 주지 않는다.
+function RegulationManagement({ setLocked }: { setLocked: (value: boolean) => void }) {
+  const [view, setView] = useState<"single" | "documents" | "cases">("single");
+  const [editing, setEditing] = useState(false);
+  const lock = (value: boolean) => {
+    setEditing(value);
+    setLocked(value);
+  };
+  return (
+    <>
+      <nav className="workspace-tabs" aria-label="규정 관리 구분">
+        {(
+          [
+            ["single", "개별 규정"],
+            ["documents", "규정 묶음"],
+            ["cases", "정답셋"],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            type="button"
+            className="workspace-tab"
+            aria-current={view === key ? "page" : undefined}
+            key={key}
+            disabled={editing}
+            onClick={() => setView(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+      {view === "single" ? (
+        <RegulationView manage />
+      ) : (
+        <PackageView key={view} start={view} setLocked={lock} />
+      )}
+    </>
+  );
+}
 function RegulationView({ manage }: { manage: boolean }) {
   const task = useTask();
   const [savedDraft, setSavedDraft] = useState(false);
@@ -688,6 +653,7 @@ function RegulationView({ manage }: { manage: boolean }) {
                   <strong>{r.title}</strong>
                   <span>
                     버전 {r.number} · {label(r.status)}
+                    {r.kind === "law_reference" && " · 법령 참고자료"}
                   </span>
                 </button>
               </li>
@@ -733,13 +699,19 @@ function RegulationView({ manage }: { manage: boolean }) {
                 버전 {detail.number} · {label(detail.status)} · 시행 {detail.effectiveFrom} ~{" "}
                 {detail.effectiveTo ?? "종료일 없음"}
               </p>
+              {detail.reference && <SourceReference reference={detail.reference} />}
               {detail.clauses.map((c) => (
                 <section key={c.id} className="workspace-clause">
                   <h4>{c.name}</h4>
                   <p className="helpdesk-text">{c.body}</p>
                 </section>
               ))}
-              {manage && (
+              {manage && detail.reference && (
+                <p className="alert">
+                  규정 묶음에 속한 문서입니다. 수정·게시·중단은 규정 묶음에서 하세요.
+                </p>
+              )}
+              {manage && !detail.reference && (
                 <div className="actions">
                   {detail.status !== "stopped" && (
                     <button

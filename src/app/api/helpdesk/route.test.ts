@@ -7,6 +7,10 @@ const stubs = vi.hoisted(() => ({
   liveSession: vi.fn(),
   create: vi.fn(),
   balance: vi.fn(),
+  save: vi.fn(),
+  stop: vi.fn(),
+  list: vi.fn(),
+  other: vi.fn(),
 }));
 vi.mock("@/db/client", () => ({ getDb: () => ({}) }));
 vi.mock("../../session", () => ({ currentSession: stubs.session, sessionToken: stubs.token }));
@@ -17,6 +21,24 @@ vi.mock("@/modules/helpdesk", async (importOriginal) => ({
   },
   inquiries: { create: stubs.create },
   helpdeskCredits: { balance: stubs.balance },
+  policyPackageDrafts: {
+    saveDraft: stubs.save,
+    preview: (_: unknown, ...rest: unknown[]) => stubs.other("preview", ...rest),
+  },
+  policyPackagePublisher: {
+    stop: stubs.stop,
+    publish: (_: unknown, ...rest: unknown[]) => stubs.other("publish", ...rest),
+    confirmCase: (_: unknown, ...rest: unknown[]) => stubs.other("confirmCase", ...rest),
+  },
+  policyPackageViews: {
+    list: stubs.list,
+    ...Object.fromEntries(
+      ["state", "bundle", "history", "edit", "cases", "readCase", "check"].map((name) => [
+        name,
+        (_: unknown, ...rest: unknown[]) => stubs.other(name, ...rest),
+      ]),
+    ),
+  },
   withHelpdeskSession: stubs.liveSession,
 }));
 
@@ -116,4 +138,79 @@ test("본문 수신 중 종료된 세션은 후속 공통 경계에서 거부하
   body.close();
   expect((await pending).status).toBe(400);
   expect(stubs.balance).not.toHaveBeenCalled();
+});
+
+test("패키지 저장만 8MiB까지 받고 나머지 묶음 작업은 16KiB에서 거부한다", async () => {
+  stubs.save.mockResolvedValue({ id: "synthetic", revision: 1 });
+  stubs.stop.mockResolvedValue({});
+  const save = {
+    displayName: "합성",
+    packageJson: "가".repeat(100_000),
+    draftId: null,
+    expectedRevision: 0,
+    requestId: "synthetic",
+  };
+  expect((await call("save-package", save)).status).toBe(200);
+  expect(stubs.save).toHaveBeenCalledWith({}, save);
+  expect(
+    (await call("save-package", { ...save, packageJson: "a".repeat(8 * 1024 * 1024) })).status,
+  ).toBe(400);
+  const stop = { draftId: "x", documentId: null, expectedSeq: 1, requestId: "y" };
+  expect((await call("stop-package", stop)).status).toBe(200);
+  expect(stubs.stop).toHaveBeenCalledWith({}, stop);
+  expect((await call("stop-package", { ...stop, draftId: "x".repeat(20_000) })).status).toBe(400);
+  expect([stubs.save.mock.calls.length, stubs.stop.mock.calls.length]).toEqual([1, 1]);
+});
+test("전체 중단은 문서를 명시적으로 null로 보내야 하고 빠뜨리거나 추가한 필드는 거부한다", async () => {
+  const stop = { draftId: "x", expectedSeq: 1, requestId: "y" };
+  for (const data of [
+    stop,
+    { ...stop, documentId: 1 },
+    { ...stop, documentId: null, expectedSeq: "1" },
+    { ...stop, documentId: null, tenantId: "다른회사" },
+  ])
+    expect((await call("stop-package", data)).status).toBe(400);
+  expect(stubs.stop).not.toHaveBeenCalled();
+  expect((await call("packages", { page: 1, filter: "all", published: true })).status).toBe(400);
+  expect((await call("packages", { page: 1 })).status).toBe(400);
+  expect(stubs.list).not.toHaveBeenCalled();
+});
+
+const target = { draftId: "x", expectedRevision: 2, expectedSeq: 1 };
+const draft = { displayName: "합성", packageJson: "{}", draftId: "x", expectedRevision: 2 };
+test.each([
+  ["package-state", { draftId: "x" }, ["state", "x"]],
+  ["read-package", { draftId: "x", revision: 1 }, ["bundle", "x", 1]],
+  ["package-history", { draftId: "x", page: 1 }, ["history", "x", 1]],
+  ["edit-package", { draftId: "x" }, ["edit", "x"]],
+  ["package-cases", { draftId: "x" }, ["cases", "x"]],
+  ["read-package-case", { draftId: "x", revision: 1, caseId: "c" }, ["readCase", "x", 1, "c"]],
+  ["preview-package", draft, ["preview", draft]],
+  ["check-package", { ...target, requestId: "r" }, ["check", { ...target, requestId: "r" }]],
+  ["confirm-package-case", { ...target, caseId: "c" }, ["confirmCase", { ...target, caseId: "c" }]],
+  ["publish-package", { ...target, requestId: "r" }, ["publish", { ...target, requestId: "r" }]],
+])(
+  "%s은 받은 값을 그대로 전달하고 빠지거나 추가된 필드와 상한 초과를 거부한다",
+  async (op, input, expected) => {
+    stubs.other.mockResolvedValue({});
+    expect((await call(op, input)).status).toBe(200);
+    expect(stubs.other).toHaveBeenCalledWith(...expected);
+    stubs.other.mockClear();
+    const [first] = Object.keys(input);
+    const missing: Record<string, unknown> = { ...input };
+    delete missing[first];
+    const max = op === "preview-package" ? 8 * 1024 * 1024 : 16 * 1024;
+    for (const bad of [
+      missing,
+      { ...input, tenantId: "y" },
+      { ...input, [first]: "a".repeat(max) },
+    ])
+      expect((await call(op, bad)).status).toBe(400);
+    expect(stubs.other).not.toHaveBeenCalled();
+  },
+);
+test("미리보기는 16KiB를 넘는 파일 내용도 받는다", async () => {
+  stubs.other.mockResolvedValue({});
+  const input = { ...draft, packageJson: "a".repeat(1024 * 1024) };
+  expect((await call("preview-package", input)).status).toBe(200);
 });

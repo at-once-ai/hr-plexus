@@ -10,7 +10,15 @@ import {
   encryptPolicyBundle,
   encryptPolicyEvaluation,
 } from "./crypto";
-import { conflict, HelpdeskError, idOf, notFound, plainText, revisionOf } from "./fields";
+import {
+  conflict,
+  HelpdeskError,
+  idOf,
+  at as locate,
+  notFound,
+  plainText,
+  revisionOf,
+} from "./fields";
 import {
   policyBundleVersions,
   policyDraftRequests,
@@ -32,12 +40,13 @@ type BundlePayload = {
   displayName: string;
   bundle: PolicyPackage["bundle"];
 };
-type PreviewInput = { displayName: string; packageJson: string };
-type SaveInput = PreviewInput & {
-  requestId: string;
+type PreviewInput = {
+  displayName: string;
+  packageJson: string;
   draftId: string | null;
   expectedRevision: number;
 };
+type SaveInput = PreviewInput & { requestId: string };
 const inputError = () => new HelpdeskError("INPUT", "규정 묶음 초안 입력을 확인하세요.");
 const cryptoError = () => new HelpdeskError("CRYPTO", "규정 묶음 보호 정보를 처리할 수 없습니다.");
 function exact(value: unknown, keys: string[]) {
@@ -49,6 +58,41 @@ function exact(value: unknown, keys: string[]) {
     !keys.every((k) => Object.hasOwn(value, k))
   )
     throw inputError();
+}
+function targetOf(input: PreviewInput) {
+  const id = input.draftId === null ? null : idOf(input.draftId);
+  revisionOf(input.expectedRevision);
+  if ((id === null) !== (input.expectedRevision === 0)) throw inputError();
+  return id;
+}
+export const summaryOf = (question: string) => {
+  const line = question.replace(/\s+/g, " ");
+  return Array.from(line).length > 60 ? `${Array.from(line).slice(0, 60).join("")}…` : line;
+};
+// 안정key로 이전 판과 비교한다. key 자체는 화면에 돌려주지 않는다.
+function compare<T, V>(
+  before: readonly T[],
+  after: readonly T[],
+  key: (item: T) => string,
+  view: (item: T) => V,
+) {
+  const old = new Map(before.map((item) => [key(item), JSON.stringify(item)]));
+  const kept = new Set(after.map(key));
+  return [
+    ...after.map((item) => {
+      const was = old.get(key(item));
+      const change =
+        was === undefined
+          ? ("added" as const)
+          : was === JSON.stringify(item)
+            ? ("same" as const)
+            : ("changed" as const);
+      return { ...view(item), change };
+    }),
+    ...before
+      .filter((item) => !kept.has(key(item)))
+      .map((item) => ({ ...view(item), change: "removed" as const })),
+  ];
 }
 async function manager(tx: Tx): Promise<Scope> {
   await lockTimeline(tx);
@@ -82,31 +126,57 @@ const publication = (p: PolicyPackage) => ({
   stoppedDocumentKeys: [],
 });
 
-// 연결 전 내부 저장소. 공개 가져오기·기존 규정 매핑/게시/API/UI는 후속이다.
+// 규정 묶음과 정답셋의 불변판 저장소. 연결은 package-links.ts, 게시는 package-publish.ts가 맡는다.
 export class PolicyPackageDrafts {
   constructor(
     private readonly keys: () => RecordKeys = helpdeskKeys,
     private readonly requestKey: () => Buffer = helpdeskRequestKey,
   ) {}
-  private parse(input: PreviewInput, tenant: string) {
+  private parse(input: Pick<PreviewInput, "displayName" | "packageJson">, tenant: string) {
     return {
-      displayName: plainText(input.displayName, 100),
+      displayName: locate("묶음 이름", () => plainText(input.displayName, 100)),
       package: parsePolicyPackage(input.packageJson, tenant),
     };
   }
   async preview(tx: Tx, input: PreviewInput) {
     const c = await manager(tx);
-    exact(input, ["displayName", "packageJson"]);
-    const p = this.parse(input, c.tenant);
+    exact(input, ["displayName", "packageJson", "draftId", "expectedRevision"]);
+    const id = targetOf(input);
+    const next = this.parse(input, c.tenant);
+    const { row, previous } = await this.verify(
+      tx,
+      c,
+      next,
+      id,
+      input.expectedRevision,
+      this.keys(),
+    );
+    // 기존 판과 비교하면 저장된 내용을 읽은 것이므로 열람 감사를 남긴다.
+    if (row)
+      for (const kind of ["bundle", "evaluation"])
+        await recordAudit(tx, {
+          action: `helpdesk.package.${kind}.view`,
+          targetType: "policy-package",
+          targetId: row.id,
+          detail: { revision: row.revision },
+        });
+    const { bundle, evaluation } = next.package;
     return {
-      displayName: p.displayName,
-      bundleRevision: p.package.bundle.revision,
-      evaluationRevision: p.package.evaluation.revision,
-      purpose: p.package.evaluation.purpose,
-      documents: p.package.bundle.documents.length,
-      cases: p.package.evaluation.cases.length,
-      stage: "unlinked" as const,
-      publishable: false as const,
+      displayName: next.displayName,
+      revision: (row?.revision ?? 0) + 1,
+      purpose: evaluation.purpose,
+      documents: compare(
+        previous?.bundle.documents ?? [],
+        bundle.documents,
+        (d) => d.key,
+        (d) => ({ kind: d.kind, title: d.title, clauses: d.clauses.length }),
+      ),
+      cases: compare(
+        previous?.evaluation.cases ?? [],
+        evaluation.cases,
+        (item) => item.id,
+        (item) => ({ question: summaryOf(item.question) }),
+      ),
     };
   }
   private async draft(tx: Tx, tenant: string, id: string) {
@@ -193,62 +263,28 @@ export class PolicyPackageDrafts {
       throw cryptoError();
     }
   }
-  async saveDraft(tx: Tx, input: SaveInput) {
-    const c = await manager(tx);
-    exact(input, ["displayName", "packageJson", "requestId", "draftId", "expectedRevision"]);
-    const requestId = idOf(input.requestId),
-      requestedId = input.draftId === null ? null : idOf(input.draftId);
-    revisionOf(input.expectedRevision);
-    if ((requestedId === null) !== (input.expectedRevision === 0)) throw inputError();
-    const next = this.parse(input, c.tenant);
-    const fingerprint = createHmac("sha256", this.requestKey())
-      .update(
-        JSON.stringify([
-          "helpdesk-policy-draft-save-v1",
-          c.tenant,
-          c.actor,
-          requestId,
-          requestedId,
-          input.expectedRevision,
-          next.displayName,
-          next.package,
-        ]),
-      )
-      .digest("hex");
-    const [existing] = await tx
-      .select()
-      .from(policyDraftRequests)
-      .where(
-        and(
-          eq(policyDraftRequests.tenantId, c.tenant),
-          eq(policyDraftRequests.actorId, c.actor),
-          eq(policyDraftRequests.requestId, requestId),
-        ),
-      );
-    if (existing) {
-      if (existing.fingerprint !== fingerprint) throw conflict();
-      return {
-        id: existing.draftId,
-        revision: existing.revision,
-        stage: "unlinked" as const,
-        publishable: false as const,
-        reused: true,
-      };
-    }
-    const keys = this.keys(),
-      row = requestedId ? await this.draft(tx, c.tenant, requestedId) : null;
+  // 미리보기와 저장이 같은 규칙으로 판정한다. 여기서는 아무것도 쓰지 않는다.
+  private async verify(
+    tx: Tx,
+    c: Scope,
+    next: { displayName: string; package: PolicyPackage },
+    requestedId: string | null,
+    expectedRevision: number,
+    keys: RecordKeys,
+  ) {
+    const row = requestedId ? await this.draft(tx, c.tenant, requestedId) : null;
+    let previous: PolicyPackage | null = null;
     if (row) {
-      if (row.revision !== input.expectedRevision || row.revision >= 1_999_999_999)
-        throw conflict();
-      const previous = await this.load(tx, row, row.revision, keys);
+      if (row.revision !== expectedRevision || row.revision >= 1_999_999_999) throw conflict();
+      previous = (await this.load(tx, row, row.revision, keys)).package;
       planPolicyPackageUpdate(
-        previous.package,
+        previous,
         next.package,
-        publication(previous.package),
+        publication(previous),
         publication(next.package),
       );
     } else if (next.package.bundle.revision !== 1 || next.package.evaluation.revision !== 1)
-      throw inputError();
+      throw new HelpdeskError("INPUT", "새 묶음은 규정과 정답셋을 모두 1판으로 시작하세요.");
     // 안정key는 암호문에만 둔다. 회사 범위의 현재판만 제한해 중복을 확인한다.
     const candidates = await tx
       .select({
@@ -306,6 +342,57 @@ export class PolicyPackageDrafts {
       if (candidate.id !== requestedId && content.bundle.key === next.package.bundle.key)
         throw conflict();
     }
+    return { row, previous, bundlePayload };
+  }
+  async saveDraft(tx: Tx, input: SaveInput) {
+    const c = await manager(tx);
+    exact(input, ["displayName", "packageJson", "requestId", "draftId", "expectedRevision"]);
+    const requestId = idOf(input.requestId),
+      requestedId = targetOf(input);
+    const next = this.parse(input, c.tenant);
+    const fingerprint = createHmac("sha256", this.requestKey())
+      .update(
+        JSON.stringify([
+          "helpdesk-policy-draft-save-v1",
+          c.tenant,
+          c.actor,
+          requestId,
+          requestedId,
+          input.expectedRevision,
+          next.displayName,
+          next.package,
+        ]),
+      )
+      .digest("hex");
+    const [existing] = await tx
+      .select()
+      .from(policyDraftRequests)
+      .where(
+        and(
+          eq(policyDraftRequests.tenantId, c.tenant),
+          eq(policyDraftRequests.actorId, c.actor),
+          eq(policyDraftRequests.requestId, requestId),
+        ),
+      );
+    if (existing) {
+      if (existing.fingerprint !== fingerprint) throw conflict();
+      return {
+        id: existing.draftId,
+        revision: existing.revision,
+        stage: "unlinked" as const,
+        publishable: false as const,
+        reused: true,
+      };
+    }
+    const keys = this.keys(),
+      { row, bundlePayload } = await this.verify(
+        tx,
+        c,
+        next,
+        requestedId,
+        input.expectedRevision,
+        keys,
+      );
     const id = requestedId ?? randomUUID(),
       revision = (row?.revision ?? 0) + 1,
       at = address(c.tenant, id, revision);
