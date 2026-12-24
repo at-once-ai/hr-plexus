@@ -86,6 +86,24 @@ export const decryptRegulation = (
   at: RegulationAddress,
   keys: RecordKeys,
 ) => decrypt(content, at, keys, "helpdesk-regulation-v1");
+// 규정/평가를 서로 다른 목적에 봉인한다. 기존 규정/문의 봉투와 교환할 수 없다.
+export const encryptPolicyBundle = (content: unknown, at: RegulationAddress, keys: RecordKeys) =>
+  encrypt(content, at, keys, "helpdesk-policy-bundle-v1");
+export const decryptPolicyBundle = (
+  content: HelpdeskEnvelope,
+  at: RegulationAddress,
+  keys: RecordKeys,
+) => decrypt(content, at, keys, "helpdesk-policy-bundle-v1");
+export const encryptPolicyEvaluation = (
+  content: unknown,
+  at: RegulationAddress,
+  keys: RecordKeys,
+) => encrypt(content, at, keys, "helpdesk-policy-evaluation-v1");
+export const decryptPolicyEvaluation = (
+  content: HelpdeskEnvelope,
+  at: RegulationAddress,
+  keys: RecordKeys,
+) => decrypt(content, at, keys, "helpdesk-policy-evaluation-v1");
 export const encryptInquiry = (content: unknown, at: RegulationAddress, keys: RecordKeys) =>
   encrypt(content, at, keys, "helpdesk-inquiry-v1");
 export const decryptInquiry = (

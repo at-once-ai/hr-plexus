@@ -194,6 +194,19 @@ function evaluationCase(value: unknown, documents: Document[]): EvaluationCase {
   };
 }
 
+// 보호된 규정 부분의 재검증에도 사용한다. 평가 원문을 함께 복호화할 필요가 없다.
+export function policyBundleContentOf(value: unknown): PackageData["bundle"] {
+  const b = object(value, ["key", "revision", "documents"]);
+  return {
+    key: key(b.key),
+    revision: revision(b.revision),
+    documents: distinct(
+      list(b.documents, POLICY_PACKAGE_LIMITS.documents).map(document),
+      (d) => d.key,
+    ),
+  };
+}
+
 // 이미 메모리에 있는 문자열만 받는다. 실제 파일/HTTP 읽기 전 상한은 A2에서 별도로 검사한다.
 export function parsePolicyPackage(text: string, contextTenantId: string): PolicyPackage {
   if (
@@ -210,15 +223,7 @@ export function parsePolicyPackage(text: string, contextTenantId: string): Polic
   }
   const p = object(raw, ["schemaVersion", "tenantId", "bundle", "evaluation"]);
   if (p.schemaVersion !== 1 || tenant(p.tenantId) !== tenant(contextTenantId)) throw invalid();
-  const b = object(p.bundle, ["key", "revision", "documents"]);
-  const bundle = {
-    key: key(b.key),
-    revision: revision(b.revision),
-    documents: distinct(
-      list(b.documents, POLICY_PACKAGE_LIMITS.documents).map(document),
-      (d) => d.key,
-    ),
-  };
+  const bundle = policyBundleContentOf(p.bundle);
   const e = object(p.evaluation, [
     "key",
     "revision",

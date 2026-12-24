@@ -3,6 +3,7 @@ import { helpdeskKeyDbPath } from "@/config/env";
 import { createDb } from "@/db/client";
 import { withContext } from "@/modules/auth";
 import { inquiries, regulations } from "@/modules/helpdesk";
+import { policyPackageDrafts } from "@/modules/helpdesk/package-drafts";
 
 const [command, tenant, ...extra] = process.argv.slice(2);
 if (
@@ -37,6 +38,12 @@ try {
       const batch = await withContext(db, tenant, { kind: "system" }, (tx) => inquiries.rotate(tx));
       if (!batch.count) break;
     }
+    for (;;) {
+      const batch = await withContext(db, tenant, { kind: "system" }, (tx) =>
+        policyPackageDrafts.rotate(tx),
+      );
+      if (!batch.count) break;
+    }
   }
   const result = await withContext(db, tenant, { kind: "system" }, (tx) =>
     regulations.verifyKeys(tx),
@@ -46,6 +53,12 @@ try {
     inquiries.verifyKeys(tx),
   );
   console.log(`미만료 문의 ${inquiryResult.count}건의 활성 키 검증 통과(원문 출력 없음).`);
+  const packageResult = await withContext(db, tenant, { kind: "system" }, (tx) =>
+    policyPackageDrafts.verifyKeys(tx),
+  );
+  console.log(
+    `연결 전 규정묶음/평가 ${packageResult.count}쌍의 활성 키 검증 통과(원문 출력 없음).`,
+  );
 } catch {
   console.error(
     "규정 키 처리 실패. 이전 키를 보존하고 설정·백업을 확인하세요. 교체는 재시작할 수 있습니다.",
