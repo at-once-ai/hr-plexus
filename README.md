@@ -70,6 +70,7 @@ AI 엔진:   규정 Q&A · 데이터 질의 · 문서 생성 · 보상·인건�
 
 | 날짜 | 구분 | 내용 |
 |---|---|---|
+| 2026-12-24 | PR47 병합·규정 UUID 연결 착수 | 사용자 지시로 mainf74e003 병합·PR46 포함병합 확인. PRD48/[A2a-2 계획](docs/phase-helpdesk-a2a2-links-plan.md) 선반영 후 실제규정초안/문서·조항매핑·소유권보호부터. 아직 게시/UI/실제AI없음·기존DB보존. |
 | 2026-12-24 | A2a-1 초안 저장 기반 로컬완료 | PRD47·[결과/한계](docs/phase-helpdesk-a2a1-storage-plan.md). 연결전초안·규정/평가분리보호·전사HR/불변판/멱등/동일tx감사. 독립보완0/0·438해시고정 집중106/전체881/실제PG136/별도DB build성공. UUID연결/게시/UI/실제AI없음·새PR CI별도. |
 | 2026-12-24 | A2 상세 승인·저장 기반 착수 | PRD v1.30.46·[A2a-1 계획](docs/phase-helpdesk-a2a1-storage-plan.md) 선반영. 전사HR 연결전 초안·규정/평가분리 보호·판/멱등부터. 이번 게시/UI/실제AI없음, 기존DB/계정/교육원본 보존. |
 | 2026-12-24 | PR45 병합·A2 상세 설계 | 사용자 지시로 A1 main7ccf13b 병합·PR 실제전체CI 성공 확인. [규정 가져오기/정답셋 관리 설계안](docs/phase-helpdesk-a2-design-proposal.md) D1~D12 검토 중. 이번 문서만 변경·PRD v1.30.45/제품/DB/AI·요금 유지. |
