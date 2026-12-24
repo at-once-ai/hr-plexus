@@ -16,6 +16,7 @@ import {
   type RegulationContent,
   revisionOf,
 } from "./fields";
+import { requireStandaloneRegulation } from "./package-ownership";
 import { helpdeskDocuments, helpdeskVersions } from "./schema";
 
 type Version = typeof helpdeskVersions.$inferSelect;
@@ -106,6 +107,7 @@ export class Regulations {
     const dates = datesOf(input.effectiveFrom, input.effectiveTo ?? null);
     const documentId =
       input.documentId === undefined ? crypto.randomUUID() : idOf(input.documentId);
+    if (input.documentId !== undefined) await requireStandaloneRegulation(tx, documentId);
     if (input.documentId === undefined && input.expectedRevision !== 0) throw conflict();
     const keys = this.keys();
     return tx.transaction(async (sp) => {
@@ -238,6 +240,7 @@ export class Regulations {
         .from(helpdeskVersions)
         .where(and(eq(helpdeskVersions.tenantId, c.tenant), eq(helpdeskVersions.id, id)));
       if (!row) throw notFound();
+      await requireStandaloneRegulation(sp, row.documentId);
       const [document] = await sp
         .select()
         .from(helpdeskDocuments)

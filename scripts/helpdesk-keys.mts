@@ -4,6 +4,7 @@ import { createDb } from "@/db/client";
 import { withContext } from "@/modules/auth";
 import { inquiries, regulations } from "@/modules/helpdesk";
 import { policyPackageDrafts } from "@/modules/helpdesk/package-drafts";
+import { policyPackageLinks } from "@/modules/helpdesk/package-links";
 
 const [command, tenant, ...extra] = process.argv.slice(2);
 if (
@@ -44,6 +45,12 @@ try {
       );
       if (!batch.count) break;
     }
+    for (;;) {
+      const batch = await withContext(db, tenant, { kind: "system" }, (tx) =>
+        policyPackageLinks.rotate(tx),
+      );
+      if (!batch.count) break;
+    }
   }
   const result = await withContext(db, tenant, { kind: "system" }, (tx) =>
     regulations.verifyKeys(tx),
@@ -59,6 +66,10 @@ try {
   console.log(
     `연결 전 규정묶음/평가 ${packageResult.count}쌍의 활성 키 검증 통과(원문 출력 없음).`,
   );
+  const linksResult = await withContext(db, tenant, { kind: "system" }, (tx) =>
+    policyPackageLinks.verifyKeys(tx),
+  );
+  console.log(`규정 UUID 연결 ${linksResult.count}판의 활성 키 검증 통과(원문 출력 없음).`);
 } catch {
   console.error(
     "규정 키 처리 실패. 이전 키를 보존하고 설정·백업을 확인하세요. 교체는 재시작할 수 있습니다.",

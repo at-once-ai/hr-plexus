@@ -40,6 +40,7 @@ import { helpdeskAnswerPostgresCases } from "./helpdesk-answer-postgres-cases.mj
 import { helpdeskCreditPostgresCases } from "./helpdesk-credit-postgres-cases.mjs";
 import { helpdeskEvidencePostgresCases } from "./helpdesk-evidence-postgres-cases.mjs";
 import { helpdeskInquiryPostgresCases } from "./helpdesk-inquiry-postgres-cases.mjs";
+import { helpdeskLinkPostgresCases } from "./helpdesk-link-postgres-cases.mjs";
 import { helpdeskPackagePostgresCases } from "./helpdesk-package-postgres-cases.mjs";
 import { helpdeskPostgresCases } from "./helpdesk-postgres-cases.mjs";
 import { helpdeskRaceBoundaryPostgresCases } from "./helpdesk-race-boundaries-postgres-cases.mjs";
@@ -124,6 +125,7 @@ try {
   await orgDiagramPostgresCases(db);
   await econtractPostgresCases(db, blockedRace);
   await helpdeskPackagePostgresCases(db, blockedRace);
+  await helpdeskLinkPostgresCases(db, blockedRace);
   await helpdeskInquiryPostgresCases(db, blockedRace);
   await auditTransactionPostgresCases(db);
   await helpdeskRaceBoundaryPostgresCases(db);

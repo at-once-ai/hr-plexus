@@ -1,4 +1,5 @@
 import type { Tx } from "@/db/client";
+import type { policyLinkSets } from "@/modules/helpdesk/link-schema";
 import { policyBundleVersions } from "@/modules/helpdesk/package-schema";
 
 // A2a 저장소 시험 전용 합성자료. 실제 회사 규정/개인정보/교육용 holdout을 쓰지 않는다.
@@ -62,17 +63,21 @@ export function nextSyntheticPolicyPackage(tenantId: string, key = "synthetic-be
   return p;
 }
 
-// 첫 규정봉투 UPDATE 직후 실패를 주입한다. 제품에는 실패 훅을 추가하지 않는다.
-export function afterPolicyBundleUpdate(tx: Tx, interleave: () => Promise<unknown>): Tx {
+// 첫 보호봉투 UPDATE 직후 실패를 주입한다. 제품에는 실패 훅을 추가하지 않는다.
+export function afterPolicyBundleUpdate(
+  tx: Tx,
+  interleave: () => Promise<unknown>,
+  watched: typeof policyBundleVersions | typeof policyLinkSets = policyBundleVersions,
+): Tx {
   return new Proxy(tx, {
     get(target, property) {
       if (property === "transaction")
         return (fn: Parameters<Tx["transaction"]>[0]) =>
-          target.transaction((sp) => fn(afterPolicyBundleUpdate(sp, interleave)));
+          target.transaction((sp) => fn(afterPolicyBundleUpdate(sp, interleave, watched)));
       if (property === "update")
         return (table: Parameters<Tx["update"]>[0]) => {
-          if (table !== policyBundleVersions) return target.update(table);
-          const builder = target.update(policyBundleVersions);
+          if (table !== watched) return target.update(table);
+          const builder = target.update(table as typeof policyBundleVersions);
           return {
             set: (data: Parameters<typeof builder.set>[0]) => {
               const update = builder.set(data);
@@ -83,6 +88,32 @@ export function afterPolicyBundleUpdate(tx: Tx, interleave: () => Promise<unknow
                   return result;
                 },
               };
+            },
+          };
+        };
+      const value = Reflect.get(target, property);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+// 지정한 INSERT만 빠뜨려 DB 완전성 제약을 단독으로 확인한다. 나머지 쓰기는 원본 그대로 실행한다.
+export function withoutInsert(
+  tx: Tx,
+  skipped: (table: unknown, data: Record<string, unknown>) => boolean,
+): Tx {
+  return new Proxy(tx, {
+    get(target, property) {
+      if (property === "transaction")
+        return (fn: Parameters<Tx["transaction"]>[0]) =>
+          target.transaction((sp) => fn(withoutInsert(sp, skipped)));
+      if (property === "insert")
+        return (table: Parameters<Tx["insert"]>[0]) => {
+          const builder = target.insert(table);
+          return {
+            values: async (data: Parameters<typeof builder.values>[0]) => {
+              if (!skipped(table, data as unknown as Record<string, unknown>))
+                return builder.values(data);
             },
           };
         };

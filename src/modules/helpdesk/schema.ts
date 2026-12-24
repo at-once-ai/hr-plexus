@@ -23,6 +23,7 @@ export const helpdeskDocuments = pgTable(
     revision: integer("revision").notNull().default(0),
     createdBy: uuid("created_by").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    writeTransactionId: text("write_transaction_id"),
   },
   (t) => [
     uniqueIndex("helpdesk_documents_tenant_id").on(t.tenantId, t.id),
@@ -48,6 +49,7 @@ export const helpdeskVersions = pgTable(
     publishedAt: timestamp("published_at", { withTimezone: true }),
     stoppedBy: uuid("stopped_by"),
     stoppedAt: timestamp("stopped_at", { withTimezone: true }),
+    writeTransactionId: text("write_transaction_id"),
   },
   (t) => [
     uniqueIndex("helpdesk_versions_tenant_id").on(t.tenantId, t.id),

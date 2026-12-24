@@ -104,6 +104,16 @@ export const decryptPolicyEvaluation = (
   at: RegulationAddress,
   keys: RecordKeys,
 ) => decrypt(content, at, keys, "helpdesk-policy-evaluation-v1");
+export const encryptPolicyLinkManifest = (
+  content: unknown,
+  at: RegulationAddress,
+  keys: RecordKeys,
+) => encrypt(content, at, keys, "helpdesk-policy-links-v1");
+export const decryptPolicyLinkManifest = (
+  content: HelpdeskEnvelope,
+  at: RegulationAddress,
+  keys: RecordKeys,
+) => decrypt(content, at, keys, "helpdesk-policy-links-v1");
 export const encryptInquiry = (content: unknown, at: RegulationAddress, keys: RecordKeys) =>
   encrypt(content, at, keys, "helpdesk-inquiry-v1");
 export const decryptInquiry = (
