@@ -61,7 +61,10 @@ export function WorkspaceDialog({
       }}
       onClose={() => {
         // 개발 모드의 효과 재실행에서 이미 다시 열린 창의 과거 close 이벤트는 무시한다.
-        if (!ref.current?.open) close();
+        if (ref.current?.open) return;
+        // 일부 브라우저는 Escape를 거듭 누르면 취소 차단을 무시하고 닫는다.
+        if (busy) ref.current?.showModal();
+        else close();
       }}
     >
       <header className="workspace-dialog-head">

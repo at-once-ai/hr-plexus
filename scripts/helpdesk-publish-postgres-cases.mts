@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db/client";
 import { recordAudit, removeRole } from "@/modules/auth";
+import { PolicyPackageViews } from "@/modules/helpdesk/package-view";
 import { policyCaseReviews, policyChecks, policyEvents } from "@/modules/helpdesk/publish-schema";
 import { retrieveEvidence } from "@/modules/helpdesk/retrieval";
 import { helpdeskVersions } from "@/modules/helpdesk/schema";
@@ -84,6 +85,26 @@ export async function helpdeskPublishPostgresCases(db: Db, race: Race) {
   assert.deepEqual(await search(c, "교육비"), []);
   assert.equal((await c.state()).published?.review, "review_required");
   console.log("규정게시 PG1 검사·확인·게시/교체/문서중단·직원검색·3표RLS/타회사 통과");
+
+  // 관리 목록의 직접 작성한 SQL을 실제 권한에서 확인한다.
+  const views = new PolicyPackageViews(keys);
+  const list = (tx: Tx) => views.list(tx, { page: 1, filter: "all" });
+  const { items } = await c.hr(list);
+  assert.deepEqual(
+    items.map((i) => [i.revision, i.published?.status, i.published?.review, i.draft]),
+    [[2, "partially_stopped", "review_required", false]],
+  );
+  assert.deepEqual((await other.hr(list)).items, []);
+  for (const role of ["a1", "hrSales", "admin", "exec"] as const)
+    await assert.rejects(c.as(role, list), { code: "NOT_FOUND" });
+  const shown = await c.hr((tx) => views.state(tx, c.draftId()));
+  assert.deepEqual(
+    shown.published?.documents.map((d) => d.title),
+    ["합성 휴게 참고"],
+  );
+  const law = await c.as("a1", (tx) => retrieveEvidence(tx, "휴게시간", keys));
+  assert.equal(law.sources[0].reference?.applicability, "시험 조건에서만 참고");
+  console.log("규정게시 PG9 관리목록/상태 SQL·역할/타회사 거부·직원 출처표시 통과");
 
   const same = await fresh();
   await same.ready();
@@ -251,6 +272,6 @@ export async function helpdeskPublishPostgresCases(db: Db, race: Race) {
   await raw.publish();
   assert.equal(await published(raw), 2);
   console.log(
-    "규정게시 PG7 직접SQL 확인누락/감사누락/상태불일치/사건겹침 각각정확원인거부 통과(신규8종/실제잠금경합6종)",
+    "규정게시 PG7 직접SQL 확인누락/감사누락/상태불일치/사건겹침 각각정확원인거부 통과(신규9종/실제잠금경합6종)",
   );
 }

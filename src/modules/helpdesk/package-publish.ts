@@ -139,7 +139,7 @@ async function publishedVersions(tx: Tx, c: Scope, id: string) {
 const effective = (v: Pick<Version, "effectiveFrom" | "effectiveTo">, today: string) =>
   v.effectiveFrom <= today && (v.effectiveTo === null || v.effectiveTo >= today);
 
-// 전사HR 내부 서비스다. HTTP/화면에는 아직 연결하지 않는다.
+// 전사HR 전용 서비스다. 조회 화면용 묶음은 package-view.ts가 만든다.
 export class PolicyPackagePublisher {
   private readonly drafts: PolicyPackageDrafts;
   private readonly links: PolicyPackageLinks;

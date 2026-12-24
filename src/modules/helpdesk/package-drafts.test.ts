@@ -60,9 +60,20 @@ test("미리보기는 저장/감사0, 연결 전 초안은 규정과 평가를 �
   const c = await fresh();
   const before = await t.db.select().from(auditLogs).where(eq(auditLogs.tenantId, c.tenantId));
   const preview = await c.as("hrAll", (tx) =>
-    service.preview(tx, { displayName: c.input.displayName, packageJson: c.input.packageJson }),
+    service.preview(tx, {
+      displayName: c.input.displayName,
+      packageJson: c.input.packageJson,
+      draftId: null,
+      expectedRevision: 0,
+    }),
   );
-  expect(preview).toMatchObject({ documents: 1, cases: 1, stage: "unlinked", publishable: false });
+  expect(preview).toEqual({
+    displayName: "합성 복지 묶음",
+    revision: 1,
+    purpose: "holdout",
+    documents: [{ kind: "company", title: "합성 전용 교육지원", clauses: 1, change: "added" }],
+    cases: [{ question: "합성 교육비 한도는요?", change: "added" }],
+  });
   expect(
     await t.db.select().from(policyDrafts).where(eq(policyDrafts.tenantId, c.tenantId)),
   ).toEqual([]);

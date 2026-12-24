@@ -720,14 +720,14 @@ test.each([
       p.evaluation.key = "other";
     },
   ],
-] as const)("%s는 새버전/별도자료 없이 교체할 수 없다", (_, mutate) => {
+] as const)("%s는 새버전/별도자료 없이 교체할 수 없다", (name, mutate) => {
   const before = parse(sample());
   const raw = sample();
   mutate(raw);
   const after = parse(raw);
   expect(() =>
     planPolicyPackageUpdate(before, after, publication(before), publication(after)),
-  ).toThrow(/버전/);
+  ).toThrow(name.endsWith("같은판수정") ? /덮어쓸 수 없습니다/ : /key 또는 정답셋 용도가 다릅니다/);
 });
 test("묶음/평가 버전 후퇴·타회사 변경을 거부한다", () => {
   const older = parse(sample());

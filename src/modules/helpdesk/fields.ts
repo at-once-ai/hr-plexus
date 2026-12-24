@@ -16,6 +16,16 @@ export const notFound = () =>
 export const conflict = () =>
   new HelpdeskError("CONFLICT", "규정이 변경되었습니다. 다시 조회한 뒤 처리하세요.");
 
+// 오류에 입력 원문을 넣지 않고 어느 항목의 어느 칸인지만 앞에 붙인다.
+export function at<T>(place: string, fn: () => T): T {
+  try {
+    return fn();
+  } catch (error) {
+    if (!(error instanceof HelpdeskError)) throw error;
+    const nested = /^[가-힣0-9 ›]+: /.test(error.message);
+    throw new HelpdeskError(error.code, `${place}${nested ? " › " : ": "}${error.message}`);
+  }
+}
 export function idOf(value: unknown) {
   if (typeof value !== "string" || !UUID.test(value)) throw notFound();
   return value.toLowerCase();
@@ -38,10 +48,34 @@ export function plainText(value: unknown, max: number, multiline = false) {
   return text;
 }
 export type ClauseInput = { name: string; body: string };
+// 묶음에서 만든 규정판에만 있다. 직원이 원문과 함께 확인할 출처이며 모델 입력에는 넣지 않는다.
+export type RegulationReference = {
+  kind: "company" | "law_reference";
+  source: string;
+  reviewedOn: string | null;
+  applicability: string;
+};
 export type RegulationContent = {
   title: string;
   clauses: { id: string; name: string; body: string }[];
+  reference?: RegulationReference;
 };
+function referenceOf(value: unknown): RegulationReference {
+  const r = value as Record<string, unknown> | null;
+  if (
+    !r ||
+    typeof r !== "object" ||
+    Object.keys(r).length !== 4 ||
+    (r.kind !== "company" && r.kind !== "law_reference") ||
+    (r.reviewedOn !== null && !isCalendarDate(r.reviewedOn))
+  )
+    throw new HelpdeskError("INPUT", "규정 출처 정보를 확인하세요.");
+  const source = r.source === "" ? "" : plainText(r.source, 1000);
+  const applicability = r.applicability === "" ? "" : plainText(r.applicability, 2000, true);
+  if (r.kind === "law_reference" && (!source || !applicability || r.reviewedOn === null))
+    throw new HelpdeskError("INPUT", "법령 참고자료의 출처 정보를 확인하세요.");
+  return { kind: r.kind, source, reviewedOn: r.reviewedOn as string | null, applicability };
+}
 export function contentOf(value: unknown): RegulationContent {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new HelpdeskError("INPUT", "규정 내용과 조항을 확인하세요.");
@@ -67,7 +101,9 @@ export function contentOf(value: unknown): RegulationContent {
       body: plainText(clause.body, HELP_DESK_LIMITS.body, true),
     };
   });
-  return { title, clauses };
+  return input.reference === undefined
+    ? { title, clauses }
+    : { title, clauses, reference: referenceOf(input.reference) };
 }
 export function datesOf(from: unknown, to: unknown) {
   if (

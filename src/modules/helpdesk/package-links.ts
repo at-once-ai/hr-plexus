@@ -71,6 +71,13 @@ function meta(d: Doc) {
     effectiveTo: d.effectiveTo,
   };
 }
+// 직원이 읽을 수 있는 규정판에 함께 봉인하는 출처다. 안정key와 묶음 식별정보는 넣지 않는다.
+const referenceOf = (d: Doc) => ({
+  kind: d.kind,
+  source: d.source,
+  reviewedOn: d.reviewedOn,
+  applicability: d.applicability,
+});
 async function scope(tx: Tx, keyTool = false) {
   await lockTimeline(tx);
   if (keyTool && (await currentActor(tx))?.kind !== "system") throw notFound();
@@ -280,7 +287,7 @@ export class PolicyPackageLinks {
           { tenant: row.tenantId, document: d.documentId, version: d.versionId },
           keys,
         );
-        exact(raw, ["title", "clauses"]);
+        exact(raw, ["title", "clauses", "reference"]);
         const content = contentOf(raw);
         const expected = {
           title: source.title,
@@ -289,6 +296,7 @@ export class PolicyPackageLinks {
             name: c.name,
             body: c.body,
           })),
+          reference: referenceOf(source),
         };
         if (JSON.stringify(content) !== JSON.stringify(expected)) throw protectedError();
         for (const [i, c] of d.clauses.entries()) {
@@ -401,7 +409,7 @@ export class PolicyPackageLinks {
           clauseCount: clauses.length,
           createdBy: c.actor,
           sealed: encryptRegulation(
-            { title: source.title, clauses },
+            { title: source.title, clauses, reference: referenceOf(source) },
             { tenant: c.tenant, document: owner.documentId, version: versionId },
             keys,
           ),

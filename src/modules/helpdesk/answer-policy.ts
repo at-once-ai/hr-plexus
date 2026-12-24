@@ -1,4 +1,4 @@
-import { HelpdeskError, plainText } from "./fields";
+import { HelpdeskError, plainText, type RegulationReference } from "./fields";
 
 export type Source = {
   clauseId: string;
@@ -9,6 +9,7 @@ export type Source = {
   title: string;
   name: string;
   body: string;
+  reference?: RegulationReference;
 };
 export type HoldReason =
   | "personal_data"

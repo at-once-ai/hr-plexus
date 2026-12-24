@@ -211,11 +211,15 @@ export class Regulations {
       .limit(HELP_DESK_LIMITS.pageSize + 1)
       .offset((page - 1) * HELP_DESK_LIMITS.pageSize);
     const keys = this.keys();
-    const items = rows.slice(0, HELP_DESK_LIMITS.pageSize).map(({ row, revision }) => ({
-      ...metadata(row, revision),
-      title: decode(row, keys).title,
-      clauseCount: row.clauseCount,
-    }));
+    const items = rows.slice(0, HELP_DESK_LIMITS.pageSize).map(({ row, revision }) => {
+      const content = decode(row, keys);
+      return {
+        ...metadata(row, revision),
+        title: content.title,
+        kind: content.reference?.kind ?? null,
+        clauseCount: row.clauseCount,
+      };
+    });
     await recordAudit(tx, {
       action: "helpdesk.regulation.list",
       targetType: "regulation",

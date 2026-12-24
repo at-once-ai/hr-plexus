@@ -6,6 +6,9 @@ import {
   HelpdeskError,
   helpdeskCredits,
   inquiries,
+  policyPackageDrafts,
+  policyPackagePublisher,
+  policyPackageViews,
   regulations,
   withHelpdeskSession,
 } from "@/modules/helpdesk";
@@ -28,6 +31,25 @@ const fields: Record<string, readonly string[]> = {
   "resolve-inquiry": ["id", "expectedRevision", "answer"],
   credits: [],
   limit: ["limit", "expectedRevision"],
+  packages: ["page", "filter"],
+  "package-state": ["draftId"],
+  "read-package": ["draftId", "revision"],
+  "package-history": ["draftId", "page"],
+  "edit-package": ["draftId"],
+  "package-cases": ["draftId"],
+  "read-package-case": ["draftId", "revision", "caseId"],
+  "preview-package": ["displayName", "packageJson", "draftId", "expectedRevision"],
+  "save-package": ["displayName", "packageJson", "draftId", "expectedRevision", "requestId"],
+  "check-package": ["draftId", "expectedRevision", "expectedSeq", "requestId"],
+  "confirm-package-case": ["draftId", "expectedRevision", "expectedSeq", "caseId"],
+  "publish-package": ["draftId", "expectedRevision", "expectedSeq", "requestId"],
+  "stop-package": ["draftId", "documentId", "expectedSeq", "requestId"],
+};
+// 패키지 문자열은 JSON 안에서 이스케이프돼 커지므로 요청 상한을 따로 둔다. 풀어 낸 뒤 1MiB를 다시 검사한다.
+const limits: Record<string, number> = {
+  draft: 2 * 1024 * 1024,
+  "preview-package": 8 * 1024 * 1024,
+  "save-package": 8 * 1024 * 1024,
 };
 export async function POST(
   request: Request,
@@ -52,7 +74,7 @@ export async function POST(
     const input = await readHelpdeskJson(
       request,
       fields[operation],
-      operation === "draft" ? 2 * 1024 * 1024 : 16 * 1024,
+      limits[operation] ?? 16 * 1024,
     );
     const text = (name: string) => {
       if (typeof input[name] !== "string")
@@ -69,6 +91,18 @@ export async function POST(
         throw new HelpdeskError("INPUT", "선택값을 확인하세요.");
       return input[name] === true;
     };
+    const nullableText = (name: string) => (input[name] === null ? null : text(name));
+    const target = () => ({
+      draftId: text("draftId"),
+      expectedRevision: number("expectedRevision"),
+      expectedSeq: number("expectedSeq"),
+    });
+    const draftInput = () => ({
+      displayName: text("displayName"),
+      packageJson: text("packageJson"),
+      draftId: nullableText("draftId"),
+      expectedRevision: number("expectedRevision"),
+    });
     const db = getDb();
     const token = await sessionToken();
     if (!token) throw new AuthError("LOGIN_FAILED", "로그인을 다시 확인하세요.");
@@ -137,6 +171,48 @@ export async function POST(
             return helpdeskCredits.setLimit(tx, {
               limit: number("limit"),
               expectedRevision: number("expectedRevision"),
+            });
+          case "packages":
+            return policyPackageViews.list(tx, { page: number("page"), filter: text("filter") });
+          case "package-state":
+            return policyPackageViews.state(tx, text("draftId"));
+          case "read-package":
+            return policyPackageViews.bundle(tx, text("draftId"), number("revision"));
+          case "package-history":
+            return policyPackageViews.history(tx, text("draftId"), number("page"));
+          case "edit-package":
+            return policyPackageViews.edit(tx, text("draftId"));
+          case "package-cases":
+            return policyPackageViews.cases(tx, text("draftId"));
+          case "read-package-case":
+            return policyPackageViews.readCase(
+              tx,
+              text("draftId"),
+              number("revision"),
+              text("caseId"),
+            );
+          case "preview-package":
+            return policyPackageDrafts.preview(tx, draftInput());
+          case "save-package":
+            return policyPackageDrafts.saveDraft(tx, {
+              ...draftInput(),
+              requestId: text("requestId"),
+            });
+          case "check-package":
+            return policyPackageViews.check(tx, { ...target(), requestId: text("requestId") });
+          case "confirm-package-case":
+            return policyPackagePublisher.confirmCase(tx, { ...target(), caseId: text("caseId") });
+          case "publish-package":
+            return policyPackagePublisher.publish(tx, {
+              ...target(),
+              requestId: text("requestId"),
+            });
+          case "stop-package":
+            return policyPackagePublisher.stop(tx, {
+              draftId: text("draftId"),
+              documentId: nullableText("documentId"),
+              expectedSeq: number("expectedSeq"),
+              requestId: text("requestId"),
             });
           default:
             throw new HelpdeskError("INPUT", "처리 종류를 확인하세요.");
