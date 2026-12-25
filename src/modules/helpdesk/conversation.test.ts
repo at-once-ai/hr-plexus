@@ -430,3 +430,29 @@ test("목록이 여럿이어도 한 번에 보여 주는 조항은 모두 20개�
     )[0],
   ).toMatchObject({ status: "answer", sources: [picked] });
 });
+
+test("이어받은 앞 질문은 필요한 하나만 따로 두고, 보류하거나 이어받지 않은 질문에는 붙이지 않는다", () => {
+  const previous = ["식대는 얼마인가요?", "교육비 알려줘"];
+  expect(plans(turn("그럼 신청은요?", { previous }))[0]).toMatchObject({
+    question: "그럼 신청은요",
+    context: "교육비 알려줘",
+  });
+  // 주제를 바꿔도 앞 질문은 가리키는 말을 풀 때만 쓰고, 근거는 새 주제의 조항뿐이다.
+  expect(plans(turn("그럼 식대는요?", { previous }))[0]).toMatchObject({
+    status: "answer",
+    context: "교육비 알려줘",
+    sources: [meal],
+  });
+  expect(plans(turn("식대는 얼마인가요?", { previous }))[0].context).toBeUndefined();
+  for (const [before, question] of [
+    ["내 급여 얼마야", "그럼 지난달은요?"],
+    ["식대 안 주면", "그러면 위법인가요?"],
+  ])
+    expect(plans(turn(question, { previous: [before] }))[0], question).toMatchObject({
+      status: "withheld",
+      sources: [],
+    });
+  expect(
+    plans(turn("그럼 지난달은요?", { previous: ["내 급여 얼마야"] }))[0].context,
+  ).toBeUndefined();
+});

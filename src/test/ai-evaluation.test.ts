@@ -286,6 +286,8 @@ test("채점은 틀린 답과 답하지 않은 것을 구분한다", () => {
   expect(said(meal, "식대는 월 30만원입니다.", "식대")).toMatchObject({
     outcome: "rejected",
     code: "number",
+    answer: null,
+    discarded: expect.stringContaining("월 30만원"),
   });
   expect(grade(meal.item, none, meal.issues).outcome).toBe("missed");
   expect(grade(absent.item, none, absent.issues).outcome).toBe("correct");
