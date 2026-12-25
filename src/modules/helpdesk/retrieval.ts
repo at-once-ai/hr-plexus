@@ -9,11 +9,8 @@ import { decryptRegulation } from "./crypto";
 import { contentOf, HelpdeskError, notFound } from "./fields";
 import { helpdeskVersions } from "./schema";
 
-export async function retrieveEvidence(
-  tx: Tx,
-  question: string,
-  keySource: () => RecordKeys = helpdeskKeys,
-) {
+// 직원이 지금 볼 수 있는 게시 조항 전체. 상한을 넘으면 일부만 쓰지 않고 넘었다고 알린다.
+export async function loadEvidence(tx: Tx, keySource: () => RecordKeys = helpdeskKeys) {
   await lockTimeline(tx);
   await requireSubscribed(tx, "hr_ops");
   const context = await tx.execute(
@@ -33,62 +30,68 @@ export async function retrieveEvidence(
     )
     .orderBy(asc(helpdeskVersions.id))
     .limit(51);
-  let result: { sources: Source[]; reason: HoldReason | null; relatedSources: Source[] };
-  if (rows.length > 50) result = { sources: [], reason: "search_capacity", relatedSources: [] };
-  else {
-    const sources: Source[] = [];
-    const keys = rows.length ? keySource() : null;
-    let bytes = 0;
-    let exceeded = false;
-    for (const row of rows) {
-      let content: ReturnType<typeof contentOf>;
-      try {
-        content = contentOf(
-          decryptRegulation(
-            row.sealed,
-            { tenant: c.tenant, document: row.documentId, version: row.id },
-            keys as RecordKeys,
-          ),
-        );
-      } catch {
-        throw new HelpdeskError("CRYPTO", "규정 보호 정보를 처리할 수 없습니다.");
-      }
-      if (content.clauses.length !== row.clauseCount)
-        throw new HelpdeskError("CRYPTO", "규정 보호 정보를 처리할 수 없습니다.");
-      bytes += Buffer.byteLength(JSON.stringify(content), "utf8");
-      if (bytes > 4 * 1024 * 1024) {
-        exceeded = true;
-        break;
-      }
-      for (const clause of content.clauses)
-        sources.push({
-          clauseId: clause.id,
-          versionId: row.id,
-          documentId: row.documentId,
-          number: row.number,
-          effectiveFrom: row.effectiveFrom,
-          title: content.title,
-          name: clause.name,
-          body: clause.body,
-          ...(content.reference ? { reference: content.reference } : {}),
-        });
+  if (rows.length > 50) return { sources: [], exceeded: true, documents: rows.length };
+  const sources: Source[] = [];
+  const keys = rows.length ? keySource() : null;
+  let bytes = 0;
+  let exceeded = false;
+  for (const row of rows) {
+    let content: ReturnType<typeof contentOf>;
+    try {
+      content = contentOf(
+        decryptRegulation(
+          row.sealed,
+          { tenant: c.tenant, document: row.documentId, version: row.id },
+          keys as RecordKeys,
+        ),
+      );
+    } catch {
+      throw new HelpdeskError("CRYPTO", "규정 보호 정보를 처리할 수 없습니다.");
     }
-    const selected = exceeded
-      ? { sources: [], reason: "search_capacity" as const }
-      : selectEvidence(question, sources);
-    result = {
-      ...selected,
-      relatedSources:
-        !exceeded &&
-        (selected.reason === "conflicting_evidence" || selected.reason === "search_capacity")
-          ? relatedEvidence(question, sources)
-          : [],
-    };
+    if (content.clauses.length !== row.clauseCount)
+      throw new HelpdeskError("CRYPTO", "규정 보호 정보를 처리할 수 없습니다.");
+    bytes += Buffer.byteLength(JSON.stringify(content), "utf8");
+    if (bytes > 4 * 1024 * 1024) {
+      exceeded = true;
+      break;
+    }
+    for (const clause of content.clauses)
+      sources.push({
+        clauseId: clause.id,
+        versionId: row.id,
+        documentId: row.documentId,
+        number: row.number,
+        effectiveFrom: row.effectiveFrom,
+        title: content.title,
+        name: clause.name,
+        body: clause.body,
+        ...(content.reference ? { reference: content.reference } : {}),
+      });
   }
+  return { sources: exceeded ? [] : sources, exceeded, documents: rows.length };
+}
+
+export async function retrieveEvidence(
+  tx: Tx,
+  question: string,
+  keySource: () => RecordKeys = helpdeskKeys,
+) {
+  const { sources, exceeded, documents } = await loadEvidence(tx, keySource);
+  const selected: { sources: Source[]; reason: HoldReason | null } = exceeded
+    ? { sources: [], reason: "search_capacity" }
+    : selectEvidence(question, sources);
+  const result = {
+    ...selected,
+    relatedSources:
+      !exceeded &&
+      (selected.reason === "conflicting_evidence" || selected.reason === "search_capacity")
+        ? relatedEvidence(question, sources)
+        : [],
+  };
   await recordAudit(tx, {
     action: "helpdesk.answer.search",
     detail: {
-      documents: rows.length,
+      documents,
       selected: result.sources.length,
       result: result.reason ?? "selected",
     },

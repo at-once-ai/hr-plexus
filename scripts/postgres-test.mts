@@ -38,6 +38,7 @@ import { auditTransactionPostgresCases } from "./audit-transaction-postgres-case
 import { econtractPostgresCases } from "./econtract-postgres-cases.mjs";
 import { functionSearchPathPostgresCases } from "./function-search-path-postgres-cases.mjs";
 import { helpdeskAnswerPostgresCases } from "./helpdesk-answer-postgres-cases.mjs";
+import { helpdeskConversationPostgresCases } from "./helpdesk-conversation-postgres-cases.mjs";
 import { helpdeskCreditPostgresCases } from "./helpdesk-credit-postgres-cases.mjs";
 import { helpdeskEvidencePostgresCases } from "./helpdesk-evidence-postgres-cases.mjs";
 import { helpdeskInquiryPostgresCases } from "./helpdesk-inquiry-postgres-cases.mjs";
@@ -130,6 +131,7 @@ try {
   await helpdeskPackagePostgresCases(db, blockedRace);
   await helpdeskLinkPostgresCases(db, blockedRace);
   await helpdeskPublishPostgresCases(db, blockedRace);
+  await helpdeskConversationPostgresCases(db);
   await helpdeskInquiryPostgresCases(db, blockedRace);
   await auditTransactionPostgresCases(db);
   await helpdeskRaceBoundaryPostgresCases(db);

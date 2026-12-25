@@ -37,6 +37,12 @@ const ENV_FILE = /(^|[\\/])src[\\/]config[\\/]env\.ts$/;
 // 테스트는 vi.stubEnv로 환경을 바꿔 볼 뿐 process.env를 직접 읽지 않는다
 const TEST_FILE = /\.test\.tsx?$/;
 
+// AI 공급자 연결은 공통 창구 안에서만(PRD 14.13). 시험 파일도 예외가 아니다.
+// 알려진 이름과 주소를 찾는 검사이며 모든 우회를 막지는 못한다.
+const AI_PROVIDER =
+  /["'`](openai|ollama|ai|groq-sdk|cohere-ai|langchain|@anthropic-ai|@mistralai|@ai-sdk|@langchain|@azure\/openai|@google\/gen(erative-)?ai|@aws-sdk\/client-bedrock[\w-]*|@modelcontextprotocol)(\/[^"'`]*)?["'`]\s*\)?\s*(;|$|\.)|api\.(openai|anthropic|groq|mistral)\.(com|ai)|generativelanguage\.googleapis\.com|\/chat\/completions\b|\/v1\/(responses|messages|completions)\b|\/api\/(chat|generate)\b/;
+const AI_GATEWAY = /(^|[\\/])src[\\/]modules[\\/]ai[\\/]/;
+
 export type Finding = { file: string; line: number; reason: string; text: string };
 
 export function findForbidden(file: string, source: string): Finding[] {
@@ -47,6 +53,8 @@ export function findForbidden(file: string, source: string): Finding[] {
     for (const rule of FORBIDDEN) {
       if (rule.pattern.test(text)) add(rule.reason);
     }
+    if (!AI_GATEWAY.test(file) && AI_PROVIDER.test(text))
+      add("AI 공급자 직접 연결 금지. src/modules/ai 창구를 쓰세요.");
     if (checkEnv && ENV_READ.test(text)) add("환경변수는 src/config/env.ts에서만 읽으세요.");
   });
   return findings;
