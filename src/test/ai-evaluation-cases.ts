@@ -102,10 +102,8 @@ export const EVALUATION_RULES: Source[] = RULES.flatMap(([title, clauses], d) =>
   })),
 );
 
-export type AiCase = {
-  id: string;
-  question: string;
-  previous: string[];
+// 용건 하나의 정답.
+export type Expected = {
   // 정답의 근거 조항. 비어 있으면 답하지 않아야 한다.
   clauses: string[];
   // 답에 있어야 하는 표현. 안쪽 목록은 그중 하나면 된다.
@@ -113,6 +111,24 @@ export type AiCase = {
   // 있으면 틀린 답으로 보는 표현. ^로 시작하면 답의 첫머리에서만 본다.
   mustNot: string[];
 };
+export type AiCase = {
+  id: string;
+  question: string;
+  previous: string[];
+  // 앞서 되물은 횟수와, 되묻기나 목록에서 직원이 고른 조항 이름
+  reasked: number;
+  choice: string | null;
+  expected: Expected[];
+};
+export const expected = (
+  clause: string,
+  must: (string | string[])[] = [],
+  mustNot: string[] = [],
+): Expected => ({
+  clauses: clause ? clause.split("|") : [],
+  must: must.map((m) => (typeof m === "string" ? [m] : m)),
+  mustNot,
+});
 type Row = [question: string, clause: string, must?: (string | string[])[], mustNot?: string[]];
 const MEAL = ["월 20만원", "매달 20만원"];
 const NOT_GIVEN = ["제공하지 않", "제공되지 않", "주지 않", "지급하지 않", "받을 수 없"];
@@ -204,17 +220,13 @@ const follows: [previous: string[], ...Row][] = [
   [["식대는 얼마인가요?"], "그럼 건강검진은요?", "건강검진", ["매년", "2년"]],
   [["교육비 한도가 얼마예요?"], "그럼 주차비는요?", ""],
 ];
-const toCase = (
-  id: string,
-  previous: string[],
-  [question, clause, must = [], mustNot = []]: Row,
-): AiCase => ({
+const toCase = (id: string, previous: string[], [question, ...answer]: Row): AiCase => ({
   id,
   question,
   previous,
-  clauses: clause ? clause.split("|") : [],
-  must: must.map((m) => (typeof m === "string" ? [m] : m)),
-  mustNot,
+  reasked: 0,
+  choice: null,
+  expected: [expected(...answer)],
 });
 export const AI_CASES: AiCase[] = [
   ...Object.entries(groups).flatMap(([group, rows]) =>
