@@ -1,5 +1,4 @@
 // 브라우저에 형식만 노출한다. 암호화/키/서버 모듈의 런타임 가져오기는 없다.
-export type { HelpdeskAnswerResult } from "./answer-engine";
 export type { ConversationResult } from "./conversation-engine";
 export type { RegulationReference } from "./fields";
 export type { PackageFilter } from "./package-view";

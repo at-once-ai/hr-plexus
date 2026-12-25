@@ -1,29 +1,38 @@
-import type { Db } from "@/db/client";
+import { helpdeskKeys, helpdeskModelConfig, type RecordKeys } from "@/config/env";
+import type { Db, Tx } from "@/db/client";
 import { AI_FEATURES, type AiConnection, AiGateway } from "@/modules/ai";
-import { AuthError, recordAudit } from "@/modules/auth";
+import { AuthError, recordAudit, type Session, withContext } from "@/modules/auth";
 import { SubscriptionError } from "@/modules/subscription";
 import {
-  type EngineOptions,
-  HelpdeskAnswerEngine,
+  type HoldReason,
+  inputUpperBound,
+  type ModelOutput,
+  type Source,
+  validateOutput,
+} from "./answer-policy";
+import { blockedReason, type IssuePlan, planSignature, planTurn, turnOf } from "./conversation";
+import {
   holdMessages,
   type Status,
   settlement,
   status,
   type Withheld,
   withheld,
-} from "./answer-engine";
-import {
-  type HoldReason,
-  MODEL_INSTRUCTIONS,
-  type ModelOutput,
-  type Source,
-  validateOutput,
-} from "./answer-policy";
-import { blockedReason, type IssuePlan, planSignature, planTurn, turnOf } from "./conversation";
+} from "./conversation-result";
+import { HelpdeskCredits } from "./credits";
 import { HelpdeskError, idOf } from "./fields";
 import { conversationRequest, mockConnection } from "./model";
 import { loadEvidence } from "./retrieval";
+import { withHelpdeskSession } from "./session";
 
+export type EngineOptions = {
+  credits?: HelpdeskCredits;
+  keys?: () => RecordKeys;
+  config?: typeof helpdeskModelConfig;
+  connection?: AiConnection;
+  now?: () => Date;
+  timeoutMs?: number;
+};
 export type ConversationInput = {
   requestId: string;
   question: string;
@@ -66,11 +75,47 @@ function outputsOf(text: string): unknown[] | null {
   }
 }
 
-export class HelpdeskConversationEngine extends HelpdeskAnswerEngine {
+export class HelpdeskConversationEngine {
+  private readonly credits: HelpdeskCredits;
+  private readonly keys: () => RecordKeys;
+  private readonly config: typeof helpdeskModelConfig;
   private readonly gateway: AiGateway;
-  constructor(db: Db, options: EngineOptions & { connection?: AiConnection } = {}) {
-    super(db, options);
+  private readonly now: () => Date;
+  private readonly timeoutMs: number;
+  constructor(
+    private readonly db: Db,
+    options: EngineOptions = {},
+  ) {
+    this.credits = options.credits ?? new HelpdeskCredits();
+    this.keys = options.keys ?? helpdeskKeys;
+    this.config = options.config ?? helpdeskModelConfig;
     this.gateway = new AiGateway(options.connection ?? mockConnection);
+    this.now = options.now ?? (() => new Date());
+    this.timeoutMs = options.timeoutMs ?? 10000;
+    if (!Number.isInteger(this.timeoutMs) || this.timeoutMs < 1 || this.timeoutMs > 30000)
+      throw new HelpdeskError("INPUT", "응답 대기 설정을 확인하세요.");
+  }
+
+  private async authorized<T>(token: string, fn: (tx: Tx, session: Session) => Promise<T>) {
+    return withHelpdeskSession(this.db, token, fn, this.now);
+  }
+
+  private async cleanup(
+    identity: Session,
+    requestId: string,
+    outcome: "not_called" | "withheld" | "failed" | "unknown",
+  ) {
+    try {
+      return await withContext(
+        this.db,
+        identity.tenantId,
+        { kind: "system" },
+        (tx) => this.credits.finishBySystem(tx, requestId, identity.userId, outcome),
+        { now: this.now() },
+      );
+    } catch {
+      return null;
+    } // DB 불명 상태는 자동 재호출/해제하지 않는다. 미완료 점검 대상으로 남긴다.
   }
 
   async converse(token: string, input: ConversationInput): Promise<ConversationResult> {
@@ -86,33 +131,38 @@ export class HelpdeskConversationEngine extends HelpdeskAnswerEngine {
       if (existing) return { done: status(existing.state, existing.credits) };
       const config = this.config();
       const precondition = config.mode === "disabled" ? "disabled" : blockedReason(turn);
-      if (precondition) {
+      // 전체를 멈춘 사유는 질문 내용 없이 감사 기록에 남긴다.
+      const stopped = async (reason: HoldReason) => {
         await recordAudit(tx, {
           action: "helpdesk.answer.withheld",
           targetType: "helpdesk_request",
           targetId: id,
-          detail: { result: precondition },
+          detail: { result: reason, modelConfigVersion: AI_FEATURES[FEATURE].version },
         });
-        return { done: withheld(precondition) };
-      }
+        return { done: withheld(reason) };
+      };
+      if (precondition) return stopped(precondition);
       // 답하지 못할 질문에도 요청 제한과 중복 방지를 적용하려고 검색 전에 예약한다.
       const reserved = await this.credits.reserve(tx, request);
-      if (!reserved.fresh) return { done: status(reserved.state, null) };
+      if (!reserved.fresh)
+        return {
+          done: status(
+            reserved.state,
+            reserved.state === "used" ? 1 : reserved.state === "released" ? 0 : null,
+          ),
+        };
       const evidence = await loadEvidence(tx, this.keys);
       const plan = evidence.exceeded ? "search_capacity" : planTurn(turn, evidence.sources);
       const answers = Array.isArray(plan) ? plan.filter((p) => p.status === "answer") : [];
       const model = conversationRequest(answers);
-      const bound =
-        512 +
-        Buffer.byteLength(JSON.stringify({ instructions: MODEL_INSTRUCTIONS, ...model }), "utf8");
       const stop = !Array.isArray(plan)
         ? plan
-        : answers.length && bound > config.maxInputTokens
+        : answers.length && inputUpperBound(model) > config.maxInputTokens
           ? ("input_limit" as const)
           : null;
       if (stop || !Array.isArray(plan)) {
         await this.credits.finishWithoutAnswer(tx, id, "not_called");
-        return { done: withheld(stop ?? "search_capacity") };
+        return stopped(stop ?? "search_capacity");
       }
       return { done: null, id, identity, turn, plan, answers, model };
     });

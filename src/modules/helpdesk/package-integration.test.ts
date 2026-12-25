@@ -5,10 +5,10 @@ import { login, withContext } from "@/modules/auth";
 import { PASSWORD, TODAY } from "@/test/auth-fixture";
 import { createTestDb } from "@/test/db";
 import { publishablePackage, setupPolicyCompany } from "@/test/policy-publish-fixture";
-import { HelpdeskAnswerEngine } from "./answer-engine";
+import { SingleQuestionEngine, type TestModel } from "@/test/single-question";
 import { helpdeskCreditBudget } from "./credit-schema";
 import { HelpdeskCredits } from "./credits";
-import { type HelpdeskModel, MockHelpdeskModel, type ModelRequest } from "./model";
+import { MockHelpdeskModel, type ModelRequest } from "./model";
 import { Regulations } from "./regulations";
 
 // A2c: 저장부터 직원 답변까지 이어 붙인 상태를 실제 DB에서 확인한다. mock이며 AI 품질 시험이 아니다.
@@ -39,7 +39,7 @@ type Company = Awaited<ReturnType<typeof fresh>>;
 // 직원으로 로그인해 묻는다. during은 모델이 답을 만드는 동안 실행된다.
 async function employee(c: Company, during: () => Promise<unknown> = async () => {}) {
   const requests: ModelRequest[] = [];
-  const model: HelpdeskModel = {
+  const model: TestModel = {
     kind: "mock",
     generate: async (request, signal) => {
       requests.push(request);
@@ -48,7 +48,7 @@ async function employee(c: Company, during: () => Promise<unknown> = async () =>
     },
   };
   const { token } = await login(t.db, { email: c.email("a1"), password: PASSWORD }, { now: now() });
-  const engine = new HelpdeskAnswerEngine(t.db, {
+  const engine = new SingleQuestionEngine(t.db, {
     credits,
     keys,
     now,
@@ -98,8 +98,8 @@ test("법령 참고와 회사 규정의 본문이 다르면 적용 순위를 정
   await c.publish();
   const user = await employee(c);
   const result = await user.ask("휴게시간");
-  if (result.kind !== "evidence") throw new Error(`원문 안내가 아님: ${result.kind}`);
-  expect(result).toMatchObject({ reason: "conflicting_evidence", credits: 0 });
+  if (result.kind !== "clarify") throw new Error(`원문 안내가 아님: ${result.kind}`);
+  expect(result.credits).toBe(0);
   const shown = result.sources
     .map(({ body, reference }) => ({ body, reference }))
     .sort((a, b) => a.body.localeCompare(b.body));

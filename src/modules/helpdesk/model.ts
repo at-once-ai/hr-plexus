@@ -3,14 +3,8 @@ import type { ModelOutput, Source } from "./answer-policy";
 import type { IssuePlan } from "./conversation";
 
 export type ModelRequest = { question: string; sources: { id: string; text: string }[] };
-export interface HelpdeskModel {
-  readonly kind: "mock";
-  generate(request: ModelRequest, signal: AbortSignal): Promise<unknown>;
-}
-
 // 인터넷/SDK/파일/도구 호출 없는 추출식 시험 어댑터. 실제 AI 품질 검증을 대신하지 않는다.
-export class MockHelpdeskModel implements HelpdeskModel {
-  readonly kind = "mock" as const;
+export class MockHelpdeskModel {
   async generate(request: ModelRequest, signal: AbortSignal): Promise<string> {
     signal.throwIfAborted();
     const source = request.sources[0];
@@ -45,9 +39,8 @@ export const conversationRequest = (issues: IssuePlan[]): ConversationRequest =>
 });
 export const mockConnection: AiConnection = {
   kind: "mock",
-  async generate(feature, input, signal) {
+  async generate(_, input, signal) {
     const model = new MockHelpdeskModel();
-    if (feature === "helpdesk.answer") return model.generate(input as ModelRequest, signal);
     const results = [];
     for (const issue of (input as ConversationRequest).issues)
       results.push(JSON.parse(await model.generate(issue, signal)));

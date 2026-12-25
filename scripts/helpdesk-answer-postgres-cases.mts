@@ -5,11 +5,12 @@ import { helpdeskKeys, helpdeskModelConfig } from "@/config/env";
 import type { Db } from "@/db/client";
 import { login, logout, withContext } from "@/modules/auth";
 import { auditLogs } from "@/modules/auth/schema";
-import { HelpdeskAnswerEngine, HelpdeskCredits, Regulations } from "@/modules/helpdesk";
+import { HelpdeskCredits, Regulations } from "@/modules/helpdesk";
 import { helpdeskCreditBudget, helpdeskCreditRequests } from "@/modules/helpdesk/credit-schema";
-import { type HelpdeskModel, MockHelpdeskModel } from "@/modules/helpdesk/model";
+import { MockHelpdeskModel } from "@/modules/helpdesk/model";
 import { startSubscription } from "@/modules/subscription";
 import { PASSWORD, setupAuthCompany, TODAY } from "@/test/auth-fixture";
+import { SingleQuestionEngine, type TestModel } from "@/test/single-question";
 
 // 실제 PostgreSQL에서 호출 전후 커밋·중복 선점·인증/근거 회수·불명 예약을 확인한다.
 export async function helpdeskAnswerPostgresCases(db: Db) {
@@ -49,7 +50,7 @@ export async function helpdeskAnswerPostgresCases(db: Db) {
     now,
     config: () => helpdeskModelConfig({ NODE_ENV: "test" }),
   };
-  const engine = new HelpdeskAnswerEngine(db, options);
+  const engine = new SingleQuestionEngine(db, options);
   const first = { requestId: randomUUID(), question: "식대 기준" };
   assert.equal((await engine.ask(session.token, first)).kind, "answer");
   assert.deepEqual(await engine.ask(session.token, first), {
@@ -79,7 +80,7 @@ export async function helpdeskAnswerPostgresCases(db: Db) {
     release = resolve;
   });
   let calls = 0;
-  const parallel = new HelpdeskAnswerEngine(db, {
+  const parallel = new SingleQuestionEngine(db, {
     ...options,
     model: {
       kind: "mock",
@@ -112,7 +113,7 @@ export async function helpdeskAnswerPostgresCases(db: Db) {
   assert.equal(calls, 1);
 
   let conflictId = "";
-  const changed = new HelpdeskAnswerEngine(db, {
+  const changed = new SingleQuestionEngine(db, {
     ...options,
     model: {
       kind: "mock",
@@ -137,14 +138,14 @@ export async function helpdeskAnswerPostgresCases(db: Db) {
   );
   await c.as("hrAll", (tx) => regulations.stop(tx, conflictId, 2));
 
-  const stopped: HelpdeskModel = {
+  const stopped: TestModel = {
     kind: "mock",
     generate: async (request, signal) => {
       await c.as("hrAll", (tx) => regulations.stop(tx, version.id, 2));
       return new MockHelpdeskModel().generate(request, signal);
     },
   };
-  const blocked = await new HelpdeskAnswerEngine(db, { ...options, model: stopped }).ask(
+  const blocked = await new SingleQuestionEngine(db, { ...options, model: stopped }).ask(
     session.token,
     { requestId: randomUUID(), question: "식대 기준" },
   );
@@ -162,14 +163,14 @@ export async function helpdeskAnswerPostgresCases(db: Db) {
     }),
   );
   await c.as("hrAll", (tx) => regulations.publish(tx, next.id, 1));
-  const signedOut: HelpdeskModel = {
+  const signedOut: TestModel = {
     kind: "mock",
     generate: async (request, signal) => {
       await logout(db, session.token, { now: now() });
       return new MockHelpdeskModel().generate(request, signal);
     },
   };
-  const rejected = await new HelpdeskAnswerEngine(db, { ...options, model: signedOut }).ask(
+  const rejected = await new SingleQuestionEngine(db, { ...options, model: signedOut }).ask(
     session.token,
     { requestId: randomUUID(), question: "식대 기준" },
   );
@@ -180,7 +181,7 @@ export async function helpdeskAnswerPostgresCases(db: Db) {
 
   const fresh = await login(db, { email: c.email("a1"), password: PASSWORD }, { now: now() });
   let timeouts = 0;
-  const timeout = new HelpdeskAnswerEngine(db, {
+  const timeout = new SingleQuestionEngine(db, {
     ...options,
     timeoutMs: 5,
     model: {

@@ -5,9 +5,9 @@ import type { Db, Tx } from "@/db/client";
 import { recordAudit, removeRole } from "@/modules/auth";
 import { PolicyPackageViews } from "@/modules/helpdesk/package-view";
 import { policyCaseReviews, policyChecks, policyEvents } from "@/modules/helpdesk/publish-schema";
-import { retrieveEvidence } from "@/modules/helpdesk/retrieval";
 import { helpdeskVersions } from "@/modules/helpdesk/schema";
 import { publishablePackage, setupPolicyCompany } from "@/test/policy-publish-fixture";
+import { searchEvidence } from "@/test/search-evidence";
 
 type Race = (
   holder: (ready: () => void, gate: Promise<void>) => Promise<unknown>,
@@ -44,7 +44,7 @@ export async function helpdeskPublishPostgresCases(db: Db, race: Race) {
         )
     ).length;
   const search = async (c: Company, question: string) =>
-    (await c.as("a1", (tx) => retrieveEvidence(tx, question, keys))).sources.map((s) => s.body);
+    (await c.as("a1", (tx) => searchEvidence(tx, question, keys))).map((s) => s.body);
   const hold = (c: Company, run: (tx: Tx) => Promise<unknown>) =>
     ((ready, gate) =>
       c.hr(async (tx) => {
@@ -102,8 +102,8 @@ export async function helpdeskPublishPostgresCases(db: Db, race: Race) {
     shown.published?.documents.map((d) => d.title),
     ["합성 휴게 참고"],
   );
-  const law = await c.as("a1", (tx) => retrieveEvidence(tx, "휴게시간", keys));
-  assert.equal(law.sources[0].reference?.applicability, "시험 조건에서만 참고");
+  const law = await c.as("a1", (tx) => searchEvidence(tx, "휴게시간", keys));
+  assert.equal(law[0].reference?.applicability, "시험 조건에서만 참고");
   console.log("규정게시 PG9 관리목록/상태 SQL·역할/타회사 거부·직원 출처표시 통과");
 
   const same = await fresh();
@@ -175,7 +175,7 @@ export async function helpdeskPublishPostgresCases(db: Db, race: Race) {
     (mark) =>
       reader.as("a1", async (tx) => {
         await mark(tx);
-        return (await retrieveEvidence(tx, "교육비", keys)).sources.map((s) => s.body);
+        return (await searchEvidence(tx, "교육비", keys)).map((s) => s.body);
       }),
   );
   outcome(seen, null);

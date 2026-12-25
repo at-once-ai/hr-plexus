@@ -3,10 +3,11 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { helpdeskKeys, helpdeskModelConfig } from "@/config/env";
 import type { Db } from "@/db/client";
 import { disableUser, login, withContext } from "@/modules/auth";
-import { HelpdeskAnswerEngine, HelpdeskCredits, Regulations } from "@/modules/helpdesk";
+import { HelpdeskCredits, Regulations } from "@/modules/helpdesk";
 import { helpdeskCreditBudget } from "@/modules/helpdesk/credit-schema";
 import { changeEndDate, listPeriods, startSubscription } from "@/modules/subscription";
 import { PASSWORD, setupAuthCompany, TODAY } from "@/test/auth-fixture";
+import { isPreparedWithoutCall, SingleQuestionEngine } from "@/test/single-question";
 
 // 새 무료안내의 실제 PostgreSQL 트랜잭션/원장 경로. 잠금경합 전체를 증명하는 시험은 아니다.
 export async function helpdeskEvidencePostgresCases(db: Db) {
@@ -61,11 +62,11 @@ export async function helpdeskEvidencePostgresCases(db: Db) {
       },
     },
   };
-  const engine = new HelpdeskAnswerEngine(db, options);
+  const engine = new SingleQuestionEngine(db, options);
   const input = { requestId: randomUUID(), question: "휴게시간" };
   const result = await engine.ask(session.token, input);
-  assert.equal(result.kind, "evidence");
-  if (result.kind !== "evidence") throw new Error("원문안내 없음");
+  assert.equal(result.kind, "clarify");
+  if (result.kind !== "clarify") throw new Error("원문안내 없음");
   assert.equal(result.credits, 0);
   assert.equal(result.sources.length, 5);
   assert.equal(calls, 0);
@@ -98,8 +99,7 @@ export async function helpdeskEvidencePostgresCases(db: Db) {
       if (property === "transaction")
         return async (...args: Parameters<typeof db.transaction>) => {
           const r = await target.transaction(...args);
-          const shape = r as { kind?: string; mock?: boolean } | undefined;
-          if (!held && shape?.kind === "evidence" && shape.mock === undefined) {
+          if (!held && isPreparedWithoutCall(r)) {
             held = true;
             entered();
             await gate;
@@ -110,7 +110,7 @@ export async function helpdeskEvidencePostgresCases(db: Db) {
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
-  const duplicateEngine = new HelpdeskAnswerEngine(concurrent, options);
+  const duplicateEngine = new SingleQuestionEngine(concurrent, options);
   const same = { requestId: randomUUID(), question: "휴게시간" };
   const pending = duplicateEngine.ask(session.token, same);
   try {
@@ -126,7 +126,7 @@ export async function helpdeskEvidencePostgresCases(db: Db) {
   } finally {
     release();
   }
-  assert.equal((await pending).kind, "evidence");
+  assert.equal((await pending).kind, "clarify");
   assert.equal(calls, 0);
   assert.equal((await c.as("admin", (tx) => credits.balance(tx))).reserved, 0);
 
@@ -136,8 +136,7 @@ export async function helpdeskEvidencePostgresCases(db: Db) {
       if (property === "transaction")
         return async (...args: Parameters<typeof db.transaction>) => {
           const r = await target.transaction(...args);
-          const shape = r as { kind?: string; mock?: boolean } | undefined;
-          if (!stopped && shape?.kind === "evidence" && shape.mock === undefined) {
+          if (!stopped && isPreparedWithoutCall(r)) {
             stopped = true;
             await c.as("hrAll", (tx) => regulations.stop(tx, v.id, 2));
           }
@@ -147,7 +146,7 @@ export async function helpdeskEvidencePostgresCases(db: Db) {
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
-  const blocked = await new HelpdeskAnswerEngine(wrapped, options).ask(session.token, {
+  const blocked = await new SingleQuestionEngine(wrapped, options).ask(session.token, {
     requestId: randomUUID(),
     question: "휴게시간",
   });
@@ -179,8 +178,7 @@ export async function helpdeskEvidencePostgresCases(db: Db) {
         if (property === "transaction")
           return async (...args: Parameters<typeof db.transaction>) => {
             const r = await target.transaction(...args);
-            const shape = r as { kind?: string; mock?: boolean } | undefined;
-            if (!revoked && shape?.kind === "evidence" && shape.mock === undefined) {
+            if (!revoked && isPreparedWithoutCall(r)) {
               revoked = true;
               if (mode === "account") await c.as("admin", (tx) => disableUser(tx, c.users.lead1));
               else {
@@ -208,7 +206,7 @@ export async function helpdeskEvidencePostgresCases(db: Db) {
         return typeof value === "function" ? value.bind(target) : value;
       },
     });
-    const result = await new HelpdeskAnswerEngine(boundary, { ...options, now: () => clock }).ask(
+    const result = await new SingleQuestionEngine(boundary, { ...options, now: () => clock }).ask(
       who.token,
       { requestId: randomUUID(), question: "휴게시간" },
     );

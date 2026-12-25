@@ -7,6 +7,7 @@ import { afterAuditWrite } from "@/test/audit-interleave";
 import { setupAuthCompany, TODAY } from "@/test/auth-fixture";
 import { createTestDb } from "@/test/db";
 import { afterPolicyBundleUpdate, syntheticPolicyPackage } from "@/test/policy-package-fixture";
+import { searchEvidence } from "@/test/search-evidence";
 import { subscribeForTest } from "@/test/subscription-fixture";
 import { decryptPolicyEvaluation, decryptPolicyLinkManifest } from "./crypto";
 import {
@@ -19,7 +20,6 @@ import {
 import { PolicyPackageDrafts } from "./package-drafts";
 import { PolicyPackageLinks } from "./package-links";
 import { Regulations } from "./regulations";
-import { retrieveEvidence } from "./retrieval";
 import { helpdeskDocuments, helpdeskVersions } from "./schema";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
@@ -125,9 +125,7 @@ test("전사HR은 실제 문서/판/조항UUID로 연결하되 template/평가/�
     expect(v.writeTransactionId).toBe(set.writeTransactionId);
     await expect(c.as("a1", (tx) => regs.read(tx, v.id))).rejects.toThrow();
   }
-  expect(
-    (await c.as("a1", (tx) => retrieveEvidence(tx, "합성 교육비", () => keys))).sources,
-  ).toEqual([]);
+  expect(await c.as("a1", (tx) => searchEvidence(tx, "합성 교육비", () => keys))).toEqual([]);
   expect(
     await t.db
       .select()

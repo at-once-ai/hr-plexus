@@ -13,10 +13,13 @@ test("등록하지 않은 기능과 승인하지 않은 연결은 부르기 전�
 
 test("입력 상한은 UTF-8 바이트로 재고 넘으면 부르지 않는다", async () => {
   const generate = vi.fn(async () => "ok");
-  const max = AI_FEATURES["helpdesk.answer"].maxInputBytes;
+  const max = AI_FEATURES["helpdesk.conversation"].maxInputBytes;
   const fit = "가".repeat(Math.floor((max - 2) / 3));
-  expect(await connect(generate).call("helpdesk.answer", fit)).toEqual({ ok: true, text: "ok" });
-  await expect(connect(generate).call("helpdesk.answer", `${fit}가`)).rejects.toThrow("한도");
+  expect(await connect(generate).call("helpdesk.conversation", fit)).toEqual({
+    ok: true,
+    text: "ok",
+  });
+  await expect(connect(generate).call("helpdesk.conversation", `${fit}가`)).rejects.toThrow("한도");
   expect(generate).toHaveBeenCalledTimes(1);
 });
 
@@ -26,7 +29,7 @@ test("시간 초과, 실패, 잘못된 출력을 구분하고 다시 부르거�
     signals.push(signal);
     return new Promise<never>(() => {});
   });
-  expect(await connect(hang).call("helpdesk.answer", {}, { timeoutMs: 5 })).toEqual({
+  expect(await connect(hang).call("helpdesk.conversation", {}, { timeoutMs: 5 })).toEqual({
     ok: false,
     reason: "timeout",
   });
@@ -34,10 +37,10 @@ test("시간 초과, 실패, 잘못된 출력을 구분하고 다시 부르거�
   const fail = vi.fn(async () => {
     throw new Error("비밀 주소와 원문");
   });
-  const failed = await connect(fail).call("helpdesk.answer", {});
+  const failed = await connect(fail).call("helpdesk.conversation", {});
   expect(failed).toEqual({ ok: false, reason: "failed" });
-  for (const raw of [{ text: "객체" }, null, "x".repeat(1001)])
-    expect(await connect(async () => raw).call("helpdesk.answer", {})).toEqual({
+  for (const raw of [{ text: "객체" }, null, "x".repeat(3001)])
+    expect(await connect(async () => raw).call("helpdesk.conversation", {})).toEqual({
       ok: false,
       reason: "invalid_output",
     });
@@ -52,9 +55,9 @@ test("헬프데스크 자료는 자사 모델로 보낼 수 있는 등급이 아
 test("호출하는 쪽은 등록한 최대 시간보다 길게 기다리게 할 수 없다", async () => {
   vi.useFakeTimers();
   try {
-    const max = AI_FEATURES["helpdesk.answer"].maxTimeoutMs;
+    const max = AI_FEATURES["helpdesk.conversation"].maxTimeoutMs;
     const pending = connect(() => new Promise<never>(() => {})).call(
-      "helpdesk.answer",
+      "helpdesk.conversation",
       {},
       { timeoutMs: max * 10 },
     );

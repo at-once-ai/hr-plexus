@@ -170,7 +170,8 @@ test("여러 용건은 모델을 한 번만 부르고 답한 것과 보류한 �
 });
 
 test("전체 중단과 답 없는 질문은 모델을 부르지 않고 크레딧을 쓰지 않는다", async () => {
-  const user = await employee(await company());
+  const c = await company();
+  const user = await employee(c);
   expect(await user.ask("식대는?", { previous: ["메일은 a@b.kr"] })).toMatchObject({
     kind: "withheld",
     reason: "personal_data",
@@ -186,6 +187,15 @@ test("전체 중단과 답 없는 질문은 모델을 부르지 않고 크레딧
   });
   expect(user.generate).not.toHaveBeenCalled();
   expect(await user.balance()).toMatchObject({ used: 0, reserved: 0 });
+  // 예약 전후 어디에서 멈췄든 사유는 남고 질문은 남지 않는다.
+  const audits = await t.db.select().from(auditLogs).where(eq(auditLogs.tenantId, c.tenantId));
+  const stopped = audits.filter((a) => a.action === "helpdesk.answer.withheld");
+  expect(stopped.map((a) => a.detail)).toEqual(
+    ["personal_data", "too_many_issues"].map((result) =>
+      expect.objectContaining({ result, modelConfigVersion: "helpdesk-conversation-mock-v1" }),
+    ),
+  );
+  expect(JSON.stringify(stopped)).not.toMatch(/a@b|식대/);
 });
 
 test("같은 요청은 다시 답하지 않고 이전 질문이나 선택만 바꿔도 다른 요청으로 거부한다", async () => {
