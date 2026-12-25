@@ -23,7 +23,7 @@ export const AI_FEATURES = {
   // 앱에서 쓰지 않는다. scripts/ai-evaluate.mts가 합성 문항으로만 부른다.
   "helpdesk.evaluation": {
     dataClass: "synthetic_only",
-    version: "helpdesk-grounded-v1",
+    version: "helpdesk-grounded-v2",
     maxInputBytes: 8000,
     maxOutputBytes: 6000,
     timeoutMs: 30_000,

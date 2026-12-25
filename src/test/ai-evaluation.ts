@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  AI_FEATURES,
   AiGateway,
   type CallReport,
   costOf,
@@ -58,6 +59,8 @@ export type Attempt = {
   outcome: Outcome;
   code: string;
   answer: string | null;
+  // 검사에 걸려 버린 출력. 검사가 지나친지 사람이 확인하려고 남긴다. 합성 자료뿐이다.
+  discarded?: string;
   cost: number;
 };
 
@@ -70,7 +73,7 @@ export function grade(item: AiCase, text: string, issues: IssuePlan[]): Omit<Att
     code,
     answer,
   });
-  if (!result.ok) return of("rejected", result.reason);
+  if (!result.ok) return { ...of("rejected", result.reason), discarded: text.slice(0, 2000) };
   const { decision, answer, citations } = result.output;
   if (decision === "withhold") return of(item.clauses.length ? "missed" : "correct", "withhold");
   if (!item.clauses.length) return of("wrong", "should_withhold", answer);
@@ -193,7 +196,7 @@ export async function runEvaluation(
   }
   const count = (outcome: Outcome) => attempts.filter((a) => a.outcome === outcome).length;
   return {
-    suite: "helpdesk-grounded-v1",
+    suite: AI_FEATURES["helpdesk.evaluation"].version,
     grading: "자동 채점이며 사람이 답을 읽고 확인하기 전이다",
     model: plan.model,
     served: [...served],

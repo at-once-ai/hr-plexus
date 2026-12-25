@@ -33,6 +33,8 @@ export type IssuePlan = {
   question: string;
   // 이어지는 질문이면 앞 주제를 붙인 문장이다.
   resolved: string;
+  // 이어받은 앞 질문. 실제 AI에는 새 질문과 나눠 보내 앞 질문까지 답하려 하지 않게 한다.
+  context?: string;
   // rephrase는 다른 말로 다시 묻기, list는 두 번 되물어도 못 찾았을 때의 조항 이름 목록이다.
   status: "answer" | "clarify" | "evidence" | "rephrase" | "list" | "withheld";
   reason: HoldReason | null;
@@ -211,6 +213,15 @@ function decide(issue: string, resolved: string, candidates: Source[], turn: Tur
 }
 
 function planIssue(issue: string, earlier: string[], turn: Turn, sources: Source[]) {
+  const { plan, anchor } = resolveIssue(issue, earlier, turn, sources);
+  return typeof plan === "string" || !anchor ? plan : { ...plan, context: anchor };
+}
+function resolveIssue(
+  issue: string,
+  earlier: string[],
+  turn: Turn,
+  sources: Source[],
+): { plan: IssuePlan | Stop; anchor?: string } {
   // 되묻기에는 "교육비요"처럼 답하기 쉽다. 그대로 찾아 없을 때만 말끝을 떼고 찾는다.
   const plain = turn.reasked ? issue.replace(/^(.{2,}?)(?:이요|요)$/, "$1") : issue;
   const said = !found(issue, sources).length && found(plain, sources).length ? plain : issue;
@@ -229,7 +240,7 @@ function planIssue(issue: string, earlier: string[], turn: Turn, sources: Source
   const anchor = clear ?? (needs ? alone.at(-1) : undefined);
   const resolved = anchor ? `${anchor} ${rest}`.trim() : rest || said;
   const reason = policyReason(resolved);
-  if (isStop(reason)) return reason;
+  if (isStop(reason)) return { plan: reason };
   const held = (why: HoldReason): IssuePlan => ({
     question: issue,
     resolved,
@@ -237,15 +248,17 @@ function planIssue(issue: string, earlier: string[], turn: Turn, sources: Source
     reason: why,
     sources: [],
   });
-  if (reason) return held(reason);
+  if (reason) return { plan: held(reason) };
   const asked = searchTerms(rest).length > 0;
   const known = !hasUnknown(rest, sources);
   if (!anchor) {
-    if (!asked) return missing(issue, resolved, "needs_topic", turn, sources);
+    if (!asked) return { plan: missing(issue, resolved, "needs_topic", turn, sources) };
     const candidates = found(rest, sources);
-    return candidates.length
-      ? decide(issue, resolved, candidates, turn, known && !vague)
-      : missing(issue, resolved, "no_evidence", turn, sources);
+    return {
+      plan: candidates.length
+        ? decide(issue, resolved, candidates, turn, known && !vague)
+        : missing(issue, resolved, "no_evidence", turn, sources),
+    };
   }
 
   const words = searchTerms(anchor).filter((term) => !clear || !GENERIC.test(term));
@@ -255,7 +268,7 @@ function planIssue(issue: string, earlier: string[], turn: Turn, sources: Source
   const names = topicWords(rest);
   const renamed = own.filter((s) => names.includes(s.name.replace(/\s+/g, "").toLowerCase()));
   if (marked && known && renamed.length && renamed.length === own.length)
-    return decide(issue, resolved, renamed, turn);
+    return { plan: decide(issue, resolved, renamed, turn), anchor };
   // 단어 하나만 겹치는 조항은 앞 주제로 보지 않는다. 가장 잘 맞는 조항이 한 규정에 모일 때만
   // 답을 확정하고, 나머지는 함께 보여 주며 직원이 고르게 한다.
   const best = topic.filter((v) => v.score === topic[0].score).map((v) => v.source);
@@ -270,13 +283,16 @@ function planIssue(issue: string, earlier: string[], turn: Turn, sources: Source
     both.every((s) => covers(s, topicWords(clear)));
   if (certain && oneRule && both.length && !turn.choice) {
     const plan = decide(issue, resolved, both, turn);
-    if (plan.status === "answer") return plan;
+    if (plan.status === "answer") return { plan, anchor };
   }
   const options = [...both, ...best, ...own, ...topic.map((v) => v.source)];
   const unique = [...new Map(options.map((s) => [s.clauseId, s])).values()];
-  return unique.length
-    ? decide(issue, resolved, unique, turn, false)
-    : missing(issue, resolved, "no_evidence", turn, sources);
+  return {
+    plan: unique.length
+      ? decide(issue, resolved, unique, turn, false)
+      : missing(issue, resolved, "no_evidence", turn, sources),
+    anchor,
+  };
 }
 
 export function planTurn(turn: Turn, sources: Source[]): IssuePlan[] | HoldReason {

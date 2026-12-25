@@ -36,7 +36,11 @@ afterEach(async () => {
   }
 });
 
-type Issue = { question: string; clauses: { id: string; name: string; text: string }[] };
+type Issue = {
+  question: string;
+  previous?: string;
+  clauses: { id: string; name: string; text: string }[];
+};
 // 가짜 모델: 정답 조항의 본문을 그대로 답하고, 정답이 없으면 답하지 않는다.
 type Special = {
   status?: number;
@@ -62,7 +66,10 @@ async function fake(over: (n: number) => Special | null = () => null) {
         return;
       }
       const [issue] = JSON.parse(JSON.parse(body).messages[1].content).issues as Issue[];
-      const item = plan.calls.find((c) => c.issues[0].resolved === issue.question)?.item;
+      const item = plan.calls.find(
+        ({ issues: [i] }) =>
+          (i.context ? i.question : i.resolved) === issue.question && i.context === issue.previous,
+      )?.item;
       const clause = issue.clauses.find((c) => item?.clauses.includes(c.name));
       const result = clause
         ? {
@@ -279,6 +286,8 @@ test("채점은 틀린 답과 답하지 않은 것을 구분한다", () => {
   expect(said(meal, "식대는 월 30만원입니다.", "식대")).toMatchObject({
     outcome: "rejected",
     code: "number",
+    answer: null,
+    discarded: expect.stringContaining("월 30만원"),
   });
   expect(grade(meal.item, none, meal.issues).outcome).toBe("missed");
   expect(grade(absent.item, none, absent.issues).outcome).toBe("correct");
