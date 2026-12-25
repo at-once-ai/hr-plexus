@@ -7,28 +7,35 @@ import { recordAudit, recordView, todayOf } from "@/modules/auth";
 import { employeeAsOf, getTenant } from "@/modules/core-hr";
 import { requireSubscribed } from "@/modules/subscription";
 import { seal, unseal } from "./crypto";
-import { contractDrafts, contractRevisions } from "./schema";
+import { contractDrafts, contractRequests, contractRevisions } from "./schema";
 import {
   ContractError,
-  type ContractTerms,
   contractTerms,
+  type DraftTerms,
+  draftTerms,
   expectedRevision,
+  missingTerms,
   NOTICE,
   nextRevision,
+  REQUEST_DAYS,
   TEMPLATE,
   UUID,
 } from "./terms";
+import { contractViews } from "./views";
 
 type Snapshot = {
   company: string;
   employee: { name: string; empNo: string; org: string | null; hireDate: string };
   capturedOn: string;
-  terms: ContractTerms;
+  terms: DraftTerms;
 };
 const unavailable = () =>
   new ContractError("NOT_FOUND", "계약을 찾을 수 없거나 사용할 권한이 없습니다.");
 const conflict = () =>
-  new ContractError("CONFLICT", "계약이 변경되었거나 취소됐습니다. 다시 확인하세요.");
+  new ContractError(
+    "CONFLICT",
+    "계약이 그사이 바뀌었거나 이미 처리됐습니다. 화면을 새로고침해 확인하세요.",
+  );
 
 async function context(tx: Tx) {
   await requireSubscribed(tx, "econtract");
@@ -56,7 +63,7 @@ async function document(tx: Tx, id: string) {
   return row;
 }
 
-// UI/요청/서명/발송을 아직 노출하지 않는 1-8a 기반 서비스.
+// 초안 작성과 서명 요청. 서명·거절·요청 취소·만료는 아직 없다.
 export class ContractDrafts {
   constructor(private readonly keys: () => RecordKeys = econtractKeys) {}
 
@@ -69,7 +76,7 @@ export class ContractDrafts {
     if (!input || typeof input !== "object" || Array.isArray(input))
       throw new ContractError("INPUT", "계약 입력을 확인하세요.");
     await parties(tx, input.employeeId, input.employeeUserId, input.companySignerId);
-    const terms = contractTerms(input.terms);
+    const terms = draftTerms(input.terms);
     const date = await todayOf(tx);
     const employee = await employeeAsOf(tx, input.employeeId, date);
     if (!employee || employee.status === "terminated") throw unavailable();
@@ -125,6 +132,8 @@ export class ContractDrafts {
     expectedRevision(number);
     if (number > row.revision) throw unavailable();
     const snapshot = await this.snapshot(tx, c.tenant, row.id, number);
+    const summary = await contractViews.summary(tx, row.id);
+    if (!summary) throw unavailable();
     await recordView(tx, {
       action: "econtract.view",
       targetType: "econtract",
@@ -140,6 +149,8 @@ export class ContractDrafts {
       testOnly: true as const,
       notice: NOTICE,
       snapshot,
+      summary,
+      missing: missingTerms(snapshot.terms),
     };
   }
 
@@ -151,7 +162,7 @@ export class ContractDrafts {
     if (row.status !== "draft" || row.revision !== expected) throw conflict();
     const revision = nextRevision(expected);
     await parties(tx, row.employeeId, row.employeeUserId, row.companySignerId);
-    const terms = contractTerms(input);
+    const terms = draftTerms(input);
     const previous = await this.snapshot(tx, c.tenant, row.id, expected);
     const sealed = seal(
       { ...previous, terms },
@@ -171,6 +182,46 @@ export class ContractDrafts {
       await sp.update(contractDrafts).set({ revision }).where(eq(contractDrafts.id, row.id));
     });
     return { id: row.id, revision };
+  }
+
+  // 요청하면 내용·당사자·순서(회사 → 직원)·기한이 고정된다.
+  async request(tx: Tx, id: string, expected: number, days: number) {
+    await lockTimeline(tx);
+    const c = await context(tx);
+    const row = await document(tx, id);
+    expectedRevision(expected);
+    if (row.status !== "draft" || row.revision !== expected) throw conflict();
+    if (!Number.isSafeInteger(days) || days < REQUEST_DAYS.min || days > REQUEST_DAYS.max)
+      throw new ContractError(
+        "INPUT",
+        `서명 기한은 ${REQUEST_DAYS.min}~${REQUEST_DAYS.max}일에서 고르세요.`,
+      );
+    if (!(await contractViews.summary(tx, row.id))?.partiesOk)
+      throw new ContractError(
+        "CONFLICT",
+        "직원이나 회사 서명자가 퇴사했거나, 계정을 쓸 수 없거나, 사원과 연결되지 않은 계정입니다. 이 초안을 취소하고 새로 작성하세요.",
+      );
+    contractTerms((await this.snapshot(tx, c.tenant, row.id, expected)).terms);
+    const due = await tx.execute(
+      sql`select to_char(app_today() + ${days}::integer, 'YYYY-MM-DD') as due`,
+    );
+    const dueOn = (due.rows[0] as { due: string }).due;
+    await tx.transaction(async (sp) => {
+      await sp
+        .insert(contractRequests)
+        .values({ documentId: row.id, revision: expected, dueOn, createdBy: c.actor });
+      await recordAudit(sp, {
+        action: "econtract.request",
+        targetType: "econtract",
+        targetId: row.id,
+        detail: { revision: expected, dueOn },
+      });
+      await sp
+        .update(contractDrafts)
+        .set({ status: "requested" })
+        .where(eq(contractDrafts.id, row.id));
+    });
+    return { id: row.id, dueOn };
   }
 
   async cancel(tx: Tx, id: string, expected: number) {

@@ -20,7 +20,8 @@ export const AUDIT_LABELS: Record<string, string> = {
   "econtract.create": "시험 계약 초안 생성",
   "econtract.revise": "시험 계약 초안 판 추가",
   "econtract.cancel": "시험 계약 초안 취소",
-  "econtract.view": "시험 계약 초안 열람",
+  "econtract.request": "시험 계약 서명 요청",
+  "econtract.view": "시험 계약 열람",
   // search, mock, evidence는 단일 질문 때의 기록이다. 더 남기지 않지만 지난 기록을 읽으려고 둔다.
   "helpdesk.answer.search": "규정 답변 근거 검색",
   "helpdesk.inquiry.create": "HR 문의 접수",

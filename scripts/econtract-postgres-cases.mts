@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db/client";
-import { recordAudit, removeRole, withContext } from "@/modules/auth";
+import { disableUser, enableUser, recordAudit, removeRole, withContext } from "@/modules/auth";
 import { auditLogs } from "@/modules/auth/schema";
-import { ContractDrafts } from "@/modules/econtract";
-import { contractDrafts, contractRevisions } from "@/modules/econtract/schema";
+import { ContractDrafts, contractViews } from "@/modules/econtract";
+import { contractDrafts, contractRequests, contractRevisions } from "@/modules/econtract/schema";
 import { changeEndDate, listPeriods } from "@/modules/subscription";
 import { afterAuditWrite } from "@/test/audit-interleave";
 import { setupAuthCompany, TODAY } from "@/test/auth-fixture";
@@ -235,7 +235,123 @@ export async function econtractPostgresCases(db: Db, race: Race) {
       await tx.execute(sql`select employee_id from econtract_drafts`);
     }),
   );
+  console.log("전자계약 PG8 고객사정리검사전용역할은tenant_id만/본문·당사자열거부 통과");
+
+  // 요청: 같은 판을 두 HR이 동시에 요청하면 하나만 남고, 요청이 먼저면 수정은 거부된다.
+  const third = await setupAuthCompany(db);
+  await subscribeForTest(db, third.tenantId, ["econtract"]);
+  const make = () =>
+    third.as("hrAll", (tx) =>
+      service.create(tx, {
+        employeeId: third.people.a1,
+        employeeUserId: third.users.a1,
+        companySignerId: third.users.exec,
+        terms: syntheticContractTerms(),
+      }),
+    );
+  const requestsOf = (id: string) =>
+    db.select().from(contractRequests).where(eq(contractRequests.documentId, id));
+  for (const second of ["request", "revise", "cancel"] as const) {
+    const { id } = await make();
+    const raced = await race(
+      (ready, gate) =>
+        third.as("hrAll", async (tx) => {
+          await service.request(tx, id, 1, 7);
+          ready();
+          await gate;
+        }),
+      (mark) =>
+        third.as("hrSales", async (tx) => {
+          await mark(tx);
+          if (second === "request") return service.request(tx, id, 1, 3);
+          if (second === "revise") return service.revise(tx, id, 1, syntheticContractTerms());
+          return service.cancel(tx, id, 1);
+        }),
+    );
+    assert.equal(raced[0].status, "fulfilled");
+    assert.equal(raced[1].status, "rejected");
+    if (raced[1].status === "rejected") assert.equal(raced[1].reason.code, "CONFLICT");
+    const rows = await requestsOf(id);
+    assert.deepEqual(
+      rows.map((row) => [row.revision, row.dueOn]),
+      [[1, "2026-11-06"]],
+    );
+  }
+  console.log("전자계약 PG9 실제잠금대기 동시요청/수정/취소는 먼저 끝난 요청만 남음 통과");
+
+  // 반대 순서: 수정이나 서명자 중지가 먼저면 옛 내용으로 요청되지 않는다.
+  for (const first of ["revise", "disable"] as const) {
+    const { id } = await make();
+    const raced = await race(
+      (ready, gate) =>
+        third.as(first === "revise" ? "hrSales" : "admin", async (tx) => {
+          if (first === "revise") await service.revise(tx, id, 1, syntheticContractTerms());
+          else await disableUser(tx, third.users.exec);
+          ready();
+          await gate;
+        }),
+      (mark) =>
+        third.as("hrAll", async (tx) => {
+          await mark(tx);
+          return service.request(tx, id, 1, 7);
+        }),
+    );
+    assert.equal(raced[0].status, "fulfilled");
+    assert.equal(raced[1].status, "rejected");
+    if (raced[1].status === "rejected") assert.equal(raced[1].reason.code, "CONFLICT");
+    assert.deepEqual(await requestsOf(id), []);
+  }
+  await third.as("admin", (tx) => enableUser(tx, third.users.exec));
+  console.log("전자계약 PG9b 실제잠금대기 수정/서명자중지가 먼저면 요청 거부 통과");
+
+  const { id } = await make();
+  const record = {
+    documentId: id,
+    revision: 1,
+    dueOn: "2026-11-06",
+    createdBy: third.users.hrAll,
+  };
+  await assert.rejects(
+    third.as("hrAll", (tx) =>
+      tx.update(contractDrafts).set({ status: "requested" }).where(eq(contractDrafts.id, id)),
+    ),
+  );
+  await assert.rejects(
+    third.as("hrAll", async (tx) => {
+      await tx.insert(contractRequests).values(record);
+      await recordAudit(tx, {
+        action: "econtract.request",
+        targetType: "econtract",
+        targetId: id,
+        detail: { revision: 1, dueOn: record.dueOn },
+      });
+    }),
+  );
+  for (const patch of [{ dueOn: "2026-11-30" }, { createdAt: new Date("2026-01-01T00:00:00Z") }])
+    await assert.rejects(
+      third.as("hrAll", (tx) => tx.insert(contractRequests).values({ ...record, ...patch })),
+      (error: Error) => (error.cause as { code?: string })?.code === "42501",
+    );
+  assert.deepEqual(await requestsOf(id), []);
+  await third.as("hrAll", (tx) => service.request(tx, id, 1, 7));
+  await assert.rejects(third.as("hrAll", (tx) => tx.delete(contractRequests)));
+  for (const role of ["a1", "exec", "admin", "lead2"] as const) {
+    assert.deepEqual(await third.as(role, (tx) => tx.select().from(contractRequests)), []);
+    assert.deepEqual((await third.as(role, (tx) => contractViews.list(tx, {}))).rows, []);
+  }
+  // lead2는 마케팅팀 담당 HR이라 계약은 못 봐도 회사 서명자는 찾을 수 있다.
+  for (const role of ["a1", "exec", "admin"] as const)
+    assert.deepEqual((await third.as(role, (tx) => contractViews.signers(tx, "차대"))).rows, []);
+  const listed = await third.as("hrSales", (tx) => contractViews.list(tx, { query: "나영업" }));
+  assert.equal(listed.rows.length, 6);
+  assert.deepEqual([listed.rows[0].status, listed.rows[0].dueOn], ["requested", "2026-11-06"]);
+  await assert.rejects(
+    db.transaction(async (tx) => {
+      await tx.execute(sql`set local role operator_archive_check_owner`);
+      await tx.execute(sql`select due_on from econtract_requests`);
+    }),
+  );
   console.log(
-    "전자계약 PG8 고객사정리검사전용역할은tenant_id만/본문·당사자열거부 통과(신규8종/실제잠금경합2종 포함)",
+    "전자계약 PG10 직접SQL 요청기록/감사/기한 우회 거부·타역할 비공개·목록 통과(신규11종/실제잠금경합7종 포함)",
   );
 }

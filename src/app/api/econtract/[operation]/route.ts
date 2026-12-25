@@ -1,0 +1,80 @@
+import { NextResponse } from "next/server";
+import { getDb } from "@/db/client";
+import { PRIVATE_HEADERS, readJsonRequest } from "@/lib/json-request";
+import { AuthError, withLiveSession } from "@/modules/auth";
+import { ContractDrafts, ContractError, contractViews } from "@/modules/econtract";
+import { SubscriptionError } from "@/modules/subscription";
+import { currentSession, sessionToken } from "../../../session";
+
+export const dynamic = "force-dynamic";
+const fields: Record<string, readonly string[]> = {
+  employees: ["query"],
+  signers: ["query"],
+  create: ["employeeId", "employeeUserId", "companySignerId", "terms"],
+  revise: ["id", "expectedRevision", "terms"],
+  cancel: ["id", "expectedRevision"],
+  request: ["id", "expectedRevision", "days"],
+};
+const inputError = (message: string) => new ContractError("INPUT", message);
+const refuse = (error: string, status: number) =>
+  NextResponse.json({ error }, { status, headers: PRIVATE_HEADERS });
+
+export async function POST(
+  request: Request,
+  { params }: { params: Promise<{ operation: string }> },
+) {
+  try {
+    const { operation } = await params;
+    if (!Object.hasOwn(fields, operation)) throw inputError("처리 종류를 확인하세요.");
+    // 공통 프록시의 검사와 별도로 API도 Origin 누락/다른 스킴/다른 호스트를 거부한다.
+    if (request.headers.get("origin") !== new URL(request.url).origin)
+      return refuse("같은 사이트에서 다시 요청하세요.", 403);
+    const session = await currentSession();
+    if (!session || session.mustChangePassword) return refuse("로그인을 다시 확인하세요.", 401);
+    const input = await readJsonRequest(request, fields[operation], 64 * 1024, inputError);
+    const text = (name: string) => {
+      if (typeof input[name] !== "string") throw inputError("입력 내용을 확인하세요.");
+      return input[name] as string;
+    };
+    const number = (name: string) => {
+      if (!Number.isSafeInteger(input[name])) throw inputError("입력 숫자를 확인하세요.");
+      return input[name] as number;
+    };
+    const token = await sessionToken();
+    if (!token) throw new AuthError("LOGIN_FAILED", "로그인을 다시 확인하세요.");
+    const drafts = new ContractDrafts();
+    const result = await withLiveSession(getDb(), token, async (tx): Promise<unknown> => {
+      switch (operation) {
+        case "employees":
+          return contractViews.employees(tx, text("query"));
+        case "signers":
+          return contractViews.signers(tx, text("query"));
+        case "create":
+          return drafts.create(tx, {
+            employeeId: text("employeeId"),
+            employeeUserId: text("employeeUserId"),
+            companySignerId: text("companySignerId"),
+            terms: input.terms,
+          });
+        case "revise":
+          return drafts.revise(tx, text("id"), number("expectedRevision"), input.terms);
+        case "cancel":
+          await drafts.cancel(tx, text("id"), number("expectedRevision"));
+          return { id: text("id") };
+        case "request":
+          return drafts.request(tx, text("id"), number("expectedRevision"), number("days"));
+        default:
+          throw inputError("처리 종류를 확인하세요.");
+      }
+    });
+    return NextResponse.json({ result }, { headers: PRIVATE_HEADERS });
+  } catch (error) {
+    const expected =
+      error instanceof ContractError ||
+      error instanceof AuthError ||
+      error instanceof SubscriptionError;
+    return expected
+      ? refuse(error.message, 400)
+      : refuse("처리하지 못했습니다. 입력·권한·보호 설정을 확인하세요.", 503);
+  }
+}

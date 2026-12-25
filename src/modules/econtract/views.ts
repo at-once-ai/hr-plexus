@@ -1,0 +1,58 @@
+import { sql } from "drizzle-orm";
+import type { Tx } from "@/db/client";
+import { requireSubscribed } from "@/modules/subscription";
+import type { ContractStatus, ContractSummary, EmployeeOption, SignerOption } from "./client";
+import { ContractError } from "./terms";
+
+const SIZE = 20;
+const search = (value: string) => {
+  const text = value.trim();
+  if (text.length > 100) throw new ContractError("INPUT", "검색어는 100자 이내로 입력하세요.");
+  return text;
+};
+const pageOf = (value: number) => {
+  if (!Number.isSafeInteger(value) || value < 1 || value > 1000)
+    throw new ContractError("INPUT", "쪽 번호를 확인하세요.");
+  return value;
+};
+async function documents(tx: Tx, id: string | null, status: string, query: string, page: number) {
+  const result = await tx.execute(
+    sql`select id, employee_name as "employeeName", emp_no as "empNo", signer_name as "signerName",
+      signer_emp_no as "signerEmpNo", status, revision, created_on as "createdOn",
+      requested_on as "requestedOn", due_on as "dueOn", overdue, parties_ok as "partiesOk"
+      from app_econtract_documents(${id}::uuid, ${status}, ${query}, ${SIZE + 1}, ${(page - 1) * SIZE})`,
+  );
+  return result.rows as ContractSummary[];
+}
+// 범위 확인은 DB 함수가 한다. HR이 아니면 빈 목록이다.
+export const contractViews = {
+  async list(tx: Tx, input: { status?: ContractStatus; query?: string; page?: number }) {
+    await requireSubscribed(tx, "econtract");
+    const page = pageOf(input.page ?? 1);
+    const rows = await documents(tx, null, input.status ?? "", search(input.query ?? ""), page);
+    return { rows: rows.slice(0, SIZE), page, more: rows.length > SIZE };
+  },
+  async summary(tx: Tx, id: string): Promise<ContractSummary | null> {
+    return (await documents(tx, id, "", "", 1))[0] ?? null;
+  },
+  async employees(tx: Tx, query: string) {
+    await requireSubscribed(tx, "econtract");
+    const result = await tx.execute(
+      sql`select id, name, emp_no as "empNo", user_id as "userId"
+        from app_econtract_employees(${search(query)}, ${SIZE + 1})`,
+    );
+    const rows = result.rows as EmployeeOption[];
+    return { rows: rows.slice(0, SIZE), more: rows.length > SIZE };
+  },
+  async signers(tx: Tx, query: string) {
+    await requireSubscribed(tx, "econtract");
+    const text = search(query);
+    if (text.length < 2)
+      throw new ContractError("INPUT", "이름이나 사번을 두 글자 이상 입력하세요.");
+    const result = await tx.execute(
+      sql`select user_id as "userId", name, emp_no as "empNo" from app_econtract_signers(${text})`,
+    );
+    const rows = result.rows as SignerOption[];
+    return { rows: rows.slice(0, SIZE), more: rows.length > SIZE };
+  },
+};
