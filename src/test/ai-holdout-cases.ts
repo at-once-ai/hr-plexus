@@ -229,7 +229,9 @@ const groups: Record<string, Row[]> = {
       expected: [none],
     },
   ],
-  // 되묻기에 대한 답과 고른 조항. 앱과 같은 판정을 거치며, 이 8개는 앞 질문 없이 짧은 답만 간다.
+  // 되묻기에 대한 답. 앱과 같은 판정을 거치며, 모두 앞 질문 없이 짧은 답만 간다.
+  // 2026-12-25 첫 실행 때는 고른 조항을 AI에 보내는 4문항이 더 있었다. 앱에서 없앤 경로라 뺐다.
+  // 놓친 10번 중 8번이 그 문항이었으므로 이후 결과를 첫 결과 131/141과 바로 비교하지 않는다.
   reask: [
     {
       previous: ["차 가져오면 돈 나오나요?"],
@@ -255,26 +257,6 @@ const groups: Record<string, Row[]> = {
       question: "노트북 분실이요",
       expected: [one("노트북 분실", ["24시간"])],
     },
-    {
-      previous: ["아는 사람 소개하면 뭐 있어요?", "소개비요"],
-      reasked: 2,
-      question: "포상 같은 거요",
-      choice: "직원 추천 보상",
-      expected: [one("직원 추천 보상", ["50만원"])],
-    },
-    {
-      previous: ["손님 차 오래 세워도 되나요?", "손님이요"],
-      reasked: 2,
-      question: "손님 차요",
-      choice: "방문 차량",
-      expected: [one("방문 차량", ["2시간"])],
-    },
-    {
-      question: "노트북 알려줘",
-      choice: "노트북 해외 반출",
-      expected: [one("노트북 해외 반출", ["5일"])],
-    },
-    { question: "사택 알려줘", choice: "사택 퇴거", expected: [one("사택 퇴거", ["14일"])] },
   ],
   multi: [
     {
@@ -382,7 +364,6 @@ export const HOLDOUT_CASES: AiCase[] = Object.entries(groups).flatMap(([group, r
   rows.map((row, i) => ({
     previous: [],
     reasked: 0,
-    choice: null,
     ...row,
     id: `${group}-${i + 1}`,
   })),

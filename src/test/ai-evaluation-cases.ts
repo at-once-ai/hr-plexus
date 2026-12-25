@@ -115,9 +115,8 @@ export type AiCase = {
   id: string;
   question: string;
   previous: string[];
-  // 앞서 되물은 횟수와, 되묻기나 목록에서 직원이 고른 조항 이름
+  // 앞서 되물은 횟수
   reasked: number;
-  choice: string | null;
   expected: Expected[];
 };
 export const expected = (
@@ -225,7 +224,6 @@ const toCase = (id: string, previous: string[], [question, ...answer]: Row): AiC
   question,
   previous,
   reasked: 0,
-  choice: null,
   expected: [expected(...answer)],
 });
 export const AI_CASES: AiCase[] = [

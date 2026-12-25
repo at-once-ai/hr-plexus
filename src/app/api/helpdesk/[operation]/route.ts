@@ -20,8 +20,8 @@ import { PRIVATE_HEADERS, readHelpdeskJson } from "../boundary";
 
 export const dynamic = "force-dynamic";
 const fields: Record<string, readonly string[]> = {
-  converse: ["requestId", "question", "previous", "choice", "reasked"],
-  "converse-status": ["requestId", "question", "previous", "choice", "reasked"],
+  converse: ["requestId", "question", "previous", "reasked"],
+  "converse-status": ["requestId", "question", "previous", "reasked"],
   regulations: ["page", "management"],
   "read-regulation": ["id"],
   draft: ["documentId", "expectedRevision", "title", "effectiveFrom", "effectiveTo", "clauses"],
@@ -113,17 +113,15 @@ export async function POST(
     if (!token) throw new AuthError("LOGIN_FAILED", "로그인을 다시 확인하세요.");
     let result: unknown;
     if (operation === "converse") {
-      const { previous, choice, reasked } = turnOf({
+      const { previous, reasked } = turnOf({
         question: input.question,
         previous: input.previous,
-        choice: input.choice,
         reasked: input.reasked,
       });
       result = await new HelpdeskConversationEngine(db).converse(token, {
         requestId: text("requestId"),
         question: text("question"),
         previous,
-        choice,
         reasked,
       });
     } else
@@ -133,7 +131,6 @@ export async function POST(
             const turn = turnOf({
               question: input.question,
               previous: input.previous,
-              choice: input.choice,
               reasked: input.reasked,
             });
             return (

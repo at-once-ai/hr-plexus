@@ -46,7 +46,6 @@ export async function helpdeskConversationPostgresCases(db: Db) {
     requestId: randomUUID(),
     question,
     previous: [] as string[],
-    choice: null,
     reasked: 0,
     ...over,
   });
@@ -96,12 +95,8 @@ export async function helpdeskConversationPostgresCases(db: Db) {
   assert.equal(list.credits, 0);
   assert.deepEqual(list.items[0].sources.map((x) => x.name).sort(), ["지원 한도", "휴게"].sort());
   assert.equal(calls, 2);
-  const choice = list.items[0].sources[0].clauseId;
-  const picked = await engine.converse(token, input("화성이요", { ...third, choice }));
-  assert.equal(picked.kind === "conversation" && picked.credits, 1);
-  assert.equal(calls, 3);
-  assert.deepEqual(await states(), ["released", "released", "used", "used", "used"]);
-  console.log("대화 PG5 되묻기2회뒤 조항이름목록 0크레딧·골라서 답변 1크레딧 통과");
+  assert.deepEqual(await states(), ["released", "released", "used", "used"]);
+  console.log("대화 PG5 되묻기2회뒤 조항이름목록 호출0·0크레딧 통과");
 
   during = async () => {
     during = async () => {};
@@ -112,6 +107,6 @@ export async function helpdeskConversationPostgresCases(db: Db) {
     [stopped.kind, stopped.kind === "withheld" && stopped.reason],
     ["withheld", "authorization_changed"],
   );
-  assert.deepEqual(await states(), ["released", "released", "released", "used", "used", "used"]);
+  assert.deepEqual(await states(), ["released", "released", "released", "used", "used"]);
   console.log("대화 PG4 답변중 문서중단 전체보류·예약해제 통과(신규5종)");
 }

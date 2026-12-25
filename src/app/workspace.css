@@ -450,10 +450,9 @@ html {
   padding: 0 0 14px;
 }
 .chat-options summary {
+  min-height: 44px;
+  padding: 10px 0;
   overflow-wrap: anywhere;
-}
-.chat-options > li > button {
-  margin: 10px 0 0;
 }
 .source-reference {
   margin-top: 14px;

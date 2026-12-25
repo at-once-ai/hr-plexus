@@ -16,11 +16,9 @@ import { createTestDb } from "@/test/db";
 import { publishablePackage, setupPolicyCompany } from "@/test/policy-publish-fixture";
 import {
   asked,
-  choose,
   creditsOf,
   type Entry,
   nextQuestion,
-  openChoice,
   type Sent,
   unanswered,
 } from "./conversation-model";
@@ -71,8 +69,8 @@ async function conversation() {
   });
 
   const entries: Entry[] = [];
-  const send = async (sent: Sent, chosen: Entry["chosen"] = null) => {
-    const entry = { sent, chosen, result: await engine.converse(token, sent) };
+  const send = async (sent: Sent) => {
+    const entry = { sent, result: await engine.converse(token, sent) };
     entries.push(entry);
     return entry;
   };
@@ -81,36 +79,20 @@ async function conversation() {
     if (entry.result?.kind !== "conversation") throw new Error(`대화 아님: ${entry.result?.kind}`);
     return entry.result.items;
   };
-  const pick = async (entry: Entry, index: number, name: string) => {
-    const items = itemsOf(entry);
-    const item = items[index];
-    if (item.kind !== "clarify") throw new Error(`되묻기 아님: ${item.kind}`);
-    expect(openChoice(entries, entry, index)).toBe(true);
-    const source = item.sources.find((s) => s.name === name);
-    const sent = source && choose(entry, items, index, source.clauseId);
-    if (!sent) throw new Error("고를 수 없음");
-    return send(sent, { label: name, requestId: entry.sent.requestId, index });
-  };
   const answers = (entry: Entry) =>
     itemsOf(entry).map((item) => (item.kind === "answer" ? item.answer : item.kind));
-  return { c, token, engine, generate, config, entries, send, ask, pick, answers };
+  return { c, token, engine, generate, config, entries, ask, answers };
 }
 
-test("이어 묻기·되묻기 선택·일부 답변·개인정보 중단·HR 문의가 한 대화에서 이어지고 크레딧이 원장과 같다", async () => {
-  const { c, generate, config, entries, ask, pick, answers } = await conversation();
-  const first = await ask("교육비 알려줘");
-  expect(answers(first)).toEqual(["clarify"]);
-  expect(answers(await pick(first, 0, "교육비 한도"))).toEqual([
-    "교육비는 연 100만원까지 지원합니다.",
-  ]);
+test("이어 묻기·되묻기·일부 답변·개인정보 중단·HR 문의가 한 대화에서 이어지고 크레딧이 원장과 같다", async () => {
+  const { c, generate, config, entries, ask, answers } = await conversation();
+  expect(answers(await ask("교육비 알려줘"))).toEqual(["clarify"]);
+  expect(answers(await ask("그럼 한도는요?"))).toEqual(["교육비는 연 100만원까지 지원합니다."]);
   expect(answers(await ask("그럼 신청은 언제까지인가요?"))).toEqual([
     "교육비 신청은 매월 10일까지입니다.",
   ]);
   const mixed = await ask("식대는 얼마인가요? 우주여행은 되나요? 교육비 알려줘");
   expect(answers(mixed)).toEqual(["식대는 월 10만원을 지원합니다.", "rephrase", "clarify"]);
-  expect(answers(await pick(mixed, 2, "교육비 신청"))).toEqual([
-    "교육비 신청은 매월 10일까지입니다.",
-  ]);
   expect((await ask("제 메일 a@b.kr 로 알려주세요")).result).toMatchObject({
     kind: "withheld",
     reason: "personal_data",
@@ -120,14 +102,14 @@ test("이어 묻기·되묻기 선택·일부 답변·개인정보 중단·HR �
   // 우주여행을 되물은 뒤에 쓴 두 글(중단된 글과 다시 쓴 글)은 질문 횟수에 넣지 않는다.
   expect(asked(entries)).toBe(3);
   const balance = await c.as("admin", (tx) => credits.balance(tx));
-  expect([creditsOf(entries), balance.used, balance.reserved]).toEqual([5, 5, 0]);
-  expect(generate).toHaveBeenCalledTimes(5);
+  expect([creditsOf(entries), balance.used, balance.reserved]).toEqual([4, 4, 0]);
+  expect(generate).toHaveBeenCalledTimes(4);
   // 이전 질문에 답변이나 중단된 질문이 섞이지 않는다.
   expect(JSON.stringify(entries.map((e) => e.sent.previous))).not.toMatch(/만원|10일|a@b\.kr/);
 
-  // 답하지 못한 용건만 HR에 전달된다.
+  // 답을 받지 못한 용건이 HR에 전달되고 답한 식대는 빠진다.
   const question = unanswered(entries, mixed);
-  expect(question).toBe("우주여행은 되나요");
+  expect(question).toBe("우주여행은 되나요\n교육비 알려줘");
   const inquiries = new Inquiries(keys, config);
   const id = crypto.randomUUID();
   await c.as("a1", (tx) => inquiries.create(tx, { id, question, confirmed: true }));
@@ -135,7 +117,7 @@ test("이어 묻기·되묻기 선택·일부 답변·개인정보 중단·HR �
 });
 
 test("응답을 잃어도 상태 확인으로 합계가 맞고, 되물은 뒤와 이전 질문이 찬 뒤에도 이어진다", async () => {
-  const { c, token, engine, generate, entries, ask, pick, answers } = await conversation();
+  const { c, token, engine, generate, entries, ask, answers } = await conversation();
   expect(answers(await ask("교육비 알려줘"))).toEqual(["clarify"]);
   // 고르지 않고 다시 물으면 한 번 더 되묻고, 그다음에는 원문을 안내한다.
   expect(answers(await ask("교육비 알려주세요"))).toEqual(["clarify"]);
@@ -156,7 +138,6 @@ test("응답을 잃어도 상태 확인으로 합계가 맞고, 되물은 뒤와
   if (!status) throw new Error("접수 기록 없음");
   entries.push({
     sent: lost,
-    chosen: null,
     result: { kind: "status", mock: true, ...status, responseRecoverable: false },
   });
   expect(status).toMatchObject({ state: "used", credits: 1 });
@@ -164,34 +145,31 @@ test("응답을 잃어도 상태 확인으로 합계가 맞고, 되물은 뒤와
   expect(answers(await ask("식대 알려줘"))).toEqual(["식대는 월 10만원을 지원합니다."]);
   const last = await ask("교육비 신청은 언제까지인가요? 그럼 해외 과정도 되나요?");
   expect(last.sent.previous).toEqual(["교육비 알려주세요", "교육비 설명", "식대 알려줘"]);
-  // 뒤 용건은 앞 용건의 주제를 이어받으므로, 고를 때도 앞 용건이 함께 가야 같은 후보가 나온다.
+  // 뒤 용건은 앞 용건의 주제를 이어받는다.
   expect(answers(last)).toEqual(["clarify", "clarify"]);
-  expect(answers(await pick(last, 1, "교육비 한도"))).toEqual([
-    "교육비는 연 100만원까지 지원합니다.",
-  ]);
 
   expect(asked(entries)).toBe(4);
   const balance = await c.as("admin", (tx) => credits.balance(tx));
-  expect([creditsOf(entries), balance.used, balance.reserved]).toEqual([3, 3, 0]);
-  expect(generate).toHaveBeenCalledTimes(3);
+  expect([creditsOf(entries), balance.used, balance.reserved]).toEqual([2, 2, 0]);
+  expect(generate).toHaveBeenCalledTimes(2);
 });
 
-test("못 찾은 질문은 두 번 되묻고 목록에서 고르면 답하며 질문 한 번으로 센다", async () => {
-  const { c, entries, ask, answers, send } = await conversation();
+test("못 찾은 질문은 두 번 되묻고, 목록의 원문은 추가 요청과 크레딧 없이 함께 온다", async () => {
+  const { c, generate, entries, ask, answers } = await conversation();
   expect(answers(await ask("학원비 대주나요?"))).toEqual(["rephrase"]);
   expect(answers(await ask("토익이요"))).toEqual(["rephrase"]);
   const list = await ask("영어 공부요");
   if (list.result?.kind !== "conversation" || list.result.items[0].kind !== "list")
     throw new Error("목록 아님");
-  const { items } = list.result;
-  const source = list.result.items[0].sources.find((s) => s.name === "교육비 한도");
-  const sent = source && choose(list, items, 0, source.clauseId);
-  if (!sent) throw new Error("고를 수 없음");
-  const { requestId } = list.sent;
-  expect(answers(await send(sent, { label: "교육비 한도", requestId, index: 0 }))).toEqual([
-    "교육비는 연 100만원까지 지원합니다.",
-  ]);
+  expect(list.result.items[0].sources).toContainEqual(
+    expect.objectContaining({
+      name: "교육비 한도",
+      body: "교육비는 연 100만원까지 지원합니다.",
+    }),
+  );
   expect(asked(entries)).toBe(1);
+  expect(unanswered(entries, list)).toBe("학원비 대주나요\n토익이요\n영어 공부요");
   const balance = await c.as("admin", (tx) => credits.balance(tx));
-  expect([creditsOf(entries), balance.used, balance.reserved]).toEqual([1, 1, 0]);
+  expect([creditsOf(entries), balance.used, balance.reserved]).toEqual([0, 0, 0]);
+  expect(generate).not.toHaveBeenCalled();
 });

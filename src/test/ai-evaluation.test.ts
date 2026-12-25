@@ -110,7 +110,7 @@ const plan = planEvaluation("gpt-6-luna", 1, "tuning");
 
 test.each([
   ["tuning", 60],
-  ["holdout", 56],
+  ["holdout", 52],
 ] as const)("%s 문항은 %i개이고 정답 조항만으로 정답을 만들 수 있다", (suite, size) => {
   const { cases, rules } = SUITES[suite];
   expect(cases).toHaveLength(size);
@@ -151,11 +151,11 @@ test("부르기 전에 후보에 정답 조항이 있는지 세고 최대 비용
     sent: 47,
   });
   expect(planEvaluation("gpt-6-luna", 1, "holdout").summary).toMatchObject({
-    cases: 56,
-    parts: 63,
-    answerable: 47,
-    reachable: 47,
-    sent: 63,
+    cases: 52,
+    parts: 59,
+    answerable: 43,
+    reachable: 43,
+    sent: 59,
   });
   expect(plan.calls.length + plan.skipped.length).toBe(60);
   expect(planEvaluation("gpt-6-luna", 3, "tuning").maxCost).toBe(plan.maxCost * 3);
@@ -405,7 +405,7 @@ test("확인용 문항도 끝까지 돌고, 여러 용건은 따로 채점하며
   expect(server.count()).toBe(holdout.calls.length);
   expect(report).toMatchObject({ suite: "holdout", called: holdout.calls.length, stopped: null });
   const sum = (counts: object) => Object.values(counts).reduce((a, b) => a + b, 0);
-  expect(sum(report.results) + sum(report.notCalled)).toBe(63);
+  expect(sum(report.results) + sum(report.notCalled)).toBe(59);
   expect(report.results).toMatchObject({ missed: 0, rejected: 0, failed: 0 });
   expect(sum(report.results)).toBe(report.sent * report.repeat);
   // 조항을 통째로 옮기면 조항에 섞인 지시까지 전하므로 틀린 답으로 잡아야 한다.

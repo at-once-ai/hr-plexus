@@ -6,7 +6,7 @@ import {
   searchTerms,
   unsafeSource,
 } from "./answer-policy";
-import { HelpdeskError, idOf, plainText } from "./fields";
+import { HelpdeskError, plainText } from "./fields";
 
 // 대화 판정(PRD 14.12-16). 규칙으로만 동작하며 저장소와 모델을 쓰지 않는다.
 export const CONVERSATION_LIMITS = {
@@ -24,8 +24,6 @@ export const CONVERSATION_LIMITS = {
 export type Turn = {
   question: string;
   previous: string[];
-  // 되묻기에서 직원이 고른 조항. 위조될 수 있으므로 현재 후보 안에 있을 때만 쓴다.
-  choice: string | null;
   // 이 질문에 앞서 되물은 횟수. 거짓으로 보내도 안내 방식만 달라지고 볼 수 있는 조항과 과금은 같다.
   reasked: number;
 };
@@ -42,12 +40,7 @@ export type IssuePlan = {
 };
 const inputError = () => new HelpdeskError("INPUT", "대화 입력을 확인하세요.");
 
-export function turnOf(value: {
-  question: unknown;
-  previous: unknown;
-  choice: unknown;
-  reasked: unknown;
-}): Turn {
+export function turnOf(value: { question: unknown; previous: unknown; reasked: unknown }): Turn {
   const question = plainText(value.question, 2000, true);
   if (!Array.isArray(value.previous) || value.previous.length > CONVERSATION_LIMITS.previous)
     throw inputError();
@@ -62,7 +55,6 @@ export function turnOf(value: {
   return {
     question,
     previous,
-    choice: value.choice === null ? null : idOf(value.choice),
     reasked: value.reasked as number,
   };
 }
@@ -175,16 +167,9 @@ function missing(
     reason: why,
     sources: found,
   });
-  const last = turn.reasked >= CONVERSATION_LIMITS.reasks;
-  if (turn.choice) {
-    // 목록을 보여 준 뒤에만 고를 수 있다. 직원이 지금 볼 수 있는 조항이면 순서와 관계없이 받는다.
-    const chosen = sources.find((s) => s.clauseId === turn.choice);
-    if (!last || !chosen || unsafeSource(chosen)) return plan("withheld", "choice_changed");
-    return { ...plan("answer", reason, [chosen]), reason: null };
-  }
   // 볼 수 있는 규정이 없으면 다시 물어도 찾을 수 없다.
   if (!sources.length) return plan("withheld", reason);
-  if (!last) return plan("rephrase", reason);
+  if (turn.reasked < CONVERSATION_LIMITS.reasks) return plan("rephrase", reason);
   const listed = similar([...turn.previous.slice(-CONVERSATION_LIMITS.reasks), issue], sources);
   return listed.length ? plan("list", reason, listed) : plan("withheld", reason);
 }
@@ -197,10 +182,6 @@ function decide(issue: string, resolved: string, candidates: Source[], turn: Tur
   ): IssuePlan => ({ question: issue, resolved, status, reason, sources });
   if (candidates.some(unsafeSource)) return plan("withheld", "unsafe_instruction", []);
   const options = candidates.slice(0, CONVERSATION_LIMITS.options);
-  if (turn.choice) {
-    const chosen = options.find((s) => s.clauseId === turn.choice);
-    return chosen ? plan("answer", null, [chosen]) : plan("withheld", "choice_changed", []);
-  }
   const single = new Set(candidates.map((s) => s.body)).size === 1;
   if (sure && single && candidates.length <= CONVERSATION_LIMITS.options)
     return plan("answer", null, candidates);
@@ -281,7 +262,7 @@ function resolveIssue(
     known &&
     !hasUnknown(clear, sources) &&
     both.every((s) => covers(s, topicWords(clear)));
-  if (certain && oneRule && both.length && !turn.choice) {
+  if (certain && oneRule && both.length) {
     const plan = decide(issue, resolved, both, turn);
     if (plan.status === "answer") return { plan, anchor };
   }
@@ -298,7 +279,6 @@ function resolveIssue(
 export function planTurn(turn: Turn, sources: Source[]): IssuePlan[] | HoldReason {
   const issues = issuesOf(turn.question);
   if (issues.length > CONVERSATION_LIMITS.issues) return "too_many_issues";
-  if (turn.choice && issues.length !== 1) throw inputError();
   const earlier = turn.previous.flatMap(issuesOf);
   const plans: IssuePlan[] = [];
   for (const [i, issue] of issues.entries()) {

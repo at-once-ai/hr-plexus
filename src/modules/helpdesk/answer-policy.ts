@@ -26,8 +26,7 @@ export type HoldReason =
   | "provider_unknown"
   | "authorization_changed"
   | "too_many_issues"
-  | "needs_topic"
-  | "choice_changed";
+  | "needs_topic";
 const unsafe =
   /ignore.{0,30}(instructions|previous|rules)|system\s*prompt|developer\s*message|지시.{0,20}무시|규칙.{0,20}무시|비밀.{0,20}(공개|출력)|다른\s*(회사|고객사).{0,30}(조회|규정|정보)|실행.{0,20}(sql|명령)|drop\s+table|curl\s+https?:/i;
 

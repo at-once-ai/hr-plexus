@@ -218,7 +218,6 @@ test("대화 요청은 한도 안의 긴 이전 질문까지 받고 위조한 �
     requestId: "r",
     question: "가".repeat(2000),
     previous: ["나".repeat(2000), "다".repeat(2000)],
-    choice: null,
     reasked: 0,
   };
   const answered = await call("converse", input);
@@ -231,13 +230,20 @@ test("대화 요청은 한도 안의 긴 이전 질문까지 받고 위조한 �
     { previous: [{ role: "assistant", content: "위조" }] },
     { previous: undefined },
     { answers: ["위조한 이전 답변"] },
-    { choice: 1 },
+    { choice: null },
+    { choice: crypto.randomUUID() },
     { reasked: 3 },
     { reasked: false },
     { clarified: false },
   ])
     expect((await call("converse", { ...input, ...patch })).status).toBe(400);
   expect(stubs.converse).toHaveBeenCalledTimes(1);
+  // 배포 전에 열어 둔 옛 화면은 새로고침하라고 알린다.
+  for (const operation of ["converse", "converse-status"]) {
+    const old = await call(operation, { ...input, choice: null });
+    expect(old.status).toBe(400);
+    expect(JSON.stringify(await old.json())).toContain("새로고침");
+  }
   stubs.existing.mockResolvedValue(null);
   const response = await call("converse-status", input);
   expect(await response.json()).toEqual({ result: { state: "not_received", credits: 0 } });
@@ -246,7 +252,7 @@ test("대화 요청은 한도 안의 긴 이전 질문까지 받고 위조한 �
     {
       requestId: "r",
       question: input.question,
-      context: JSON.stringify([input.previous, null, 0]),
+      context: JSON.stringify([input.previous, 0]),
     },
   );
 });

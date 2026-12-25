@@ -33,7 +33,6 @@ export const holdMessages: Record<HoldReason, string> = {
   authorization_changed: "권한·구독 또는 근거 상태가 바뀌어 안내를 중단했습니다.",
   too_many_issues: "한 번에 3가지까지 물을 수 있습니다. 질문을 나눠 다시 보내 주세요.",
   needs_topic: "무엇에 대한 질문인지 알 수 없습니다. 주제를 함께 적어 주세요.",
-  choice_changed: "선택한 조항을 더 이상 쓸 수 없습니다. 다시 질문해 주세요.",
 };
 export const withheld = (reason: HoldReason): Withheld => ({
   kind: "withheld",

@@ -37,7 +37,6 @@ export type ConversationInput = {
   requestId: string;
   question: string;
   previous: string[];
-  choice: string | null;
   reasked: number;
 };
 type Item = { question: string } & (
@@ -54,8 +53,9 @@ export type ConversationResult =
 
 const FEATURE = "helpdesk.conversation";
 const messages = {
-  list: "맞는 조항을 찾지 못했습니다. 질문과 글자가 비슷한 조항부터 일부만(최대 20개) 보여 드립니다. 관련이 없을 수도 있고, 여기에 없다고 규정이 없다는 뜻도 아닙니다. 원문을 확인하고 고르거나 HR에 문의하세요.",
-  clarify: "관련 조항이 여러 개입니다. 어느 내용을 물으셨는지 골라 주세요.",
+  list: "맞는 조항을 찾지 못했습니다. 질문과 글자가 비슷한 조항부터 일부만(최대 20개) 보여 드립니다. 관련이 없을 수도 있고, 여기에 없다고 규정이 없다는 뜻도 아닙니다. 이름을 눌러 원문을 확인하거나 HR에 문의하세요.",
+  clarify:
+    "관련 조항이 여러 개입니다. 이름을 눌러 원문을 확인하거나, 무엇이 궁금한지 더 적어 주세요.",
   evidence:
     "질문에 맞는 조항을 하나로 정하지 못해 관련 원문을 안내합니다. 법률 적용순위나 충분한 근거라는 뜻은 아닙니다.",
 };
@@ -63,12 +63,9 @@ const rephrase = [
   "질문에 맞는 조항을 찾지 못했습니다. 어떤 제도에 대한 질문인지 다른 말로 적어 주세요. 예: 교육비, 휴가, 출장비",
   "아직 맞는 조항을 찾지 못했습니다. 제도 이름을 한 번 더 적어 주세요. 이번에도 못 찾으면 조항 이름 목록을 보여 드립니다.",
 ];
-// 같은 요청인지 판단할 때 질문뿐 아니라 이전 질문과 선택까지 함께 본다.
-export const conversationContext = (turn: {
-  previous: string[];
-  choice: string | null;
-  reasked: number;
-}) => JSON.stringify([turn.previous, turn.choice, turn.reasked]);
+// 같은 요청인지 판단할 때 질문뿐 아니라 이전 질문과 되물은 횟수까지 함께 본다.
+export const conversationContext = (turn: { previous: string[]; reasked: number }) =>
+  JSON.stringify([turn.previous, turn.reasked]);
 
 function outputsOf(text: string): unknown[] | null {
   try {
