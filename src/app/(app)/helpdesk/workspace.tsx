@@ -1,9 +1,8 @@
 "use client";
 
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type {
   CreditBalance,
-  HelpdeskAnswerResult,
   InquiryDetail,
   InquiryList,
   RegulationDetail,
@@ -11,23 +10,10 @@ import type {
 } from "@/modules/helpdesk/client";
 import { BusyButton } from "../../ui-feedback";
 import { WorkspaceDialog } from "../../workspace-ui";
+import { ConversationView } from "./conversation-view";
 import { PackageView } from "./packages";
 import { SourceReference } from "./reference";
-import { ApiFailure, api, useInitialTask, useTask } from "./task";
-
-const states: Record<string, string> = {
-  open: "접수",
-  resolved: "처리완료",
-  expired: "원문 만료",
-  reserved: "예약됨",
-  calling: "처리 중",
-  unknown: "처리 불명",
-  used: "사용 확정",
-  released: "예약 해제",
-  not_received: "접수 기록 없음",
-  already_started: "이미 처리 시작",
-};
-const statusName = (value: string) => states[value] ?? "상태 확인 필요";
+import { api, statusName, useInitialTask, useTask } from "./task";
 
 export function HelpdeskWorkspace({
   manage,
@@ -64,7 +50,10 @@ export function HelpdeskWorkspace({
           </button>
         ))}
       </nav>
-      {view === "ask" && <QuestionView enabled={enabled} pending={locked} setPending={setLocked} />}
+      {/* 다른 탭에 다녀와도 대화가 남도록 숨기기만 한다. */}
+      <div hidden={view !== "ask"}>
+        <ConversationView enabled={enabled} pending={locked} setPending={setLocked} />
+      </div>
       {view === "regulations" &&
         (manage ? (
           <RegulationManagement setLocked={setLocked} />
@@ -74,293 +63,6 @@ export function HelpdeskWorkspace({
       {view === "inquiries" && <InquiryView manage={manage} enabled={enabled} />}
       {view === "credits" && admin && <CreditView />}
     </>
-  );
-}
-function QuestionView({
-  enabled,
-  pending,
-  setPending,
-}: {
-  enabled: boolean;
-  pending: boolean;
-  setPending: (value: boolean) => void;
-}) {
-  const task = useTask();
-  const [question, setQuestion] = useState("");
-  const [request, setRequest] = useState<{ requestId: string; question: string } | null>(null);
-  const [result, setResult] = useState<HelpdeskAnswerResult | null>(null);
-  const [state, setState] = useState<{ state: string; credits: number | null } | null>(null);
-  const [handoff, setHandoff] = useState(false);
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (task.busy || request) return;
-    const input = { requestId: crypto.randomUUID(), question };
-    setRequest(input);
-    const value = await task.run(() => api<HelpdeskAnswerResult>("ask", input));
-    if (value) setResult(value);
-  }
-  return (
-    <section className="hd-question-layout">
-      <div className="panel hd-question">
-        <p className="workspace-kicker">규정 기반 안내</p>
-        <h2>규정에 질문</h2>
-        <p className="muted">
-          일반 질문·답변은 이 화면의 메모리에만 표시합니다. 화면을 떠나면 사라집니다. 정상 근거
-          답변만 시험용 1크레딧, 관련 원문 안내·보류는 0입니다. 처리 불명은 예약이 남을 수 있습니다.
-        </p>
-        <form method="post" onSubmit={submit} className="hd-composer">
-          <label>
-            질문
-            <textarea
-              name="question"
-              required
-              maxLength={2000}
-              value={question}
-              disabled={task.busy || request !== null}
-              onChange={(e) => setQuestion(e.target.value)}
-              aria-describedby="question-note question-count"
-            />
-          </label>
-          <p id="question-note" className="muted">
-            2000자 이내. 개인정보·급여·개별 휴가 정보·법적 판단을 요청하지 마세요.
-          </p>
-          <p id="question-count" className="input-count">
-            {question.length} / 2000자
-          </p>
-          <BusyButton
-            type="submit"
-            className="btn"
-            busy={task.busy}
-            busyLabel="처리 중…"
-            disabled={!enabled || request !== null}
-          >
-            시험 질문 보내기
-          </BusyButton>
-        </form>
-        {task.notice}
-        {request && (
-          <div className="actions">
-            <button
-              type="button"
-              className="btn secondary"
-              disabled={task.busy || pending}
-              onClick={() => {
-                setRequest(null);
-                setResult(null);
-                setState(null);
-                setQuestion("");
-                setHandoff(false);
-              }}
-            >
-              새 질문 작성
-            </button>
-            <button
-              type="button"
-              className="btn secondary"
-              disabled={task.busy}
-              onClick={() => task.run(async () => setState(await api("request-status", request)))}
-            >
-              같은 요청의 처리 상태 확인
-            </button>
-          </div>
-        )}
-        {state && (
-          <p role="status">
-            {statusName(state.state)} · 확정 사용{" "}
-            {state.credits === null ? "확인 필요" : `${state.credits} 테스트 크레딧`}. 원문 답변은
-            복원되지 않습니다.
-          </p>
-        )}
-        {result?.kind === "status" && (
-          <p role="status">
-            {statusName(result.state)} · 차감 {result.credits === null ? "미확정" : result.credits}.
-            자동 재호출하지 않습니다. 같은 요청의 처리 상태를 확인하세요.
-          </p>
-        )}
-        {result?.kind === "answer" && (
-          <article className="answer-guide" aria-labelledby="answer-heading">
-            <div className="page-head">
-              <h3 id="answer-heading">시험용 mock 답변</h3>
-              <span className="badge">1 테스트 크레딧</span>
-            </div>
-            <p className="muted">
-              실제 AI가 생성한 답변이 아닙니다. 아래 원문 근거를 함께 확인하세요.
-            </p>
-            <p className="helpdesk-text">{result.answer}</p>
-            <p>확정 사용: 1 테스트 크레딧</p>
-            <h3>원문 근거</h3>
-            {result.sources.map((s, index) => (
-              <details className="source-detail" key={s.clauseId} open={index === 0}>
-                <summary>{s.name}</summary>
-                <p className="muted">
-                  {s.title} · 버전 {s.number} · 시행 {s.effectiveFrom}
-                </p>
-                <p className="helpdesk-text">{s.quote}</p>
-                {s.reference && <SourceReference reference={s.reference} />}
-              </details>
-            ))}
-          </article>
-        )}
-        {result?.kind === "evidence" && (
-          <article className="evidence-guide" aria-labelledby="evidence-heading">
-            <div className="page-head">
-              <h3 id="evidence-heading">관련 조항 안내</h3>
-              <span className="badge">0 테스트 크레딧</span>
-            </div>
-            <p>AI 답변이나 법률 판단이 아닙니다. 관련도순 최대 5개 원문을 직접 확인하세요.</p>
-            <ol className="evidence-list">
-              {result.sources.map((s, index) => (
-                <li key={s.clauseId}>
-                  <details open={index === 0}>
-                    <summary>{s.name}</summary>
-                    <p className="muted">
-                      {s.title} · 버전 {s.number} · 시행 {s.effectiveFrom}
-                    </p>
-                    <p className="helpdesk-text">{s.body}</p>
-                    {s.reference && <SourceReference reference={s.reference} />}
-                  </details>
-                </li>
-              ))}
-            </ol>
-          </article>
-        )}
-        {(result?.kind === "withheld" || result?.kind === "evidence") && (
-          <div>
-            {result.kind === "withheld" && <h3>답변 보류 · 원문 답변 없음</h3>}
-            <p className="alert" role="status">
-              {result.message} · 사용 0 테스트 크레딧
-            </p>
-            <p className="muted">
-              내용 확인 후 직접 접수하기 전에는 HR에 문의가 전달되지 않습니다.
-            </p>
-            {!handoff ? (
-              <button type="button" className="btn secondary" onClick={() => setHandoff(true)}>
-                HR 문의 내용 확인
-              </button>
-            ) : (
-              <CreateInquiry
-                question={question}
-                enabled={enabled}
-                cancel={() => setHandoff(false)}
-                setPending={setPending}
-              />
-            )}
-          </div>
-        )}
-      </div>
-      <aside className="panel hd-question-guide" aria-label="질문 이용 안내">
-        <h3>이렇게 이용하세요</h3>
-        <ol>
-          <li>
-            <strong>원문과 출처를 함께 확인</strong>
-            <p>시험용 응답을 최종 인사·법률 판단으로 사용하지 마세요.</p>
-          </li>
-          <li>
-            <strong>개인정보는 입력하지 않기</strong>
-            <p>급여·개별 휴가·가족 정보는 제외하세요.</p>
-          </li>
-          <li>
-            <strong>전달 전 문의 내용 확인</strong>
-            <p>직접 확인하고 접수하기 전에는 HR에게 전달되지 않습니다.</p>
-          </li>
-        </ol>
-      </aside>
-    </section>
-  );
-}
-function CreateInquiry({
-  question,
-  enabled,
-  cancel,
-  setPending,
-}: {
-  question: string;
-  enabled: boolean;
-  cancel: () => void;
-  setPending: (value: boolean) => void;
-}) {
-  const task = useTask();
-  const [text, setText] = useState(question);
-  const [confirmed, setConfirmed] = useState(false);
-  const [sent, setSent] = useState(false);
-  const [attempted, setAttempted] = useState(false);
-  const [id] = useState(() => crypto.randomUUID());
-  return (
-    <section className="panel">
-      <h3>전달 내용 확인</h3>
-      <p>
-        수신 범위: 같은 고객사의 전사 HR 담당자. 접수 후에는 본인과 전사 HR만 읽습니다. 합성 원문은
-        생성 후 30일 만료 시험 대상이며 실제 고객 보관 정책은 미확정입니다.
-      </p>
-      <form
-        method="post"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!confirmed || sent || task.busy) return;
-          setAttempted(true);
-          setPending(true);
-          void task.run(async () => {
-            try {
-              await api("create-inquiry", { id, question: text, confirmed });
-            } catch (error) {
-              if (error instanceof ApiFailure && error.status >= 400 && error.status < 500) {
-                setAttempted(false);
-                setPending(false);
-              }
-              throw error;
-            }
-            setSent(true);
-            setPending(false);
-          });
-        }}
-      >
-        <fieldset disabled={task.busy || sent || attempted}>
-          <label htmlFor="helpdesk-inquiry-question">HR에 전달할 문의</label>
-          <textarea
-            id="helpdesk-inquiry-question"
-            required
-            maxLength={2000}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
-          <label className="check">
-            <input
-              type="checkbox"
-              required
-              checked={confirmed}
-              onChange={(e) => setConfirmed(e.target.checked)}
-            />
-            전달 내용·수신 범위를 확인했고 합성 데이터만 입력했습니다.
-          </label>
-        </fieldset>
-        <button
-          type="submit"
-          className="btn"
-          disabled={!confirmed || !enabled || task.busy || sent}
-        >
-          {attempted ? "같은 문의 ID로 접수 결과 확인" : "확인하고 HR에 문의"}
-        </button>
-      </form>
-      {task.notice}
-      {attempted && !sent && (
-        <p className="muted">
-          접수 결과가 확인될 때까지 문의 ID와 전달 내용을 유지합니다. 화면을 떠나지 말고 같은 ID로
-          결과를 확인하세요.
-        </p>
-      )}
-      {sent ? (
-        <p role="status">문의가 접수되었습니다. 내 문의에서 확인하세요.</p>
-      ) : (
-        <button
-          type="button"
-          className="btn secondary"
-          disabled={task.busy || attempted}
-          onClick={cancel}
-        >
-          전달 취소
-        </button>
-      )}
-    </section>
   );
 }
 function InquiryView({ manage, enabled }: { manage: boolean; enabled: boolean }) {

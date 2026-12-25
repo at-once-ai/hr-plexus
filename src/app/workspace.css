@@ -401,6 +401,60 @@ html {
   gap: 10px;
   flex-wrap: wrap;
 }
+.chat-log {
+  list-style: none;
+  margin: 20px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 26px;
+}
+.chat-question {
+  margin-left: auto;
+  width: fit-content;
+  max-width: min(85%, 560px);
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px 14px 4px 14px;
+  background: var(--surface-2);
+}
+.chat-question > strong {
+  font-size: 11px;
+  color: var(--muted);
+}
+.chat-question > p {
+  margin: 4px 0 0;
+}
+.chat-answers {
+  display: grid;
+  gap: 14px;
+  margin-top: 14px;
+}
+.chat-answers > article {
+  margin: 0;
+}
+.chat-answers > article > h3 {
+  font-size: 14px;
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+.chat-text {
+  font-size: 15px;
+  line-height: 1.8;
+}
+.chat-options {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+}
+.chat-options > li {
+  padding: 0 0 14px;
+}
+.chat-options summary {
+  overflow-wrap: anywhere;
+}
+.chat-options > li > button {
+  margin: 10px 0 0;
+}
 .source-reference {
   margin-top: 14px;
   padding: 14px 16px;

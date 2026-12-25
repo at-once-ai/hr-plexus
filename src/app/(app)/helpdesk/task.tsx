@@ -104,3 +104,17 @@ export function useLeaveWarning(active = true) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [active]);
 }
+
+const states: Record<string, string> = {
+  open: "접수",
+  resolved: "처리완료",
+  expired: "원문 만료",
+  reserved: "예약됨",
+  calling: "처리 중",
+  unknown: "처리 불명",
+  used: "사용 확정",
+  released: "예약 해제",
+  not_received: "접수 기록 없음",
+  already_started: "이미 처리 시작",
+};
+export const statusName = (value: string) => states[value] ?? "상태 확인 필요";
