@@ -48,8 +48,11 @@ test("시간 초과, 실패, 잘못된 출력을 구분하고 다시 부르거�
 });
 
 test("헬프데스크 자료는 자사 모델로 보낼 수 있는 등급이 아니다", () => {
-  for (const feature of Object.values(AI_FEATURES))
+  const { "helpdesk.evaluation": evaluation, ...features } = AI_FEATURES;
+  for (const feature of Object.values(features))
     expect(feature.dataClass).toBe("customer_connection");
+  // 합성 문항 평가만 예외이며 앱의 기능이 아니다.
+  expect(evaluation.dataClass).toBe("synthetic_only");
 });
 
 test("호출하는 쪽은 등록한 최대 시간보다 길게 기다리게 할 수 없다", async () => {

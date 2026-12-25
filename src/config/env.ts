@@ -26,6 +26,16 @@ export function helpdeskModelConfig(source: Source = process.env) {
   } as const;
 }
 
+// 유료 평가 명령 전용(PRD 14.13-16). 앱이 읽는 .env.local이 아니라 별도 파일로만 넣는다.
+// 키가 있어도 스위치가 없으면 실행하지 않으며 CI와 운영에서는 쓸 수 없다.
+export function aiEvaluationKey(source: Source = process.env): string {
+  if (isProduction(source) || source.CI) throw new EnvError(["AI_EVALUATION_KEY (개발 PC 전용)"]);
+  if (source.AI_EVALUATION_MODE !== "openai") throw new EnvError(["AI_EVALUATION_MODE"]);
+  const key = source.AI_EVALUATION_KEY ?? "";
+  if (!/^sk-[A-Za-z0-9_-]{20,300}$/.test(key)) throw new EnvError(["AI_EVALUATION_KEY"]);
+  return key;
+}
+
 export function helpdeskRequestKey(source: Source = process.env) {
   const value = source.HELPDESK_REQUEST_HMAC_KEY ?? "";
   if (
