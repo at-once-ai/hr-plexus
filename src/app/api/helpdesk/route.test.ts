@@ -3,7 +3,6 @@ import { beforeEach, expect, test, vi } from "vitest";
 const stubs = vi.hoisted(() => ({
   session: vi.fn(),
   token: vi.fn(),
-  ask: vi.fn(),
   liveSession: vi.fn(),
   create: vi.fn(),
   balance: vi.fn(),
@@ -18,9 +17,6 @@ vi.mock("@/db/client", () => ({ getDb: () => ({}) }));
 vi.mock("../../session", () => ({ currentSession: stubs.session, sessionToken: stubs.token }));
 vi.mock("@/modules/helpdesk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/modules/helpdesk")>()),
-  HelpdeskAnswerEngine: class {
-    ask = stubs.ask;
-  },
   HelpdeskConversationEngine: class {
     converse = stubs.converse;
   },
@@ -82,16 +78,12 @@ test("Origin 누락·다른 스킴/호스트와 미인증·비밀번호변경 �
   expect((await call("credits")).status).toBe(401);
   expect(stubs.balance).not.toHaveBeenCalled();
 });
-test("질문은 API 바깥 트랜잭션으로 감싸지 않고 엔진에 전달하며 응답을 캐시하지 않는다", async () => {
-  stubs.ask.mockResolvedValue({ kind: "withheld", credits: 0 });
-  const response = await call("ask", { requestId: "synthetic-id", question: "합성 질문" });
-  expect(response.status).toBe(200);
-  expect(response.headers.get("cache-control")).toContain("no-store");
-  expect(stubs.ask).toHaveBeenCalledWith("synthetic-token", {
-    requestId: "synthetic-id",
-    question: "합성 질문",
-  });
-  expect(stubs.liveSession).not.toHaveBeenCalled();
+test("없앤 단일 질문 경로는 더 이상 받지 않는다", async () => {
+  for (const operation of ["ask", "request-status"]) {
+    const response = await call(operation, { requestId: crypto.randomUUID(), question: "합성" });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "처리 종류를 확인하세요." });
+  }
 });
 test("클라이언트 tenant/actor 주입과 잘못된 확인형식·없는 operation을 거부한다", async () => {
   for (const data of [
@@ -229,7 +221,9 @@ test("대화 요청은 한도 안의 긴 이전 질문까지 받고 위조한 �
     choice: null,
     clarified: false,
   };
-  expect((await call("converse", input)).status).toBe(200);
+  const answered = await call("converse", input);
+  expect(answered.status).toBe(200);
+  expect(answered.headers.get("cache-control")).toContain("no-store");
   expect(stubs.converse).toHaveBeenCalledWith("synthetic-token", input);
   expect(stubs.liveSession).not.toHaveBeenCalled();
   for (const patch of [

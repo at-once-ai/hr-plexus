@@ -68,6 +68,18 @@ async function totals(tx: Tx, month: string) {
   };
   return { month, ...v, available: Math.max(0, v.limit + v.extra - v.used - v.reserved) };
 }
+// 무엇을 기다리거나 확인해야 하는지 알 수 있도록 DB가 구분한 한도를 그대로 옮긴다.
+function limitMessage(cause: string) {
+  if (cause.includes("rate limit"))
+    return "질문이 짧은 시간에 몰렸습니다. 1분 뒤 다시 보내 주세요.";
+  if (cause.includes("concurrency limit"))
+    return "처리 중이거나 결과가 확인되지 않은 질문이 있습니다. 잠시 뒤 다시 보내고, 계속되면 관리자에게 문의하세요.";
+  if (cause.includes("global budget limit"))
+    return "오늘 시험할 수 있는 전체 질문 수를 모두 썼습니다. 한국 시간 오전 9시 이후 다시 이용해 주세요.";
+  if (cause.includes("credit limit"))
+    return "이번 달 크레딧을 모두 썼습니다. 시스템 관리자에게 문의하세요.";
+  return "크레딧 또는 공유 요청 한도에 도달했습니다. 처리 상태를 확인하세요.";
+}
 async function atomic<T>(tx: Tx, fn: (sp: Tx) => Promise<T>): Promise<T> {
   try {
     return await tx.transaction(fn);
@@ -75,10 +87,7 @@ async function atomic<T>(tx: Tx, fn: (sp: Tx) => Promise<T>): Promise<T> {
     const cause = (error as { cause?: { message?: string; code?: string } })?.cause;
     if (cause?.code === "23505") throw conflict();
     if (cause?.code === "23514" && /limit|commitments/.test(cause.message ?? ""))
-      throw new HelpdeskError(
-        "LIMIT",
-        "크레딧 또는 공유 요청 한도에 도달했습니다. 처리 상태를 확인하세요.",
-      );
+      throw new HelpdeskError("LIMIT", limitMessage(cause.message ?? ""));
     throw error;
   }
 }

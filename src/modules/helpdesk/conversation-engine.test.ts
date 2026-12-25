@@ -397,3 +397,26 @@ test("모델을 부르지 않은 요청은 마지막 단계에서 예상 밖 오
   expect(result).toMatchObject({ kind: "withheld", credits: 0 });
   expect(await user.states()).toEqual(["released"]);
 });
+
+test("한도에 걸리면 무엇을 기다려야 하는지 종류별로 알려 준다", async () => {
+  const c = await company();
+  const user = await employee(c);
+  for (let i = 0; i < 10; i++) await user.ask("우주여행은 되나요?");
+  await expect(user.ask("식대는?")).rejects.toMatchObject({
+    code: "LIMIT",
+    message: expect.stringContaining("1분 뒤"),
+  });
+  let nested: unknown;
+  const busy = await company();
+  const first = await employee(busy, {
+    generate: async (...args) => {
+      nested = await first.ask("식대는?").catch((error) => error);
+      return mockConnection.generate(...args);
+    },
+  });
+  expect(await first.ask("식대는?")).toMatchObject({ credits: 1 });
+  expect(nested).toMatchObject({
+    code: "LIMIT",
+    message: expect.stringContaining("처리 중이거나"),
+  });
+});
