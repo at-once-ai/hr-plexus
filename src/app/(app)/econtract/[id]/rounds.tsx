@@ -1,0 +1,90 @@
+import type { ContractSigning } from "@/modules/econtract";
+import { type ContractStatus, isWaiting, PARTY_NAMES } from "@/modules/econtract/client";
+import { formatAt } from "../../shell";
+import { SignatureView } from "../signature-view";
+
+type Round = Awaited<ReturnType<ContractSigning["rounds"]>>[number];
+
+function RoundRecord({ round, timezone }: { round: Round; timezone: string }) {
+  return (
+    <>
+      <p>
+        {formatAt(round.requestedAt, timezone)} 요청 · 기한 {round.dueOn}
+      </p>
+      {round.signatures.length > 0 && (
+        <ul className="signature-list">
+          {round.signatures.map((s) => (
+            <li key={s.party}>
+              <p>
+                <strong>
+                  {PARTY_NAMES[s.party]} · {s.name}
+                </strong>
+                <span className="muted"> {formatAt(s.signedAt, timezone)}</span>
+              </p>
+              <SignatureView signature={s.signature} name={s.name} />
+              <p className="hint">
+                비밀번호 · 시험용 휴대폰 인증{s.checks.secondFactor && " · 인증 앱"} / {s.browser} /
+                접속 주소 {s.ip ?? "확인 안 됨"}
+              </p>
+              <p className="hint contract-hash">내용 해시 {s.hash}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {round.closure && (
+        <p>
+          <strong>{round.closure.kind === "declined" ? "거절" : "요청 취소"}</strong>{" "}
+          <span className="muted">{formatAt(round.closure.at, timezone)}</span>
+          <br />
+          <span className="helpdesk-text">{round.closure.reason}</span>
+        </p>
+      )}
+    </>
+  );
+}
+
+// 지금 요청의 진행과 지난 요청의 기록. 지난 서명은 새 판에 이어지지 않는다.
+export function ContractRounds({
+  rounds,
+  revision,
+  status,
+  timezone,
+}: {
+  rounds: Round[];
+  revision: number;
+  status: ContractStatus;
+  timezone: string;
+}) {
+  const current = rounds.find((r) => r.revision === revision);
+  const past = rounds.filter((r) => r !== current);
+  return (
+    <>
+      {current && (
+        <section className="panel" aria-labelledby="progress-title">
+          <h3 id="progress-title">서명 진행</h3>
+          <RoundRecord round={current} timezone={timezone} />
+          {isWaiting(status) && (
+            <p>
+              지금은 <strong>{status === "requested" ? "회사 서명자" : "직원"}</strong>의
+              차례입니다. 앱이 알림을 보내지 않으므로 직접 알려 주세요.
+            </p>
+          )}
+          {current.signatures.length > 0 && (
+            <p className="hint">접속 주소는 시험 단계에서 참고용입니다.</p>
+          )}
+        </section>
+      )}
+      {past.length > 0 && (
+        <details className="workspace-help">
+          <summary>지난 요청 {past.length}건</summary>
+          {past.map((round) => (
+            <section key={round.revision}>
+              <h4>{round.revision}판</h4>
+              <RoundRecord round={round} timezone={timezone} />
+            </section>
+          ))}
+        </details>
+      )}
+    </>
+  );
+}

@@ -1,13 +1,15 @@
-import { todayOf } from "@/modules/auth";
-import { ContractDrafts } from "@/modules/econtract";
-import { personLabel } from "@/modules/econtract/client";
+import { SecondFactor, todayOf } from "@/modules/auth";
+import { ContractDrafts, ContractSigning } from "@/modules/econtract";
+import { isEditable, isWaiting, personLabel, REOPENABLE } from "@/modules/econtract/client";
 import { loadShell } from "../../shell";
 import { fieldId } from "../field-id";
 import { ContractPaper } from "../paper";
+import { SecondFactorGate } from "../second-factor";
 import { StatusBadge } from "../status";
 import { contractView, PRIVATE_META } from "../view";
-import { DraftActions } from "./actions";
+import { DraftActions, RecallAction } from "./actions";
 import { ContractHeading } from "./heading";
+import { ContractRounds } from "./rounds";
 
 export const metadata = { title: "계약 보기 · HR 플랫폼", ...PRIVATE_META };
 
@@ -18,6 +20,8 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
   const { data, error } = await contractView(shell.session, async (tx) => ({
     ...(await new ContractDrafts().get(tx, id)),
     today: await todayOf(tx),
+    rounds: await new ContractSigning().rounds(tx, id),
+    factor: await new SecondFactor().state(tx, shell.session),
   }));
   if (!data)
     return (
@@ -41,26 +45,31 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
         <a href="/econtract">계약 목록</a>
       </div>
 
-      {data.status === "requested" && (
-        <section className="alert" aria-label="서명 요청 상태">
-          <p>
-            <strong>
-              {summary.requestedOn}에 서명을 요청했습니다. 기한은 {summary.dueOn} 밤 12시(24:00,
-              회사 시간)까지입니다.
-            </strong>
-          </p>
-          <p>
-            회사 서명자, 직원 순서로 서명합니다. 내용은 더 이상 바뀌지 않습니다. 서명과 요청 취소는
-            다음 단계에서 열립니다.
-          </p>
-        </section>
+      {data.status === "completed" && (
+        <p className="alert success">
+          <strong>두 사람이 모두 서명했습니다.</strong> 완료된 계약은 고치거나 취소할 수 없습니다.
+        </p>
       )}
-      {data.status !== "cancelled" && !signable && (
+      {REOPENABLE.includes(data.status) && (
+        <p className="alert warning">
+          {data.status === "expired"
+            ? `서명 기한(${summary.dueOn})이 지나 요청이 끝났습니다.`
+            : data.status === "declined"
+              ? "서명자가 거절해 요청이 끝났습니다. 아래 사유를 확인하세요."
+              : "서명 요청을 취소했습니다."}{" "}
+          {signable && "내용을 고쳐 저장하면 새 판이 되고 다시 요청할 수 있습니다."}
+        </p>
+      )}
+      {(isEditable(data.status) || isWaiting(data.status)) && !signable && (
         <p className="alert danger">
           {signer
             ? "직원이나 회사 서명자가 퇴사했거나 계정을 쓸 수 없습니다."
             : "회사 서명자의 이름이 없는 예전 계약입니다."}
-          {data.status === "draft" && " 이 초안을 취소하고 새로 작성하세요."}
+          {data.status === "draft"
+            ? " 이 초안을 취소하고 새로 작성하세요."
+            : isWaiting(data.status)
+              ? " 서명할 수 없으니 요청을 취소하고 새로 작성하세요."
+              : " 새 계약으로 작성하세요."}
         </p>
       )}
       {data.status === "draft" && signable && missing.length > 0 && (
@@ -77,6 +86,12 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
         </section>
       )}
 
+      <ContractRounds
+        rounds={data.rounds}
+        revision={data.currentRevision}
+        status={data.status}
+        timezone={shell.timezone}
+      />
       <section className="panel">
         <h3>서명자</h3>
         <dl className="workspace-facts">
@@ -107,12 +122,19 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
         numbered={!snapshot.legacy}
       />
 
-      {data.status === "draft" && (
+      {data.factor !== "ready" && (isEditable(data.status) || isWaiting(data.status)) && (
+        <SecondFactorGate state={data.factor} purpose="계약을 고치거나 요청·취소하려면" />
+      )}
+      {data.factor === "ready" && isWaiting(data.status) && (
+        <RecallAction id={data.id} revision={data.currentRevision} />
+      )}
+      {data.factor === "ready" && isEditable(data.status) && (
         <DraftActions
           id={data.id}
           revision={data.currentRevision}
+          draft={data.status === "draft"}
           editable={signable}
-          ready={signable && missing.length === 0}
+          ready={data.status === "draft" && signable && missing.length === 0}
           employee={employee}
           signer={signer}
           today={data.today}

@@ -88,6 +88,30 @@ export function econtractKeys(source: Source = process.env): RecordKeys {
   }
 }
 
+// 고객사 계정의 2단계 인증 비밀은 계약 본문·운영사 키와 분리한다(PRD 5.8 T7).
+export function accountKeys(source: Source = process.env): RecordKeys {
+  try {
+    return recordKeys({
+      HRIS_ACTIVE_KEY_VERSION: source.ACCOUNT_ACTIVE_KEY_VERSION,
+      HRIS_ENCRYPTION_KEYS: source.ACCOUNT_ENCRYPTION_KEYS,
+    });
+  } catch {
+    throw new EnvError(["ACCOUNT_ACTIVE_KEY_VERSION", "ACCOUNT_ENCRYPTION_KEYS"]);
+  }
+}
+
+// 서명 직전 휴대폰 본인인증. 업체를 정하기 전에는 시험용(mock)뿐이며 운영 기본은 차단이다.
+export function identityCheckMode(source: Source = process.env): "mock" | "disabled" {
+  const mode =
+    source.ECONTRACT_IDENTITY_MODE?.trim() || (isProduction(source) ? "disabled" : "mock");
+  if (mode !== "mock" && mode !== "disabled")
+    throw new EnvError(["ECONTRACT_IDENTITY_MODE (mock/disabled만 허용)"]);
+  // 시험용 인증으로 실제 계약이 체결되지 않게 한다.
+  if (mode === "mock" && isProduction(source))
+    throw new EnvError(["ECONTRACT_IDENTITY_MODE (운영에서는 disabled만 허용)"]);
+  return mode;
+}
+
 export function operatorNetworkConfig(source: Source = process.env) {
   const names = ["OPERATOR_PROXY_TOKEN", "OPERATOR_RATE_LIMIT_KEY"] as const;
   const values = names.map((name) => source[name] ?? "");

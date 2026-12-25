@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { hasOption } from "@/lib/input";
 import { contractViews } from "@/modules/econtract";
 import { personLabel, STATUS_NAMES, templateLabel } from "@/modules/econtract/client";
@@ -13,7 +14,8 @@ export default async function ContractsPage({
   searchParams: Promise<{ q?: string; status?: string; page?: string }>;
 }) {
   const shell = await loadShell();
-  if (!shell.hr || !shell.modules.includes("econtract")) return null;
+  if (!shell.modules.includes("econtract")) return null;
+  if (!shell.hr) redirect("/econtract/received");
   const params = await searchParams;
   const status = hasOption(STATUS_NAMES, params.status) ? params.status : undefined;
   const query = String(params.q ?? "").slice(0, 100);

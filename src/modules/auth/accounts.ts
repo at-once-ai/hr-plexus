@@ -9,7 +9,7 @@ import { asSystem, currentActor } from "./context";
 import { issueEmailToken } from "./email-tokens";
 import { AuthError } from "./errors";
 import { generateTemporaryPassword, hashPassword, passwordProblem } from "./password";
-import { sessions, userRoles, users } from "./schema";
+import { secondFactors, sessions, userRoles, users } from "./schema";
 
 // 계정·역할·고객사 설정 관리(PRD 14.4-10). 시스템 관리자만 한다.
 // 화면은 1단계 설정 화면에서 만들고, 0-3에서는 기능과 테스트만 만든다.
@@ -320,8 +320,15 @@ export async function listUsers(tx: Tx) {
     .from(users)
     .orderBy(asc(users.email));
   const roles = await tx.select().from(userRoles);
+  const enrolled = await asSystem(tx, () =>
+    tx
+      .select({ userId: secondFactors.userId })
+      .from(secondFactors)
+      .where(sql`${secondFactors.secret} is not null`),
+  );
   return rows.map((u) => ({
     ...u,
+    secondFactor: enrolled.some((f) => f.userId === u.id),
     roles: roles
       .filter((r) => r.userId === u.id)
       .map((r) => ({ role: r.role, scope: r.scope, orgIds: r.orgIds })),

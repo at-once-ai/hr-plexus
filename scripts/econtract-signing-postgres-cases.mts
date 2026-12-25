@@ -1,0 +1,247 @@
+import assert from "node:assert/strict";
+import { eq, sql } from "drizzle-orm";
+import type { Db, Tx } from "@/db/client";
+import { AuthError, resetSecondFactor, type Session } from "@/modules/auth";
+import { auditLogs, secondFactors, users } from "@/modules/auth/schema";
+import {
+  contractClosures,
+  contractDrafts,
+  contractRevisions,
+  contractSignatures,
+} from "@/modules/econtract/schema";
+import { afterAuditWrite } from "@/test/audit-interleave";
+import { PASSWORD } from "@/test/auth-fixture";
+import { syntheticContent } from "@/test/econtract-fixture";
+import { setupSigning } from "@/test/signing-fixture";
+
+type Race = (
+  holder: (ready: () => void, gate: Promise<void>) => Promise<unknown>,
+  contender: (mark: (tx: Tx) => Promise<void>) => Promise<unknown>,
+) => Promise<PromiseSettledResult<unknown>[]>;
+type Act = (tx: Tx) => Promise<unknown>;
+
+export async function econtractSigningPostgresCases(db: Db, race: Race) {
+  const c = await setupSigning(db);
+  const other = await setupSigning(db);
+  const exec = await c.open("exec");
+  const member = await c.open("a1");
+  const { code } = await c.enroll(exec);
+  const drawn = { type: "drawn", strokes: [[10, 10, 60, 80, 120, 40, 200, 150, 320, 60]] };
+  // 인증 실패를 돌려받으면 라우트처럼 던져 결과를 구분한다.
+  const sign = async (tx: Tx, session: Session, over: Record<string, unknown>) => {
+    const result = await c.signing.sign(tx, session, c.input("", over), c.client);
+    if (result instanceof AuthError) throw result;
+    return result;
+  };
+  const asCompany =
+    (id: string, value = code()): Act =>
+    (tx) =>
+      sign(tx, exec.session, { id, signature: drawn, code: value });
+  const asEmployee =
+    (id: string): Act =>
+    (tx) =>
+      sign(tx, member.session, { id });
+  const pair = (
+    first: [Parameters<typeof c.as>[0], Act],
+    second: [Parameters<typeof c.as>[0], Act],
+  ) =>
+    race(
+      (ready, gate) =>
+        c.as(first[0], async (tx) => {
+          await first[1](tx);
+          ready();
+          await gate;
+        }),
+      (mark) =>
+        c.as(second[0], async (tx) => {
+          await mark(tx);
+          return second[1](tx);
+        }),
+    );
+  const refused = (raced: PromiseSettledResult<unknown>[], expected: string) => {
+    assert.equal(raced[0].status, "fulfilled");
+    assert.equal(raced[1].status, "rejected");
+    if (raced[1].status === "rejected") assert.equal(raced[1].reason.code, expected);
+  };
+  const statusOf = async (id: string) =>
+    (await db.select().from(contractDrafts).where(eq(contractDrafts.id, id)))[0].status;
+  const signaturesOf = (id: string) =>
+    db.select().from(contractSignatures).where(eq(contractSignatures.documentId, id));
+
+  // 같은 차례의 서명 두 번, 서명과 취소·거절이 겹치면 먼저 끝난 하나만 남는다.
+  const twice = await c.requested();
+  refused(await pair(["exec", asCompany(twice)], ["exec", asCompany(twice)]), "CONFLICT");
+  assert.equal((await signaturesOf(twice)).length, 1);
+  refused(
+    await pair(
+      ["a1", asEmployee(twice)],
+      ["hrAll", (tx) => c.signing.recall(tx, twice, 1, "늦은 취소")],
+    ),
+    "CONFLICT",
+  );
+  assert.equal(await statusOf(twice), "completed");
+  c.advance(30);
+  const recalled = await c.requested();
+  refused(
+    await pair(
+      ["hrAll", (tx) => c.signing.recall(tx, recalled, 1, "먼저 취소")],
+      ["exec", asCompany(recalled)],
+    ),
+    "NOT_FOUND",
+  );
+  assert.deepEqual([await statusOf(recalled), await signaturesOf(recalled)], ["recalled", []]);
+  const declined = await c.requested();
+  await c.as("exec", asCompany(declined));
+  refused(
+    await pair(
+      ["a1", (tx) => c.signing.decline(tx, declined, 1, "먼저 거절")],
+      ["a1", asEmployee(declined)],
+    ),
+    "NOT_FOUND",
+  );
+  assert.equal(await statusOf(declined), "declined");
+  console.log("전자계약 PG12 실제잠금대기 이중서명·서명/취소/거절 경합은 먼저 끝난 하나만 통과");
+
+  // 같은 인증 번호를 두 로그인이 동시에 쓰면 하나만 받아들인다.
+  c.advance(30);
+  const again = await c.open("exec");
+  const value = code();
+  const codes = await pair(
+    ["exec", (tx) => c.factor.verify(tx, exec.session, value)],
+    ["exec", (tx) => c.factor.verify(tx, again.session, value)],
+  );
+  assert.deepEqual(
+    codes.map((r) => r.status === "fulfilled" && r.value instanceof AuthError),
+    [false, true],
+  );
+  c.advance(30);
+  const next = await c.requested();
+  refused(
+    await pair(
+      ["admin", (tx) => resetSecondFactor(tx, c.users.exec)],
+      ["exec", asCompany(next, code())],
+    ),
+    "SECOND_FACTOR_SETUP",
+  );
+  assert.deepEqual(await signaturesOf(next), []);
+  await assert.rejects(exec.run(async () => 1));
+  console.log("전자계약 PG13 실제잠금대기 같은 인증번호 동시사용·초기화 선행 서명 거부 통과");
+
+  const fresh = await c.open("exec");
+  const renewed = await c.enroll(fresh);
+  await assert.rejects(
+    fresh.run((tx, s) =>
+      c.signing.sign(
+        tx,
+        s,
+        c.input(next, { signature: drawn, code: renewed.code(), password: "wrong-pass-1" }),
+        c.client,
+      ),
+    ),
+    (error: AuthError) => error.code === "WRONG_PASSWORD",
+  );
+  const [account] = await db.select().from(users).where(eq(users.id, c.users.exec));
+  assert.equal(account.failedAttempts, 1);
+  let crossings = 0;
+  const cross = async () => {
+    await other.run((tx) => tx.execute(sql`select 1`));
+    crossings++;
+  };
+  await fresh.run((tx, s) =>
+    c.signing.sign(
+      afterAuditWrite(tx, cross),
+      s,
+      c.input(next, { signature: drawn, code: renewed.code() }),
+      c.client,
+    ),
+  );
+  assert.ok(crossings > 0);
+  const [signature] = await signaturesOf(next);
+  const logs = await db.select().from(auditLogs).where(eq(auditLogs.targetId, next));
+  assert.ok(
+    logs.some(
+      (l) => l.action === "econtract.sign" && l.writeTransactionId === signature.writeTransactionId,
+    ),
+  );
+  assert.ok(!JSON.stringify([signature, logs]).includes("차대표"));
+  console.log("전자계약 PG14 틀린 비밀번호 횟수 커밋·서명과 감사의 같은 트랜잭션·암호화 통과");
+
+  // 직접 SQL
+  const sealed = { keyVersion: "x", nonce: "", tag: "", ciphertext: "" };
+  const forged = {
+    documentId: next,
+    revision: 1,
+    party: "employee" as const,
+    signerId: c.users.a1,
+    sealed,
+  };
+  for (const user of ["hrAll", "a1"] as const)
+    await assert.rejects(c.as(user, (tx) => tx.insert(contractSignatures).values(forged)));
+  await assert.rejects(
+    c.as("hrAll", (tx) =>
+      tx.update(contractDrafts).set({ status: "completed" }).where(eq(contractDrafts.id, next)),
+    ),
+  );
+  const call = (tx: Tx) =>
+    tx.execute(
+      sql`select app_econtract_sign(${next}::uuid, 1, 'employee', ${JSON.stringify(sealed)}::jsonb) as ok`,
+    );
+  assert.equal((await c.as("hrAll", call)).rows[0].ok, false);
+  await assert.rejects(c.as("a1", call));
+  await assert.rejects(
+    c.as("a1", (tx) => tx.execute(sql`select app_econtract_turn(${next}::uuid, 1)`)),
+  );
+  await assert.rejects(c.as("hrAll", (tx) => tx.delete(contractSignatures)));
+  for (const table of [contractRevisions, contractSignatures, contractClosures])
+    for (const user of ["a1", "exec", "admin"] as const)
+      assert.deepEqual(await c.as(user, (tx) => tx.select().from(table)), []);
+  for (const user of ["hrAll", "admin", "exec"] as const)
+    assert.deepEqual(await c.as(user, (tx) => tx.select().from(secondFactors)), []);
+  await assert.rejects(other.as("exec", (tx) => c.signing.get(tx, next)));
+  for (const query of [
+    sql`select sealed from econtract_signatures`,
+    sql`select sealed from econtract_closures`,
+    sql`select secret from auth_second_factors`,
+  ])
+    await assert.rejects(
+      db.transaction(async (tx) => {
+        await tx.execute(sql`set local role operator_archive_check_owner`);
+        await tx.execute(query);
+      }),
+    );
+  assert.equal(await statusOf(next), "company_signed");
+  await member.run((tx, s) => c.signing.sign(tx, s, c.input(next), c.client));
+  assert.equal(await statusOf(next), "completed");
+  console.log("전자계약 PG15 직접SQL 서명위조/상태우회/삭제·타역할/타고객사 열람 거부 통과");
+
+  // 기한이 지난 요청은 새 판으로만 이어지고 옛 서명은 옛 판에 남는다.
+  c.advance(30);
+  const late = await c.requested();
+  await fresh.run((tx, s) =>
+    c.signing.sign(
+      tx,
+      s,
+      c.input(late, { signature: drawn, code: renewed.code(), password: PASSWORD }),
+      c.client,
+    ),
+  );
+  c.advance(8 * 86400);
+  const lateMember = await c.open("a1");
+  await assert.rejects(
+    lateMember.run((tx, s) => c.signing.sign(tx, s, c.input(late), c.client)),
+    (error: { code?: string }) => error.code === "CONFLICT",
+  );
+  await c.as("hrAll", (tx) => c.drafts.revise(tx, late, 1, syntheticContent()));
+  await c.as("hrAll", (tx) => c.drafts.request(tx, late, 2, 7));
+  const rounds = await c.as("hrSales", (tx) => c.signing.rounds(tx, late));
+  assert.deepEqual(
+    rounds.map((r) => [r.revision, r.signatures.length]),
+    [
+      [2, 0],
+      [1, 1],
+    ],
+  );
+  console.log(
+    "전자계약 PG16 만료 뒤 서명 거부·새 판 재요청·옛 서명 분리 통과(신규5종/실제잠금경합6건)",
+  );
+}

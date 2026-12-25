@@ -1282,6 +1282,59 @@ html {
   align-items: center;
   min-height: 44px;
 }
+.signature-list {
+  display: grid;
+  gap: 16px;
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.signature-pad,
+.signature-drawn {
+  display: block;
+  width: 100%;
+  max-width: 560px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.signature-pad {
+  margin-bottom: 8px;
+  border-style: dashed;
+  cursor: crosshair;
+  touch-action: none;
+}
+.signature-drawn {
+  max-width: 240px;
+  margin-bottom: 8px;
+}
+.signature-pad > path,
+.signature-drawn > path {
+  fill: none;
+  stroke: var(--fg);
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.signature-typed {
+  font-family: Batang, "Nanum Myeongjo", serif;
+  font-size: 24px;
+}
+.contract-hash,
+.factor-key {
+  overflow-wrap: anywhere;
+}
+.factor-key {
+  font-size: 16px;
+}
+.recovery-codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 8px;
+  list-style: none;
+  margin: 16px 0;
+  padding: 0;
+}
 .workspace-facts + .hint {
   margin-top: 14px;
 }

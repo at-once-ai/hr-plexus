@@ -1,6 +1,6 @@
 import { listEmployeesForAccounts, listUsers, todayOf } from "@/modules/auth";
 import { flattenOrgChart, orgChartAsOf, orgPath } from "@/modules/core-hr";
-import { ROLE_NAMES } from "../../../shell";
+import { loadShell, ROLE_NAMES } from "../../../shell";
 import { accountAction, assignRoleAction, removeRoleAction } from "../../actions";
 import { adminView, NOT_ADMIN } from "../../admin";
 import { ActionForm } from "../../forms";
@@ -41,6 +41,7 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
     );
   }
   const { user } = data;
+  const me = (await loadShell()).session.userId;
   if (!user) {
     return (
       <main className="page">
@@ -191,6 +192,31 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
                 <input type="hidden" name="op" value="reset" />
               </ActionForm>
             </>
+          )}
+        </section>
+        <section>
+          <h3>2단계 인증 초기화</h3>
+          <p>{user.secondFactor ? "등록한 계정입니다." : "등록하지 않은 계정입니다."}</p>
+          {user.id !== me ? (
+            <>
+              <p className="muted">
+                휴대폰과 복구코드를 모두 잃어버린 사람의 등록을 지웁니다. 본인에게 직접 요청받았는지
+                먼저 확인하세요. 지금 로그인한 곳은 모두 로그아웃됩니다.
+              </p>
+              <ActionForm
+                action={accountAction}
+                submit="2단계 인증 초기화"
+                variant="danger"
+                confirm="본인 요청을 확인했고 2단계 인증 등록을 지웁니다"
+              >
+                {hidden}
+                <input type="hidden" name="op" value="second-factor" />
+              </ActionForm>
+            </>
+          ) : (
+            <p className="muted">
+              자기 계정은 초기화할 수 없습니다. 복구코드를 쓰거나 다른 시스템 관리자에게 요청하세요.
+            </p>
           )}
         </section>
         <section>
