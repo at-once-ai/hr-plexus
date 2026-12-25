@@ -70,6 +70,7 @@ AI 엔진:   규정 Q&A · 데이터 질의 · 문서 생성 · 보상·인건�
 
 | 날짜 | 구분 | 내용 |
 |---|---|---|
+| 2026-12-25 | PR56 병합·되묻기 2회 착수 | [계획](docs/phase-helpdesk-reask-plan.md). main dc77f0d. 두 번 되물어도 못 찾으면 조항 이름 목록. 실제 AI·비용 없음. |
 | 2026-12-25 | C-1 실제 AI 연결 준비 로컬완료 | [결과/한계](docs/phase-ai-c1-connection-plan.md). PR55 병합 main 7553afe. 평가 명령 전용 연결·답변 검사·비용 장부, 앱은 mock 유지. 전체1065/실제PG159/build 성공. 실제 호출·키·비용 없음, 유료 평가(C-2)는 별도 승인. |
 | 2026-12-25 | B-3 대화 통합검증 로컬완료 | [결과/한계](docs/phase-helpdesk-b3-integration-plan.md). PR53·54 병합 main cd2d56b. 단일 질문 코드 정리, 전체1014/실제PG159/운영 빌드 브라우저19/build 성공. PR55 CI 성공. 실제 AI [기준](docs/ai-c-stage-proposal.md). |
 | 2026-12-25 | B-2 대화 화면 로컬완료 | [결과/한계](docs/phase-helpdesk-b2-ui-plan.md). 이어 묻기·되묻기 선택·여러 용건·HR 문의 초안. 전체1010/실제PG159/브라우저19/build 성공. 실제AI 없음·새 PR CI와 사용자 확인 별도. |
