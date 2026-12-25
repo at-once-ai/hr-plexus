@@ -2,7 +2,12 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/db/client";
 import { PRIVATE_HEADERS, readJsonRequest } from "@/lib/json-request";
 import { AuthError, withLiveSession } from "@/modules/auth";
-import { ContractDrafts, ContractError, contractViews } from "@/modules/econtract";
+import {
+  ContractDrafts,
+  ContractError,
+  ContractTemplates,
+  contractViews,
+} from "@/modules/econtract";
 import { SubscriptionError } from "@/modules/subscription";
 import { currentSession, sessionToken } from "../../../session";
 
@@ -10,10 +15,19 @@ export const dynamic = "force-dynamic";
 const fields: Record<string, readonly string[]> = {
   employees: ["query"],
   signers: ["query"],
-  create: ["employeeId", "employeeUserId", "companySignerId", "terms"],
-  revise: ["id", "expectedRevision", "terms"],
+  create: [
+    "employeeId",
+    "employeeUserId",
+    "companySignerId",
+    "companySignerName",
+    "template",
+    "content",
+  ],
+  revise: ["id", "expectedRevision", "content"],
   cancel: ["id", "expectedRevision"],
   request: ["id", "expectedRevision", "days"],
+  "save-template": ["id", "kind", "expectedRevision", "name", "content"],
+  "stop-template": ["id", "expectedRevision"],
 };
 const inputError = (message: string) => new ContractError("INPUT", message);
 const refuse = (error: string, status: number) =>
@@ -31,7 +45,7 @@ export async function POST(
       return refuse("같은 사이트에서 다시 요청하세요.", 403);
     const session = await currentSession();
     if (!session || session.mustChangePassword) return refuse("로그인을 다시 확인하세요.", 401);
-    const input = await readJsonRequest(request, fields[operation], 64 * 1024, inputError);
+    const input = await readJsonRequest(request, fields[operation], 128 * 1024, inputError);
     const text = (name: string) => {
       if (typeof input[name] !== "string") throw inputError("입력 내용을 확인하세요.");
       return input[name] as string;
@@ -43,6 +57,7 @@ export async function POST(
     const token = await sessionToken();
     if (!token) throw new AuthError("LOGIN_FAILED", "로그인을 다시 확인하세요.");
     const drafts = new ContractDrafts();
+    const templates = new ContractTemplates();
     const result = await withLiveSession(getDb(), token, async (tx): Promise<unknown> => {
       switch (operation) {
         case "employees":
@@ -54,15 +69,27 @@ export async function POST(
             employeeId: text("employeeId"),
             employeeUserId: text("employeeUserId"),
             companySignerId: text("companySignerId"),
-            terms: input.terms,
+            companySignerName: input.companySignerName,
+            template: input.template,
+            content: input.content,
           });
         case "revise":
-          return drafts.revise(tx, text("id"), number("expectedRevision"), input.terms);
+          return drafts.revise(tx, text("id"), number("expectedRevision"), input.content);
         case "cancel":
           await drafts.cancel(tx, text("id"), number("expectedRevision"));
           return { id: text("id") };
         case "request":
           return drafts.request(tx, text("id"), number("expectedRevision"), number("days"));
+        case "save-template":
+          return templates.save(tx, {
+            id: input.id === null ? null : text("id"),
+            kind: input.kind,
+            expectedRevision: number("expectedRevision"),
+            name: input.name,
+            content: input.content,
+          });
+        case "stop-template":
+          return templates.stop(tx, text("id"), number("expectedRevision"));
         default:
           throw inputError("처리 종류를 확인하세요.");
       }

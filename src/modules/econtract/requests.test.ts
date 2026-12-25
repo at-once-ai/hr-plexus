@@ -1,12 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { createUser, disableUser, recordAudit } from "@/modules/auth";
+import { disableUser, recordAudit } from "@/modules/auth";
 import { auditLogs } from "@/modules/auth/schema";
 import { afterAuditWrite } from "@/test/audit-interleave";
 import { setupAuthCompany, TODAY } from "@/test/auth-fixture";
 import { createTestDb } from "@/test/db";
-import { syntheticContractTerms } from "@/test/econtract-fixture";
+import { blankContent, EMPLOYMENT, syntheticContent } from "@/test/econtract-fixture";
 import { subscribeForTest } from "@/test/subscription-fixture";
 import { ContractDrafts, contractViews } from ".";
 import { contractDrafts, contractRequests } from "./schema";
@@ -20,21 +20,18 @@ afterAll(async () => {
 });
 const keys = { active: "synthetic", keys: new Map([["synthetic", randomBytes(32)]]) };
 const store = new ContractDrafts(() => keys);
-const full = syntheticContractTerms();
-const blank = {
-  ...Object.fromEntries(Object.keys(full).map((key) => [key, ""])),
-  monthlyWage: null,
-  wageConfirmed: false,
-};
-async function fresh(terms: unknown = full) {
+const full = syntheticContent();
+const blank = blankContent();
+async function fresh(content: unknown = full) {
   const c = await setupAuthCompany(t.db);
   await subscribeForTest(t.db, c.tenantId, ["econtract"]);
   const parties = {
     employeeId: c.people.a1,
     employeeUserId: c.users.a1,
     companySignerId: c.users.exec,
+    template: EMPLOYMENT,
   };
-  const { id } = await c.as("hrAll", (tx) => store.create(tx, { ...parties, terms }));
+  const { id } = await c.as("hrAll", (tx) => store.create(tx, { ...parties, content }));
   const requests = () =>
     t.db.select().from(contractRequests).where(eq(contractRequests.documentId, id));
   const status = async () =>
@@ -45,14 +42,25 @@ async function fresh(terms: unknown = full) {
 it("빈 초안도 저장하고 빠진 항목을 알려 주며, 다 채워야 요청된다", async () => {
   const c = await fresh(blank);
   const first = await c.as("hrAll", (tx) => store.get(tx, c.id));
-  expect(first.missing).toHaveLength(15);
+  expect(first.missing).toEqual([
+    "회사 서명자 직함",
+    "계약 시작일",
+    "근무 장소",
+    "담당 업무",
+    "월 임금",
+    "임금 구성과 계산 방법",
+    "회사 주소",
+    "회사 대표자",
+    "직원 주소",
+    "금액 확인",
+  ]);
   await expect(c.as("hrAll", (tx) => store.request(tx, c.id, 1, 7))).rejects.toMatchObject({
     code: "INPUT",
-    message: expect.stringContaining("회사 대표자"),
+    message: expect.stringContaining("회사 서명자 직함"),
   });
-  // 하나만 비어도 요청되지 않는다. 종료일을 정하지 않은 기간제도 빠진 항목이다.
-  await c.as("hrAll", (tx) => store.revise(tx, c.id, 1, { ...full, endDate: "" }));
-  await expect(c.as("hrAll", (tx) => store.request(tx, c.id, 2, 7))).rejects.toThrow("계약 기간");
+  // 하나만 비어도 요청되지 않는다.
+  await c.as("hrAll", (tx) => store.revise(tx, c.id, 1, syntheticContent({ "근무 장소": "" })));
+  await expect(c.as("hrAll", (tx) => store.request(tx, c.id, 2, 7))).rejects.toThrow("근무 장소");
   expect(await c.requests()).toEqual([]);
   await c.as("hrAll", (tx) => store.revise(tx, c.id, 2, full));
   expect(await c.as("hrSales", (tx) => store.request(tx, c.id, 3, 7))).toEqual({
@@ -148,7 +156,7 @@ it("목록은 상태와 이름·사번으로 거르고 20건씩 나눈다", asyn
   expect((await list({ status: "requested" })).rows).toEqual([]);
   expect((await list({ status: "draft" })).rows).toHaveLength(1);
   await c.as("hrAll", async (tx) => {
-    for (let i = 0; i < 20; i++) await store.create(tx, { ...c.parties, terms: blank });
+    for (let i = 0; i < 20; i++) await store.create(tx, { ...c.parties, content: blank });
   });
   const pages = [await list({}), await list({ page: 2 })];
   expect(pages.map((p) => [p.rows.length, p.more])).toEqual([
@@ -180,20 +188,6 @@ it("후보는 HR 범위와 활성 계정만 주고 이메일은 주지 않는다
   }
   await c.as("admin", (tx) => disableUser(tx, c.users.exec));
   expect((await c.as("hrAll", (tx) => contractViews.signers(tx, "차대"))).rows).toEqual([]);
-});
-
-it("사원과 연결되지 않은 계정은 회사 서명자가 될 수 없다", async () => {
-  const c = await fresh();
-  const { userId } = await c.run((tx) =>
-    createUser(tx, {
-      email: `free@${c.domain}`,
-      password: "test-pass-1234",
-      mustChangePassword: false,
-    }),
-  );
-  await expect(
-    c.as("hrAll", (tx) => store.create(tx, { ...c.parties, companySignerId: userId, terms: full })),
-  ).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
 it("직접 SQL로도 요청 기록·감사 없이 전환하거나 요청 기록만 남기거나 고칠 수 없다", async () => {

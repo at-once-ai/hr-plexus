@@ -21,6 +21,9 @@ export const AUDIT_LABELS: Record<string, string> = {
   "econtract.revise": "시험 계약 초안 판 추가",
   "econtract.cancel": "시험 계약 초안 취소",
   "econtract.request": "시험 계약 서명 요청",
+  "econtract.template.create": "계약 서식 만들기",
+  "econtract.template.revise": "계약 서식 고치기",
+  "econtract.template.stop": "계약 서식 사용 중지",
   "econtract.view": "시험 계약 열람",
   // search, mock, evidence는 단일 질문 때의 기록이다. 더 남기지 않지만 지난 기록을 읽으려고 둔다.
   "helpdesk.answer.search": "규정 답변 근거 검색",
@@ -149,6 +152,7 @@ export function auditLabel(action: string) {
 
 const TARGET_LABELS: Record<string, string> = {
   econtract: "전자계약",
+  econtract_template: "계약 서식",
   regulation: "규정",
   certificate: "증명서",
   user: "계정",

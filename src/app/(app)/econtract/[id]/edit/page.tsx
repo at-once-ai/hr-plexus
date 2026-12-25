@@ -1,4 +1,5 @@
 import { ContractDrafts } from "@/modules/econtract";
+import { personLabel } from "@/modules/econtract/client";
 import { loadShell } from "../../../shell";
 import { ContractEditor } from "../../editor";
 import { contractView, PRIVATE_META } from "../../view";
@@ -13,7 +14,12 @@ export default async function EditContractPage({ params }: { params: Promise<{ i
     new ContractDrafts().get(tx, id),
   );
   if (!data) return <p className="alert danger">{error}</p>;
-  if (data.status !== "draft" || !data.summary.partiesOk)
+  const { snapshot, summary } = data;
+  const signer = personLabel(
+    snapshot.system["회사 서명자"] || summary.signerName,
+    summary.signerEmpNo,
+  );
+  if (data.status !== "draft" || !summary.partiesOk || !signer)
     return (
       <p className="alert">
         지금은 고칠 수 없는 계약입니다. <a href={`/econtract/${data.id}`}>계약 상태 보기</a>
@@ -21,12 +27,15 @@ export default async function EditContractPage({ params }: { params: Promise<{ i
     );
   return (
     <ContractEditor
+      template={{ ...snapshot.template, kind: snapshot.kind, content: snapshot.content }}
+      system={snapshot.system}
       saved={{
         id: data.id,
         revision: data.currentRevision,
-        terms: data.snapshot.terms,
-        employee: `${data.snapshot.employee.name} (${data.snapshot.employee.empNo})`,
-        signer: `${data.summary.signerName} (${data.summary.signerEmpNo})`,
+        filled: { values: snapshot.values, confirmed: snapshot.confirmed },
+        employee: personLabel(snapshot.system["직원 이름"], snapshot.system.사번),
+        signer,
+        legacy: snapshot.legacy,
       }}
     />
   );

@@ -1,7 +1,9 @@
 import { todayOf } from "@/modules/auth";
 import { ContractDrafts } from "@/modules/econtract";
-import { TEXT, type TextKey } from "@/modules/econtract/client";
+import { personLabel } from "@/modules/econtract/client";
 import { loadShell } from "../../shell";
+import { fieldId } from "../field-id";
+import { ContractPaper } from "../paper";
 import { StatusBadge } from "../status";
 import { contractView, PRIVATE_META } from "../view";
 import { DraftActions } from "./actions";
@@ -24,19 +26,16 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
       </p>
     );
   const { summary, snapshot, missing } = data;
-  const { terms, employee } = snapshot;
-  const row = (label: string, value: string) => (
-    <div key={label}>
-      <dt>{label}</dt>
-      <dd className="helpdesk-text">{value || <span className="error">비어 있음</span>}</dd>
-    </div>
-  );
-  const texts = (...keys: TextKey[]) => keys.map((key) => row(TEXT[key][0], terms[key]));
-  const signer = summary.signerName ? `${summary.signerName} (${summary.signerEmpNo})` : "";
+  const { system, content, values, template } = snapshot;
+  const employee = personLabel(system["직원 이름"], system.사번);
+  // 계약서 본문과 같은 이름을 보여 준다. 예전 형식에는 이름이 없어 현재 이름을 쓴다.
+  const signer = personLabel(system["회사 서명자"] || summary.signerName, summary.signerEmpNo);
+  const signable = summary.partiesOk && Boolean(signer);
+  const title = values["회사 서명자 직함"];
   return (
     <>
       <div className="workspace-section-head">
-        <ContractHeading title={`${employee.name} 근로계약서`} status={data.status}>
+        <ContractHeading title={`${system["직원 이름"]} ${template.name}`} status={data.status}>
           <StatusBadge contract={summary} /> <span className="muted">{data.revision}판</span>
         </ContractHeading>
         <a href="/econtract">계약 목록</a>
@@ -56,20 +55,22 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
           </p>
         </section>
       )}
-      {data.status !== "cancelled" && !summary.partiesOk && (
+      {data.status !== "cancelled" && !signable && (
         <p className="alert danger">
-          직원이나 회사 서명자가 퇴사했거나, 계정을 쓸 수 없거나, 사원과 연결되지 않은 계정입니다.
+          {signer
+            ? "직원이나 회사 서명자가 퇴사했거나 계정을 쓸 수 없습니다."
+            : "회사 서명자의 이름이 없는 예전 계약입니다."}
           {data.status === "draft" && " 이 초안을 취소하고 새로 작성하세요."}
         </p>
       )}
-      {data.status === "draft" && summary.partiesOk && missing.length > 0 && (
+      {data.status === "draft" && signable && missing.length > 0 && (
         <section className="alert warning" aria-labelledby="missing-title">
           <h3 id="missing-title">빠진 항목 {missing.length}개</h3>
           <p>모두 채워야 서명을 요청할 수 있습니다. 이름을 누르면 바로 고칠 수 있습니다.</p>
           <ul className="contract-missing">
-            {missing.map((item) => (
-              <li key={item.key}>
-                <a href={`/econtract/${data.id}/edit#term-${item.key}`}>{item.label}</a>
+            {missing.map((name) => (
+              <li key={name}>
+                <a href={`/econtract/${data.id}/edit#${fieldId(content, name)}`}>{name}</a>
               </li>
             ))}
           </ul>
@@ -77,48 +78,42 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
       )}
 
       <section className="panel">
-        <h3>당사자</h3>
+        <h3>서명자</h3>
         <dl className="workspace-facts">
-          {row("회사", snapshot.company)}
-          {texts("employerRepresentative", "employerAddress")}
-          {row("회사 서명자 (먼저 서명)", signer)}
-          {row(
-            "직원 (나중에 서명)",
-            `${employee.name} (${employee.empNo})${employee.org ? ` · ${employee.org}` : ""}`,
-          )}
-          {texts("employeeAddress")}
+          <div>
+            <dt>회사 (먼저 서명)</dt>
+            <dd>
+              {signer || "확인 필요"}
+              {title && ` · ${title}`}
+            </dd>
+          </div>
+          <div>
+            <dt>직원 (나중에 서명)</dt>
+            <dd>
+              {employee} · {system.소속}
+            </dd>
+          </div>
         </dl>
         <p className="hint">
-          회사명과 직원의 이름·소속은 초안을 만든 {snapshot.capturedOn} 기준입니다.
+          회사명과 직원의 이름·소속은 초안을 만든 {snapshot.capturedOn} 기준입니다. 서식을 고쳐도 이
+          계약의 본문은 바뀌지 않습니다.
         </p>
       </section>
-      <section className="panel">
-        <h3>근무 조건</h3>
-        <dl className="workspace-facts">
-          {row("계약 시작일", terms.startDate)}
-          {row("계약 종료일", terms.endDate === null ? "기간의 정함 없음" : terms.endDate)}
-          {texts("workplace", "duties", "workingHours", "restHours", "holidays", "annualLeave")}
-        </dl>
-      </section>
-      <section className="panel">
-        <h3>임금</h3>
-        <dl className="workspace-facts">
-          {row(
-            "월 임금",
-            terms.monthlyWage === null ? "" : `${terms.monthlyWage.toLocaleString("ko-KR")}원`,
-          )}
-          {texts("wageBreakdown", "paymentTerms")}
-          {row("임금 조건 확인", terms.wageConfirmed ? "HR이 확인함" : "")}
-        </dl>
-      </section>
+      <ContractPaper
+        title={template.name}
+        content={content}
+        values={{ ...system, ...values }}
+        marks={data.status === "draft"}
+        numbered={!snapshot.legacy}
+      />
 
       {data.status === "draft" && (
         <DraftActions
           id={data.id}
           revision={data.currentRevision}
-          editable={summary.partiesOk}
-          ready={summary.partiesOk && missing.length === 0}
-          employee={`${employee.name} (${employee.empNo})`}
+          editable={signable}
+          ready={signable && missing.length === 0}
+          employee={employee}
           signer={signer}
           today={data.today}
         />

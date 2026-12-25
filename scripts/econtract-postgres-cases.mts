@@ -4,12 +4,19 @@ import { eq, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db/client";
 import { disableUser, enableUser, recordAudit, removeRole, withContext } from "@/modules/auth";
 import { auditLogs } from "@/modules/auth/schema";
-import { ContractDrafts, contractViews } from "@/modules/econtract";
-import { contractDrafts, contractRequests, contractRevisions } from "@/modules/econtract/schema";
+import { ContractDrafts, ContractTemplates, contractViews } from "@/modules/econtract";
+import { BUILTIN } from "@/modules/econtract/builtin";
+import {
+  contractDrafts,
+  contractRequests,
+  contractRevisions,
+  contractTemplates,
+  contractTemplateVersions,
+} from "@/modules/econtract/schema";
 import { changeEndDate, listPeriods } from "@/modules/subscription";
 import { afterAuditWrite } from "@/test/audit-interleave";
 import { setupAuthCompany, TODAY } from "@/test/auth-fixture";
-import { syntheticContractTerms } from "@/test/econtract-fixture";
+import { EMPLOYMENT, syntheticContent } from "@/test/econtract-fixture";
 import { subscribeForTest } from "@/test/subscription-fixture";
 
 type Race = (
@@ -27,7 +34,8 @@ export async function econtractPostgresCases(db: Db, race: Race) {
     employeeId: c.people.a1,
     employeeUserId: c.users.a1,
     companySignerId: c.users.exec,
-    terms: syntheticContractTerms(),
+    template: EMPLOYMENT,
+    content: syntheticContent(),
   };
   const draft = await c.as("hrAll", (tx) => service.create(tx, input));
   for (const role of ["a1", "admin", "exec", "lead1", "lead2", "m2"] as const) {
@@ -35,7 +43,7 @@ export async function econtractPostgresCases(db: Db, race: Race) {
     assert.deepEqual(await c.as(role, (tx) => tx.select().from(contractRevisions)), []);
   }
   assert.equal(
-    (await c.as("hrSales", (tx) => service.get(tx, draft.id))).snapshot.employee.name,
+    (await c.as("hrSales", (tx) => service.get(tx, draft.id))).snapshot.system["직원 이름"],
     "나영업",
   );
   await assert.rejects(other.as("hrAll", (tx) => service.get(tx, draft.id)));
@@ -45,14 +53,14 @@ export async function econtractPostgresCases(db: Db, race: Race) {
   const updated = await race(
     (ready, gate) =>
       c.as("hrAll", async (tx) => {
-        await service.revise(tx, draft.id, 1, { ...input.terms, monthlyWage: 4_000_000 });
+        await service.revise(tx, draft.id, 1, syntheticContent({ "월 임금": "4000000" }));
         ready();
         await gate;
       }),
     (mark) =>
       c.as("hrSales", async (tx) => {
         await mark(tx);
-        return service.revise(tx, draft.id, 1, input.terms);
+        return service.revise(tx, draft.id, 1, input.content);
       }),
   );
   assert.equal(updated[0].status, "fulfilled");
@@ -60,8 +68,8 @@ export async function econtractPostgresCases(db: Db, race: Race) {
   if (updated[1].status === "rejected") assert.equal(updated[1].reason.code, "CONFLICT");
   assert.equal((await c.as("hrAll", (tx) => service.get(tx, draft.id))).revision, 2);
   assert.equal(
-    (await c.as("hrAll", (tx) => service.get(tx, draft.id, 1))).snapshot.terms.monthlyWage,
-    3_000_000,
+    (await c.as("hrAll", (tx) => service.get(tx, draft.id, 1))).snapshot.values["월 임금"],
+    "3000000",
   );
   console.log("전자계약 PG2 실제잠금대기 동시수정충돌·기존판보존 통과");
 
@@ -75,7 +83,7 @@ export async function econtractPostgresCases(db: Db, race: Race) {
     (mark) =>
       c.as("hrSales", async (tx) => {
         await mark(tx);
-        return service.revise(tx, draft.id, 2, input.terms);
+        return service.revise(tx, draft.id, 2, input.content);
       }),
   );
   assert.equal(removed[0].status, "fulfilled");
@@ -87,7 +95,9 @@ export async function econtractPostgresCases(db: Db, race: Race) {
     await other.run((tx) => recordAudit(tx, { action: "synthetic.econtract.cross" }));
     crossings++;
   };
-  await c.as("hrAll", (tx) => service.revise(afterAuditWrite(tx, cross), draft.id, 2, input.terms));
+  await c.as("hrAll", (tx) =>
+    service.revise(afterAuditWrite(tx, cross), draft.id, 2, input.content),
+  );
   assert.ok(crossings > 0);
   const [v3] = await db
     .select()
@@ -169,7 +179,8 @@ export async function econtractPostgresCases(db: Db, race: Race) {
     employeeId: other.people.a1,
     employeeUserId: other.users.a1,
     companySignerId: other.users.exec,
-    terms: syntheticContractTerms(),
+    template: EMPLOYMENT,
+    content: syntheticContent(),
   };
   const fail = async () => {
     throw new Error("합성 내부 쓰기 실패");
@@ -181,10 +192,10 @@ export async function econtractPostgresCases(db: Db, race: Race) {
     );
     const created = await service.create(tx, nextInput);
     await assert.rejects(
-      service.revise(afterAuditWrite(tx, fail), created.id, 1, nextInput.terms),
+      service.revise(afterAuditWrite(tx, fail), created.id, 1, nextInput.content),
       /합성 내부 쓰기 실패/,
     );
-    await service.revise(tx, created.id, 1, nextInput.terms);
+    await service.revise(tx, created.id, 1, nextInput.content);
     await assert.rejects(
       service.cancel(afterAuditWrite(tx, fail), created.id, 2),
       /합성 내부 쓰기 실패/,
@@ -246,7 +257,8 @@ export async function econtractPostgresCases(db: Db, race: Race) {
         employeeId: third.people.a1,
         employeeUserId: third.users.a1,
         companySignerId: third.users.exec,
-        terms: syntheticContractTerms(),
+        template: EMPLOYMENT,
+        content: syntheticContent(),
       }),
     );
   const requestsOf = (id: string) =>
@@ -264,7 +276,7 @@ export async function econtractPostgresCases(db: Db, race: Race) {
         third.as("hrSales", async (tx) => {
           await mark(tx);
           if (second === "request") return service.request(tx, id, 1, 3);
-          if (second === "revise") return service.revise(tx, id, 1, syntheticContractTerms());
+          if (second === "revise") return service.revise(tx, id, 1, syntheticContent());
           return service.cancel(tx, id, 1);
         }),
     );
@@ -285,7 +297,7 @@ export async function econtractPostgresCases(db: Db, race: Race) {
     const raced = await race(
       (ready, gate) =>
         third.as(first === "revise" ? "hrSales" : "admin", async (tx) => {
-          if (first === "revise") await service.revise(tx, id, 1, syntheticContractTerms());
+          if (first === "revise") await service.revise(tx, id, 1, syntheticContent());
           else await disableUser(tx, third.users.exec);
           ready();
           await gate;
@@ -351,7 +363,75 @@ export async function econtractPostgresCases(db: Db, race: Race) {
       await tx.execute(sql`select due_on from econtract_requests`);
     }),
   );
+  console.log("전자계약 PG10 직접SQL 요청기록/감사/기한 우회 거부·타역할 비공개·목록 통과");
+
+  // 서식: 두 HR이 같은 판을 고치면 하나만 남고, 고친 뒤에는 옛 판으로 계약을 만들 수 없다.
+  const templates = new ContractTemplates(() => keys);
+  const saveTemplate = (tx: Tx, templateId: string | null, name: string) =>
+    templates.save(tx, {
+      id: templateId,
+      kind: "employment",
+      expectedRevision: 1,
+      name,
+      content: BUILTIN.employment,
+    });
+  const saved = await third.as("hrAll", (tx) => saveTemplate(tx, null, "합성 서식"));
+  const contender = {
+    revise: (tx: Tx) => saveTemplate(tx, saved.id, "늦은 이름"),
+    create: (tx: Tx) =>
+      service.create(tx, {
+        employeeId: third.people.a1,
+        employeeUserId: third.users.a1,
+        companySignerId: third.users.exec,
+        template: { id: saved.id, kind: "employment", revision: 1 },
+        content: syntheticContent(),
+      }),
+  };
+  let template = saved.id;
+  for (const second of ["revise", "create"] as const) {
+    if (second === "create") {
+      template = (await third.as("hrAll", (tx) => saveTemplate(tx, null, "둘째 서식"))).id;
+      saved.id = template;
+    }
+    const raced = await race(
+      (ready, gate) =>
+        third.as("hrAll", async (tx) => {
+          await saveTemplate(tx, template, "먼저 고친 이름");
+          ready();
+          await gate;
+        }),
+      (mark) =>
+        third.as("hrAll", async (tx) => {
+          await mark(tx);
+          return contender[second](tx);
+        }),
+    );
+    assert.equal(raced[0].status, "fulfilled");
+    assert.equal(raced[1].status, "rejected");
+    if (raced[1].status === "rejected") assert.equal(raced[1].reason.code, "CONFLICT");
+    const current = await third.as("hrAll", (tx) => templates.read(tx, template));
+    assert.deepEqual([current.revision, current.name], [2, "먼저 고친 이름"]);
+  }
+  await assert.rejects(third.as("hrSales", (tx) => saveTemplate(tx, null, "권한 밖")));
+  await assert.rejects(
+    third.as("hrAll", (tx) =>
+      tx
+        .update(contractTemplates)
+        .set({ status: "stopped" })
+        .where(eq(contractTemplates.id, template)),
+    ),
+  );
+  await assert.rejects(third.as("hrAll", (tx) => tx.delete(contractTemplateVersions)));
+  for (const role of ["a1", "exec", "admin"] as const)
+    assert.deepEqual(await third.as(role, (tx) => tx.select().from(contractTemplateVersions)), []);
+  assert.deepEqual(await other.as("hrAll", (tx) => tx.select().from(contractTemplates)), []);
+  await assert.rejects(
+    db.transaction(async (tx) => {
+      await tx.execute(sql`set local role operator_archive_check_owner`);
+      await tx.execute(sql`select name from econtract_template_versions`);
+    }),
+  );
   console.log(
-    "전자계약 PG10 직접SQL 요청기록/감사/기한 우회 거부·타역할 비공개·목록 통과(신규11종/실제잠금경합7종 포함)",
+    "전자계약 PG11 서식 동시수정·옛판계약 거부, 직접SQL 우회·타역할/타고객사 차단 통과(신규12종/실제잠금경합9종 포함)",
   );
 }

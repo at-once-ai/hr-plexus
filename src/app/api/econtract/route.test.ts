@@ -27,6 +27,10 @@ vi.mock("@/modules/econtract", async (importOriginal) => {
       cancel = record("cancel");
       request = record("request");
     },
+    ContractTemplates: class {
+      save = record("save");
+      stop = record("stop");
+    },
     contractViews: { employees: record("employees"), signers: record("signers") },
   };
 });
@@ -66,14 +70,24 @@ test("정해진 항목만 업무로 넘기고 응답을 저장하지 않게 한�
     employeeId: "a",
     employeeUserId: "b",
     companySignerId: "c",
-    terms: { duties: "합성" },
+    template: { id: null },
+    content: { values: {} },
   });
   expect(stubs.act).toHaveBeenLastCalledWith("create", {
     employeeId: "a",
     employeeUserId: "b",
     companySignerId: "c",
-    terms: { duties: "합성" },
+    template: { id: null },
+    content: { values: {} },
   });
+});
+
+test("서식 저장과 중지도 정해진 항목만 넘긴다", async () => {
+  const input = { id: null, kind: "employment", expectedRevision: 1, name: "합성", content: {} };
+  expect((await call("save-template", input)).status).toBe(200);
+  expect(stubs.act).toHaveBeenLastCalledWith("save", input);
+  expect((await call("stop-template", { id: "x", expectedRevision: 3 })).status).toBe(200);
+  expect(stubs.act).toHaveBeenLastCalledWith("stop", "x", 3);
 });
 
 test("다른 사이트·미인증·비밀번호 변경 대기·잘못된 입력은 업무 전에 거부한다", async () => {
@@ -91,7 +105,13 @@ test("다른 사이트·미인증·비밀번호 변경 대기·잘못된 입력�
     ["request", { id: "x", expectedRevision: "1", days: 7 }],
     ["request", { id: "x", expectedRevision: 1, days: 7.5 }],
     ["cancel", { id: 1, expectedRevision: 1 }],
-    ["revise", { id: "x", expectedRevision: 1, terms: "x".repeat(70_000) }],
+    ["revise", { id: "x", expectedRevision: 1, content: "x".repeat(140_000) }],
+    [
+      "save-template",
+      { id: 1, kind: "employment", expectedRevision: 1, name: "합성", content: {} },
+    ],
+    ["save-template", { id: null, kind: "employment", name: "합성", content: {} }],
+    ["stop-template", { id: null, expectedRevision: 1 }],
   ] as const)
     expect((await call(operation, input)).status, operation).toBe(400);
   expect(stubs.act).not.toHaveBeenCalled();

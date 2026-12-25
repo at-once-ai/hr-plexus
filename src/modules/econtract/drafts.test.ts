@@ -10,7 +10,7 @@ import { afterAuditWrite } from "@/test/audit-interleave";
 import { setupAuthCompany, TODAY } from "@/test/auth-fixture";
 import { approved } from "@/test/core-hr-fixture";
 import { createTestDb } from "@/test/db";
-import { syntheticContractTerms } from "@/test/econtract-fixture";
+import { EMPLOYMENT, syntheticContent } from "@/test/econtract-fixture";
 import { subscribeForTest } from "@/test/subscription-fixture";
 import { ContractDrafts } from ".";
 import { contractDrafts, contractRevisions } from "./schema";
@@ -34,7 +34,8 @@ async function fresh(subscribed = true) {
     employeeId: c.people.a1,
     employeeUserId: c.users.a1,
     companySignerId: c.users.exec,
-    terms: syntheticContractTerms(),
+    template: EMPLOYMENT,
+    content: syntheticContent(),
   };
   const create = () => c.as("hrAll", (tx) => store.create(tx, input));
   return { ...c, input, create };
@@ -47,26 +48,26 @@ describe("1-8a 전자계약 초안 기반", () => {
     const v1 = await c.as("hrSales", (tx) => store.get(tx, draft.id));
     expect(v1.testOnly).toBe(true);
     expect(v1.notice).toContain("합성시험");
-    expect(v1.snapshot.employee.name).toBe("나영업");
-    expect(v1.snapshot.terms.monthlyWage).toBe(3_000_000);
+    expect(v1.snapshot.system["직원 이름"]).toBe("나영업");
+    expect(v1.snapshot.values["월 임금"]).toBe("3000000");
     await c.run((tx) =>
       tx.update(employees).set({ name: "변경된 합성 이름" }).where(eq(employees.id, c.people.a1)),
     );
     await c.as("hrSales", (tx) =>
-      store.revise(tx, draft.id, 1, { ...c.input.terms, monthlyWage: 4_000_000 }),
+      store.revise(tx, draft.id, 1, syntheticContent({ "월 임금": "4000000" })),
     );
     const v2 = await c.as("hrAll", (tx) => store.get(tx, draft.id));
-    expect(v2.snapshot.employee.name).toBe("나영업");
+    expect(v2.snapshot.system["직원 이름"]).toBe("나영업");
     expect(v2.revision).toBe(2);
-    expect(v2.snapshot.terms.monthlyWage).toBe(4_000_000);
+    expect(v2.snapshot.values["월 임금"]).toBe("4000000");
     expect((await c.as("hrAll", (tx) => store.get(tx, draft.id, 1))).snapshot).toEqual(v1.snapshot);
     await expect(
-      c.as("hrAll", (tx) => store.revise(tx, draft.id, 1, c.input.terms)),
+      c.as("hrAll", (tx) => store.revise(tx, draft.id, 1, c.input.content)),
     ).rejects.toMatchObject({ code: "CONFLICT" });
     await c.as("hrAll", (tx) => store.cancel(tx, draft.id, 2));
     expect((await c.as("hrAll", (tx) => store.get(tx, draft.id))).status).toBe("cancelled");
     await expect(
-      c.as("hrAll", (tx) => store.revise(tx, draft.id, 2, c.input.terms)),
+      c.as("hrAll", (tx) => store.revise(tx, draft.id, 2, c.input.content)),
     ).rejects.toMatchObject({ code: "CONFLICT" });
     const persisted = await t.db
       .select()
@@ -88,7 +89,7 @@ describe("1-8a 전자계약 초안 기반", () => {
         code: "NOT_FOUND",
       });
       await expect(
-        c.as(role, (tx) => store.revise(tx, draft.id, 1, c.input.terms)),
+        c.as(role, (tx) => store.revise(tx, draft.id, 1, c.input.content)),
       ).rejects.toMatchObject({ code: "NOT_FOUND" });
       expect(
         await c.as(role, (tx) =>
@@ -133,7 +134,7 @@ describe("1-8a 전자계약 초안 기반", () => {
     ).rejects.toThrow();
     await c.as("admin", (tx) => disableUser(tx, c.users.exec));
     await expect(
-      c.as("hrAll", (tx) => store.revise(tx, draft.id, 1, c.input.terms)),
+      c.as("hrAll", (tx) => store.revise(tx, draft.id, 1, c.input.content)),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(c.create()).rejects.toMatchObject({ code: "NOT_FOUND" });
     // 당사자 비활성화 뒤에도 HR은 잘못 만든 초안을 취소할 수 있다.
@@ -243,7 +244,7 @@ describe("1-8a 전자계약 초안 기반", () => {
     const c = await fresh();
     await expect(
       c.as("hrAll", (tx) =>
-        store.create(tx, { ...c.input, terms: { ...c.input.terms, monthlyWage: -1 } }),
+        store.create(tx, { ...c.input, content: syntheticContent({ "월 임금": "-1" }) }),
       ),
     ).rejects.toMatchObject({ code: "INPUT" });
     const broken = new ContractDrafts(() => ({ active: "missing", keys: new Map() }));
@@ -278,9 +279,9 @@ describe("1-8a 전자계약 초안 기반", () => {
       );
       const created = await store.create(tx, c.input);
       await expect(
-        store.revise(afterAuditWrite(tx, fail), created.id, 1, c.input.terms),
+        store.revise(afterAuditWrite(tx, fail), created.id, 1, c.input.content),
       ).rejects.toThrow("합성 감사 후 실패");
-      await store.revise(tx, created.id, 1, { ...c.input.terms, monthlyWage: 4_000_000 });
+      await store.revise(tx, created.id, 1, syntheticContent({ "월 임금": "4000000" }));
       await expect(store.cancel(afterAuditWrite(tx, fail), created.id, 2)).rejects.toThrow(
         "합성 감사 후 실패",
       );
@@ -299,8 +300,8 @@ describe("1-8a 전자계약 초안 기반", () => {
     expect(versions.map((v) => v.revision).sort()).toEqual([1, 2]);
     const logs = await t.db.select().from(auditLogs).where(eq(auditLogs.targetId, draft.id));
     expect(logs.map((a) => a.action).sort()).toEqual(["econtract.create", "econtract.revise"]);
-    expect((await c.as("hrAll", (tx) => store.get(tx, draft.id))).snapshot.terms.monthlyWage).toBe(
-      4_000_000,
+    expect((await c.as("hrAll", (tx) => store.get(tx, draft.id))).snapshot.values["월 임금"]).toBe(
+      "4000000",
     );
   });
   it("고객사 정리 검사 전용 역할은 존재 여부만 확인하고 본문/당사자는 읽지 못한다", async () => {

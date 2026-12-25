@@ -6,29 +6,14 @@ import { lockTimeline } from "@/db/timeline-lock";
 import { recordAudit, recordView, todayOf } from "@/modules/auth";
 import { employeeAsOf, getTenant } from "@/modules/core-hr";
 import { requireSubscribed } from "@/modules/subscription";
+import { missingFields, parseFilled } from "./content";
 import { seal, unseal } from "./crypto";
 import { contractDrafts, contractRequests, contractRevisions } from "./schema";
-import {
-  ContractError,
-  contractTerms,
-  type DraftTerms,
-  draftTerms,
-  expectedRevision,
-  missingTerms,
-  NOTICE,
-  nextRevision,
-  REQUEST_DAYS,
-  TEMPLATE,
-  UUID,
-} from "./terms";
+import { readSnapshot, type Snapshot } from "./snapshot";
+import { ContractTemplates } from "./templates";
+import { ContractError, expectedRevision, NOTICE, nextRevision, REQUEST_DAYS, UUID } from "./terms";
 import { contractViews } from "./views";
 
-type Snapshot = {
-  company: string;
-  employee: { name: string; empNo: string; org: string | null; hireDate: string };
-  capturedOn: string;
-  terms: DraftTerms;
-};
 const unavailable = () =>
   new ContractError("NOT_FOUND", "계약을 찾을 수 없거나 사용할 권한이 없습니다.");
 const conflict = () =>
@@ -56,6 +41,16 @@ async function parties(tx: Tx, employee: string, employeeUser: string, companySi
   );
   if (!(result.rows[0] as { ok: boolean }).ok) throw unavailable();
 }
+// 사원이면 등록된 이름을 쓰고, 사원과 연결되지 않은 계정만 입력한 이름을 받는다.
+async function companySigner(tx: Tx, id: string, input: unknown) {
+  const result = await tx.execute(sql`select name from app_econtract_signer(${id}::uuid)`);
+  const linked = (result.rows[0] as { name: string | null } | undefined)?.name;
+  if (linked) return { name: linked, typed: null };
+  const typed = typeof input === "string" ? input.trim() : "";
+  if (!typed || typed.length > 80 || /\p{Cc}/u.test(typed))
+    throw new ContractError("INPUT", "회사 서명자의 이름을 80자 이내로 입력하세요.");
+  return { name: typed, typed };
+}
 async function document(tx: Tx, id: string) {
   if (typeof id !== "string" || !UUID.test(id)) throw unavailable();
   const [row] = await tx.select().from(contractDrafts).where(eq(contractDrafts.id, id));
@@ -65,31 +60,48 @@ async function document(tx: Tx, id: string) {
 
 // 초안 작성과 서명 요청. 서명·거절·요청 취소·만료는 아직 없다.
 export class ContractDrafts {
-  constructor(private readonly keys: () => RecordKeys = econtractKeys) {}
+  private readonly templates: ContractTemplates;
+  constructor(private readonly keys: () => RecordKeys = econtractKeys) {
+    this.templates = new ContractTemplates(keys);
+  }
 
   async create(
     tx: Tx,
-    input: { employeeId: string; employeeUserId: string; companySignerId: string; terms: unknown },
+    input: {
+      employeeId: string;
+      employeeUserId: string;
+      companySignerId: string;
+      companySignerName?: unknown;
+      template: unknown;
+      content: unknown;
+    },
   ) {
     await lockTimeline(tx);
     const c = await context(tx);
     if (!input || typeof input !== "object" || Array.isArray(input))
       throw new ContractError("INPUT", "계약 입력을 확인하세요.");
     await parties(tx, input.employeeId, input.employeeUserId, input.companySignerId);
-    const terms = draftTerms(input.terms);
+    const signer = await companySigner(tx, input.companySignerId, input.companySignerName);
+    const template = await this.templates.resolve(tx, input.template);
+    const filled = parseFilled(template.content, input.content);
     const date = await todayOf(tx);
     const employee = await employeeAsOf(tx, input.employeeId, date);
     if (!employee || employee.status === "terminated") throw unavailable();
     const snapshot: Snapshot = {
-      company: (await getTenant(tx)).name,
-      employee: {
-        name: employee.name,
-        empNo: employee.empNo,
-        org: employee.org?.name ?? null,
-        hireDate: employee.hireDate,
+      format: 2,
+      kind: template.kind,
+      template: { id: template.id, name: template.name, revision: template.revision },
+      content: template.content,
+      system: {
+        회사명: (await getTenant(tx)).name,
+        "직원 이름": employee.name,
+        사번: employee.empNo,
+        소속: employee.org?.name ?? "소속 없음",
+        입사일: employee.hireDate,
+        "회사 서명자": signer.name,
       },
       capturedOn: date,
-      terms,
+      ...filled,
     };
     const id = randomUUID();
     const sealed = seal(snapshot, { tenant: c.tenant, document: id, revision: 1 }, this.keys());
@@ -99,7 +111,8 @@ export class ContractDrafts {
         employeeId: input.employeeId,
         employeeUserId: input.employeeUserId,
         companySignerId: input.companySignerId,
-        template: TEMPLATE,
+        companySignerName: signer.typed,
+        template: `${template.kind}-v2`,
         revision: 1,
         createdBy: c.actor,
       });
@@ -122,7 +135,9 @@ export class ContractDrafts {
       .from(contractRevisions)
       .where(and(eq(contractRevisions.documentId, id), eq(contractRevisions.revision, revision)));
     if (!row) throw unavailable();
-    return unseal<Snapshot>(row.sealed, { tenant, document: id, revision }, this.keys());
+    return readSnapshot(
+      unseal<Snapshot>(row.sealed, { tenant, document: id, revision }, this.keys()),
+    );
   }
 
   async get(tx: Tx, id: string, revision?: number) {
@@ -145,12 +160,11 @@ export class ContractDrafts {
       status: row.status,
       revision: number,
       currentRevision: row.revision,
-      template: TEMPLATE,
       testOnly: true as const,
       notice: NOTICE,
       snapshot,
       summary,
-      missing: missingTerms(snapshot.terms),
+      missing: missingFields(snapshot.content, snapshot),
     };
   }
 
@@ -162,10 +176,11 @@ export class ContractDrafts {
     if (row.status !== "draft" || row.revision !== expected) throw conflict();
     const revision = nextRevision(expected);
     await parties(tx, row.employeeId, row.employeeUserId, row.companySignerId);
-    const terms = draftTerms(input);
+    // 본문과 인사 정보는 만들 때의 것을 그대로 두고 변동 칸만 바꾼다.
     const previous = await this.snapshot(tx, c.tenant, row.id, expected);
+    const filled = parseFilled(previous.content, input);
     const sealed = seal(
-      { ...previous, terms },
+      { ...previous, ...filled },
       { tenant: c.tenant, document: row.id, revision },
       this.keys(),
     );
@@ -196,12 +211,21 @@ export class ContractDrafts {
         "INPUT",
         `서명 기한은 ${REQUEST_DAYS.min}~${REQUEST_DAYS.max}일에서 고르세요.`,
       );
-    if (!(await contractViews.summary(tx, row.id))?.partiesOk)
+    const summary = await contractViews.summary(tx, row.id);
+    if (!summary?.partiesOk)
       throw new ContractError(
         "CONFLICT",
-        "직원이나 회사 서명자가 퇴사했거나, 계정을 쓸 수 없거나, 사원과 연결되지 않은 계정입니다. 이 초안을 취소하고 새로 작성하세요.",
+        "직원이나 회사 서명자가 퇴사했거나 계정을 쓸 수 없습니다. 이 초안을 취소하고 새로 작성하세요.",
       );
-    contractTerms((await this.snapshot(tx, c.tenant, row.id, expected)).terms);
+    if (!summary.signerName)
+      throw new ContractError(
+        "CONFLICT",
+        "회사 서명자의 이름이 없는 예전 초안입니다. 이 초안을 취소하고 새로 작성하세요.",
+      );
+    const snapshot = await this.snapshot(tx, c.tenant, row.id, expected);
+    const missing = missingFields(snapshot.content, snapshot);
+    if (missing.length)
+      throw new ContractError("INPUT", `빠진 항목을 채운 뒤 요청하세요: ${missing.join(", ")}`);
     const due = await tx.execute(
       sql`select to_char(app_today() + ${days}::integer, 'YYYY-MM-DD') as due`,
     );
