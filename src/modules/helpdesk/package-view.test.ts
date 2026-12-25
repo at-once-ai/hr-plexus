@@ -9,13 +9,13 @@ import { changeEndDate, listPeriods } from "@/modules/subscription";
 import { TODAY } from "@/test/auth-fixture";
 import { createTestDb } from "@/test/db";
 import { publishablePackage, setupPolicyCompany } from "@/test/policy-publish-fixture";
+import { searchEvidence } from "@/test/search-evidence";
 import { modelRequest } from "./model";
 import { PolicyPackageLinks } from "./package-links";
 import { policyDrafts } from "./package-schema";
 import { PolicyPackageViews } from "./package-view";
 import { parsePolicyPackage } from "./policy-package";
 import { Regulations } from "./regulations";
-import { retrieveEvidence } from "./retrieval";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 beforeAll(async () => {
@@ -47,13 +47,11 @@ test("직원은 게시된 규정의 출처·검토일·적용 조건을 상세�
   const employee = <T>(fn: (tx: Tx) => Promise<T>) => c.as("a1", fn);
   expect((await employee((tx) => regulations.list(tx))).items).toEqual([]);
   await c.publish();
-  const found = await employee((tx) => retrieveEvidence(tx, "휴게시간", keys));
-  expect(found.sources).toHaveLength(1);
-  expect(found.sources[0].reference).toEqual(lawReference);
+  const found = await employee((tx) => searchEvidence(tx, "휴게시간", keys));
+  expect(found).toHaveLength(1);
+  expect(found[0].reference).toEqual(lawReference);
   // 출처는 화면에만 보이고 모델 요청에는 조항 본문만 들어간다.
-  expect(JSON.stringify(modelRequest("휴게시간", found.sources))).not.toMatch(
-    /합성 법령 출처|시험 조건/,
-  );
+  expect(JSON.stringify(modelRequest("휴게시간", found))).not.toMatch(/합성 법령 출처|시험 조건/);
   const shown = await employee((tx) => regulations.list(tx));
   expect(shown.items.map((i) => i.kind).sort()).toEqual(["company", "law_reference"]);
   const law = shown.items.find((i) => i.kind === "law_reference");
@@ -88,8 +86,8 @@ test("출처 정보는 키 교체 뒤에도 같고 개별 규정에는 붙지 �
     ]),
   });
   await c.run((tx) => new Regulations(both).rotate(tx));
-  const found = await c.as("a1", (tx) => retrieveEvidence(tx, "휴게시간", both));
-  expect(found.sources[0].reference).toEqual(lawReference);
+  const found = await c.as("a1", (tx) => searchEvidence(tx, "휴게시간", both));
+  expect(found[0].reference).toEqual(lawReference);
   expect((await c.run((tx) => new Regulations(both).verifyKeys(tx))).count).toBe(3);
   expect(
     (await c.hr((tx) => new PolicyPackageLinks(both).readLinkState(tx, c.draftId()))).linked,

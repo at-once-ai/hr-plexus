@@ -9,13 +9,13 @@ import { afterAuditWrite } from "@/test/audit-interleave";
 import { TODAY } from "@/test/auth-fixture";
 import { createTestDb } from "@/test/db";
 import { publishablePackage, setupPolicyCompany } from "@/test/policy-publish-fixture";
+import { searchEvidence } from "@/test/search-evidence";
 import { PolicyPackageDrafts } from "./package-drafts";
 import { PolicyPackageLinks } from "./package-links";
 import { PolicyPackagePublisher } from "./package-publish";
 import { policyEvaluationVersions } from "./package-schema";
 import { policyCaseReviews, policyChecks, policyEvents } from "./publish-schema";
 import { Regulations } from "./regulations";
-import { retrieveEvidence } from "./retrieval";
 import { helpdeskVersions } from "./schema";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
@@ -32,7 +32,7 @@ const keys = () => ({ active: "old", keys: new Map([["old", old]]) });
 const fresh = () => setupPolicyCompany(t.db, keys, () => hmac);
 type Company = Awaited<ReturnType<typeof fresh>>;
 const search = async (c: Company, question: string) =>
-  (await c.as("a1", (tx) => retrieveEvidence(tx, question, keys))).sources.map((s) => s.body);
+  (await c.as("a1", (tx) => searchEvidence(tx, question, keys))).map((s) => s.body);
 const published = async (c: Company) =>
   (
     await t.db

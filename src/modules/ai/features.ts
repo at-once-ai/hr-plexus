@@ -11,14 +11,6 @@ type Feature = {
   maxTimeoutMs: number;
 };
 export const AI_FEATURES = {
-  "helpdesk.answer": {
-    dataClass: "customer_connection",
-    version: "helpdesk-mock-v1",
-    maxInputBytes: 8000,
-    maxOutputBytes: 1000,
-    timeoutMs: 10_000,
-    maxTimeoutMs: 30_000,
-  },
   "helpdesk.conversation": {
     dataClass: "customer_connection",
     version: "helpdesk-conversation-mock-v1",

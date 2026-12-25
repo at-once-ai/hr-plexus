@@ -11,6 +11,7 @@ import {
   nextSyntheticPolicyPackage,
   syntheticPolicyPackage,
 } from "@/test/policy-package-fixture";
+import { searchEvidence } from "@/test/search-evidence";
 import { subscribeForTest } from "@/test/subscription-fixture";
 import {
   decryptPolicyBundle,
@@ -26,7 +27,6 @@ import {
   policyDrafts,
   policyEvaluationVersions,
 } from "./package-schema";
-import { retrieveEvidence } from "./retrieval";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 beforeAll(async () => {
@@ -100,8 +100,8 @@ test("미리보기는 저장/감사0, 연결 전 초안은 규정과 평가를 �
   expect(JSON.stringify(ev)).not.toContain("mustInclude");
   expect(JSON.stringify(decryptPolicyBundle(bv.sealed, at, oldKeys))).not.toContain("mustInclude");
   expect(JSON.stringify(decryptPolicyEvaluation(ev.sealed, at, oldKeys))).not.toContain("clauses");
-  const evidence = await c.as("a1", (tx) => retrieveEvidence(tx, "합성 교육비", () => oldKeys));
-  expect(evidence.sources).toEqual([]);
+  const evidence = await c.as("a1", (tx) => searchEvidence(tx, "합성 교육비", () => oldKeys));
+  expect(evidence).toEqual([]);
   const audits = await t.db.select().from(auditLogs).where(eq(auditLogs.targetId, saved.id));
   expect(audits.map((a) => a.action)).toContain("helpdesk.package.evaluation.view");
   expect(JSON.stringify(audits)).not.toContain("합성");

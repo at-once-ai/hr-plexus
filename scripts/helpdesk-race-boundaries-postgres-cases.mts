@@ -5,11 +5,12 @@ import { helpdeskModelConfig, type RecordKeys } from "@/config/env";
 import type { Db } from "@/db/client";
 import { lockTimeline } from "@/db/timeline-lock";
 import { login } from "@/modules/auth";
-import { HelpdeskAnswerEngine, HelpdeskCredits, Regulations } from "@/modules/helpdesk";
+import { HelpdeskCredits, Regulations } from "@/modules/helpdesk";
 import { helpdeskCreditBudget, helpdeskCreditRequests } from "@/modules/helpdesk/credit-schema";
 import { MockHelpdeskModel } from "@/modules/helpdesk/model";
 import { creditUsages } from "@/modules/subscription/schema";
 import { PASSWORD, setupAuthCompany, TODAY } from "@/test/auth-fixture";
+import { SingleQuestionEngine } from "@/test/single-question";
 import { subscribeForTest } from "@/test/subscription-fixture";
 
 // 실제 엔진 트랜잭션의 관찰용 이름만 지정한다. 실행/잠금/결과는 원본 그대로다.
@@ -69,9 +70,9 @@ export async function helpdeskRaceBoundaryPostgresCases(db: Db) {
       held(Number(pid.rows[0].pid));
       await gate;
     });
-    let jobs: ReturnType<HelpdeskAnswerEngine["ask"]>[] = [];
+    let jobs: ReturnType<SingleQuestionEngine["ask"]>[] = [];
     let settled:
-      | Promise<PromiseSettledResult<Awaited<ReturnType<HelpdeskAnswerEngine["ask"]>>>[]>
+      | Promise<PromiseSettledResult<Awaited<ReturnType<SingleQuestionEngine["ask"]>>>[]>
       | undefined;
     const questions = ["식대 기준", different ? "식대 규정" : "식대 기준"];
     try {
@@ -83,7 +84,7 @@ export async function helpdeskRaceBoundaryPostgresCases(db: Db) {
       ]);
       const engines = labels.map(
         (label) =>
-          new HelpdeskAnswerEngine(labeledDb(db, label), {
+          new SingleQuestionEngine(labeledDb(db, label), {
             credits,
             keys: () => keys,
             now,
@@ -156,7 +157,7 @@ export async function helpdeskRaceBoundaryPostgresCases(db: Db) {
     assert.equal(balance.used, index + 1);
     assert.equal(balance.reserved, 0);
     // 최종 상태에서도 각 본문의 지문 보호가 유지된다.
-    const engine = new HelpdeskAnswerEngine(db, { credits, keys: () => keys, now });
+    const engine = new SingleQuestionEngine(db, { credits, keys: () => keys, now });
     for (const [i, result] of results.entries()) {
       const retry = () => engine.ask(session.token, { requestId: id, question: questions[i] });
       if (result.status === "rejected")
