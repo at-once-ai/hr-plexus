@@ -72,9 +72,28 @@ export const sessions = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
+    // 이 로그인에서 2단계 인증을 마친 시각
+    secondFactorAt: timestamp("second_factor_at", { withTimezone: true }),
   },
   (t) => [uniqueIndex("sessions_token").on(t.tokenHash)],
 );
+
+export type SealedSecret = { keyVersion: string; nonce: string; tag: string; ciphertext: string };
+// 2단계 인증 등록(PRD 5.8 T1~T7). 비밀은 암호화하고 복구코드는 해시만 둔다.
+export const secondFactors = pgTable("auth_second_factors", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id),
+  tenantId: tenantId(),
+  secret: jsonb("secret").$type<SealedSecret>(),
+  pending: jsonb("pending").$type<SealedSecret>(),
+  pendingAt: timestamp("pending_at", { withTimezone: true }),
+  lastCounter: integer("last_counter"),
+  recoveryHashes: text("recovery_hashes").array().notNull().default(sql`'{}'::text[]`),
+  failures: integer("failures").notNull().default(0),
+  lockedUntil: timestamp("locked_until", { withTimezone: true }),
+  enrolledAt: timestamp("enrolled_at", { withTimezone: true }),
+});
 
 export const emailTokens = pgTable(
   "auth_email_tokens",

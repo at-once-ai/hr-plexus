@@ -1,6 +1,8 @@
+import { SecondFactor } from "@/modules/auth";
 import { ContractTemplates } from "@/modules/econtract";
 import { loadShell } from "../../shell";
 import { ContractEditor } from "../editor";
+import { SecondFactorGate } from "../second-factor";
 import { TemplateList } from "../template-list";
 import { contractView, PRIVATE_META } from "../view";
 
@@ -16,9 +18,10 @@ export default async function NewContractPage({
   const { template: ref } = await searchParams;
   const { data, error } = await contractView(shell.session, async (tx) => {
     const templates = new ContractTemplates();
+    const factor = await new SecondFactor().state(tx, shell.session);
     return ref
-      ? { template: await templates.read(tx, String(ref)), list: null }
-      : { template: null, list: await templates.list(tx) };
+      ? { factor, template: await templates.read(tx, String(ref)), list: null }
+      : { factor, template: null, list: await templates.list(tx) };
   });
   if (!data)
     return (
@@ -26,6 +29,8 @@ export default async function NewContractPage({
         {error} <a href="/econtract/new">서식 고르기</a>
       </p>
     );
+  if (data.template && data.factor !== "ready")
+    return <SecondFactorGate state={data.factor} purpose="계약을 쓰려면" />;
   if (data.template)
     return <ContractEditor template={data.template} system={{ 회사명: shell.tenantName }} />;
   return (

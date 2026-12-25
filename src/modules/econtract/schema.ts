@@ -9,10 +9,11 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { tenantId } from "@/db/tenants";
-import type { ContractStatus } from "./client";
+import type { StoredStatus } from "./client";
 import type { Envelope } from "./crypto";
+import type { Party } from "./signature";
 
-// 고객사 포함 외래키·불변 이력·RLS는0036·0041·0042에서 정의한다.
+// 고객사 포함 외래키·불변 이력·RLS는0036·0041~0043에서 정의한다.
 export const contractDrafts = pgTable("econtract_drafts", {
   id: uuid("id").primaryKey(),
   tenantId: tenantId(),
@@ -22,7 +23,7 @@ export const contractDrafts = pgTable("econtract_drafts", {
   // 사원과 연결되지 않은 서명자일 때만 있다.
   companySignerName: text("company_signer_name"),
   template: text("template").notNull(),
-  status: text("status").$type<ContractStatus>().notNull().default("draft"),
+  status: text("status").$type<StoredStatus>().notNull().default("draft"),
   revision: integer("revision").notNull(),
   createdBy: uuid("created_by").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -50,6 +51,35 @@ export const contractRequests = pgTable(
     dueOn: date("due_on").notNull(),
     createdBy: uuid("created_by").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    writeTransactionId: text("write_transaction_id"),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.documentId, t.revision] })],
+);
+// 서명과 요청 종료(거절·요청 취소) 기록. DB 함수로만 생기고 앱은 읽기만 한다.
+export const contractSignatures = pgTable(
+  "econtract_signatures",
+  {
+    tenantId: tenantId(),
+    documentId: uuid("document_id").notNull(),
+    revision: integer("revision").notNull(),
+    party: text("party").$type<Party>().notNull(),
+    signerId: uuid("signer_id").notNull(),
+    sealed: jsonb("sealed").$type<Envelope>().notNull(),
+    signedAt: timestamp("signed_at", { withTimezone: true }).notNull().defaultNow(),
+    writeTransactionId: text("write_transaction_id"),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.documentId, t.revision, t.party] })],
+);
+export const contractClosures = pgTable(
+  "econtract_closures",
+  {
+    tenantId: tenantId(),
+    documentId: uuid("document_id").notNull(),
+    revision: integer("revision").notNull(),
+    kind: text("kind").$type<"declined" | "recalled">().notNull(),
+    closedBy: uuid("closed_by").notNull(),
+    sealed: jsonb("sealed").$type<Envelope>().notNull(),
+    closedAt: timestamp("closed_at", { withTimezone: true }).notNull().defaultNow(),
     writeTransactionId: text("write_transaction_id"),
   },
   (t) => [primaryKey({ columns: [t.tenantId, t.documentId, t.revision] })],

@@ -1,0 +1,285 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { drawnEnough, PAD, type Party, REASON_MAX, strokePath } from "@/modules/econtract/client";
+import { PasswordField } from "../../../../ui-feedback";
+import { useTask } from "../../../client-task";
+import { contractApi } from "../../api";
+import { CodeField } from "../../second-factor";
+
+// 가까운 점은 버려 서명 크기를 줄인다.
+const GAP = 4;
+
+function SignaturePad({
+  strokes,
+  onChange,
+}: {
+  strokes: number[][];
+  onChange: (next: (now: number[][]) => number[][]) => void;
+}) {
+  const drawing = useRef(false);
+  const point = (event: PointerEvent<SVGSVGElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const at = (value: number, size: number, max: number) =>
+      Math.max(0, Math.min(max, Math.round((value / size) * max)));
+    return [
+      at(event.clientX - box.left, box.width, PAD.width),
+      at(event.clientY - box.top, box.height, PAD.height),
+    ];
+  };
+  return (
+    <svg
+      className="signature-pad"
+      viewBox={`0 0 ${PAD.width} ${PAD.height}`}
+      role="img"
+      aria-label={strokes.length ? "그린 서명" : "서명 그리는 칸. 비어 있음"}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        drawing.current = true;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        const start = point(event);
+        onChange((now) => [...now, start]);
+      }}
+      onPointerMove={(event) => {
+        if (!drawing.current) return;
+        const [x, y] = point(event);
+        onChange((now) => {
+          const last = now[now.length - 1];
+          if (!last || Math.hypot(x - last[last.length - 2], y - last[last.length - 1]) < GAP)
+            return now;
+          return [...now.slice(0, -1), [...last, x, y]];
+        });
+      }}
+      onPointerUp={() => {
+        drawing.current = false;
+      }}
+      onPointerCancel={() => {
+        drawing.current = false;
+      }}
+    >
+      <path d={strokePath(strokes)} />
+    </svg>
+  );
+}
+
+export function SignForm({
+  id,
+  revision,
+  party,
+  name,
+  signable,
+}: {
+  id: string;
+  revision: number;
+  party: Party;
+  name: string;
+  // 거절은 서명할 수 없는 상태에서도 할 수 있다.
+  signable: boolean;
+}) {
+  const router = useRouter();
+  // 결과는 누른 단추 옆에 보여 준다.
+  const signing = useTask();
+  const declining = useTask();
+  const [done, setDone] = useState(false);
+  const busy = signing.busy || declining.busy || done;
+  // 계약서 끝까지 내려와야 동의할 수 있다. 키보드로 끝을 지나쳐 이동한 경우도 포함한다.
+  const end = useRef<HTMLDivElement>(null);
+  const [read, setRead] = useState(false);
+  useEffect(() => {
+    if (read) return;
+    const look = () => {
+      if (end.current && end.current.getBoundingClientRect().top <= window.innerHeight)
+        setRead(true);
+    };
+    look();
+    const options = { capture: true, passive: true };
+    window.addEventListener("scroll", look, options);
+    window.addEventListener("resize", look);
+    return () => {
+      window.removeEventListener("scroll", look, options);
+      window.removeEventListener("resize", look);
+    };
+  }, [read]);
+  const [agreed, setAgreed] = useState(false);
+  const [how, setHow] = useState<"drawn" | "typed">("drawn");
+  const [strokes, setStrokes] = useState<number[][]>([]);
+  const [typed, setTyped] = useState("");
+  const [phone, setPhone] = useState(false);
+  const [reason, setReason] = useState("");
+  const signed = how === "typed" ? typed.trim() === name.trim() : drawnEnough(strokes);
+  const waiting = [
+    !agreed && "내용 확인과 동의",
+    !signed && (how === "typed" ? "이름 입력" : "서명 그리기"),
+    !phone && "시험용 휴대폰 인증",
+  ].filter(Boolean);
+  return (
+    <>
+      <div ref={end} />
+      {signable && (
+        <section className="panel" aria-labelledby="sign-title">
+          <h3 id="sign-title">서명</h3>
+          <form
+            className="form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const form = event.currentTarget;
+              const data = new FormData(form);
+              void signing.run(async () => {
+                try {
+                  await contractApi("sign", {
+                    id,
+                    expectedRevision: revision,
+                    consent: agreed,
+                    signature:
+                      how === "typed" ? { type: "typed", name: typed } : { type: "drawn", strokes },
+                    password: String(data.get("password") ?? ""),
+                    phoneCheck: phone ? "mock" : null,
+                    code: party === "company" ? String(data.get("code") ?? "") : null,
+                  });
+                } catch (error) {
+                  // 번호는 한 번만 쓸 수 있어 비우고 다시 받는다.
+                  const code = form.elements.namedItem("code");
+                  if (code instanceof HTMLInputElement) code.value = "";
+                  throw error;
+                }
+                setDone(true);
+                router.refresh();
+              });
+            }}
+          >
+            <label className="consent">
+              <input
+                type="checkbox"
+                checked={agreed}
+                disabled={!read}
+                required
+                onChange={(event) => setAgreed(event.target.checked)}
+              />
+              내용을 확인했고 서명에 동의합니다.
+            </label>
+            {!read && <p className="hint">계약서를 끝까지 내리면 동의할 수 있습니다.</p>}
+            <fieldset>
+              <legend>서명 방법</legend>
+              <label className="contract-person">
+                <input
+                  type="radio"
+                  name="how"
+                  checked={how === "drawn"}
+                  onChange={() => setHow("drawn")}
+                />
+                손가락이나 마우스로 그리기
+              </label>
+              <label className="contract-person">
+                <input
+                  type="radio"
+                  name="how"
+                  checked={how === "typed"}
+                  onChange={() => setHow("typed")}
+                />
+                이름 입력
+              </label>
+            </fieldset>
+            {how === "drawn" ? (
+              <div>
+                <SignaturePad strokes={strokes} onChange={setStrokes} />
+                <button
+                  type="button"
+                  className="secondary small"
+                  disabled={!strokes.length}
+                  onClick={() => setStrokes([])}
+                >
+                  지우기
+                </button>
+              </div>
+            ) : (
+              <div className="field">
+                <label htmlFor="sign-name">이름 ({name})</label>
+                <input
+                  id="sign-name"
+                  value={typed}
+                  maxLength={100}
+                  autoComplete="off"
+                  onChange={(event) => setTyped(event.target.value)}
+                />
+                <p className="hint">계약서에 적힌 이름과 똑같이 입력하세요.</p>
+              </div>
+            )}
+            <div className="field">
+              <label htmlFor="sign-password">비밀번호 다시 입력</label>
+              <PasswordField
+                id="sign-password"
+                label="비밀번호"
+                name="password"
+                autoComplete="current-password"
+                maxLength={72}
+                required
+              />
+            </div>
+            {party === "company" && <CodeField id="sign-code" label="인증 앱의 새 6자리 번호" />}
+            <div>
+              <button
+                type="button"
+                className="secondary"
+                aria-describedby="phone-state"
+                onClick={() => setPhone(true)}
+              >
+                휴대폰으로 인증하기 (시험용)
+              </button>
+              <p id="phone-state" role="status">
+                {phone ? "시험용 휴대폰 인증을 마쳤습니다." : ""}
+              </p>
+              <p className="hint">
+                실제 본인인증을 하지 않고 순서만 확인합니다. 문자를 보내지 않으며 비용도 없습니다.
+              </p>
+            </div>
+            {waiting.length > 0 && <p id="sign-note">남은 일: {waiting.join(", ")}</p>}
+            <button
+              type="submit"
+              disabled={busy || waiting.length > 0}
+              aria-describedby={waiting.length ? "sign-note" : undefined}
+            >
+              서명하기
+            </button>
+            {signing.notice}
+            <p className="hint">
+              서명한 시각, 계정, 접속 주소와 브라우저 종류를 암호화해 기록하며 HR 담당자가 확인할 수
+              있습니다.
+            </p>
+          </form>
+        </section>
+      )}
+      <details className="workspace-help">
+        <summary>서명하지 않고 거절하기</summary>
+        <p>거절하면 이 요청은 끝나며 되돌릴 수 없습니다. 사유는 HR 담당자만 봅니다.</p>
+        <form
+          className="form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void declining.run(async () => {
+              await contractApi("decline", { id, expectedRevision: revision, reason });
+              setDone(true);
+              router.push("/econtract/received?declined=1");
+            });
+          }}
+        >
+          <div className="field">
+            <label htmlFor="decline-reason">거절 사유 (필수, {REASON_MAX}자까지)</label>
+            <textarea
+              id="decline-reason"
+              value={reason}
+              maxLength={REASON_MAX}
+              rows={3}
+              required
+              onChange={(event) => setReason(event.target.value)}
+            />
+          </div>
+          <button type="submit" className="danger" disabled={busy || !reason.trim()}>
+            거절하기
+          </button>
+          {declining.notice}
+        </form>
+      </details>
+    </>
+  );
+}

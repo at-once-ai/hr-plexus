@@ -1,0 +1,205 @@
+import { randomBytes } from "node:crypto";
+import { eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { PASSWORD } from "@/test/auth-fixture";
+import { createTestDb } from "@/test/db";
+import { setupSigning, totp } from "@/test/signing-fixture";
+import { listUsers, resetSecondFactor } from ".";
+import { auditLogs, secondFactors, sessions, users } from "./schema";
+
+let t: Awaited<ReturnType<typeof createTestDb>>;
+beforeAll(async () => {
+  t = await createTestDb();
+});
+afterAll(async () => {
+  await t?.client.close();
+});
+const rowOf = async (userId: string) =>
+  (await t.db.select().from(secondFactors).where(eq(secondFactors.userId, userId)))[0];
+
+it("비밀번호를 다시 확인해 등록하고, 비밀과 복구코드 원문은 저장하지 않는다", async () => {
+  const c = await setupSigning(t.db);
+  const hr = await c.open("hr");
+  expect(await hr.run((tx, s) => c.factor.state(tx, s))).toBe("setup");
+  await expect(hr.run((tx, s) => c.factor.require(tx, s))).rejects.toMatchObject({
+    code: "SECOND_FACTOR_SETUP",
+  });
+  await expect(hr.run((tx, s) => c.factor.begin(tx, s, "wrong-pass-1"))).rejects.toMatchObject({
+    code: "WRONG_PASSWORD",
+  });
+  const { secret, recoveryCodes } = await c.enroll(hr);
+  expect(new Set(recoveryCodes).size).toBe(10);
+  expect(recoveryCodes[0]).toMatch(/^([A-HJ-NP-Z2-9]{5}-){3}[A-HJ-NP-Z2-9]{5}$/);
+  const stored = JSON.stringify(await rowOf(c.users.hrAll));
+  for (const value of [secret, ...recoveryCodes]) expect(stored).not.toContain(value);
+  const logs = JSON.stringify(
+    await t.db.select().from(auditLogs).where(eq(auditLogs.tenantId, c.tenantId)),
+  );
+  for (const value of [secret, ...recoveryCodes, PASSWORD]) expect(logs).not.toContain(value);
+  expect(await hr.run((tx, s) => c.factor.state(tx, s))).toBe("ready");
+  await expect(hr.run((tx, s) => c.factor.begin(tx, s, PASSWORD))).rejects.toMatchObject({
+    code: "SECOND_FACTOR_EXISTS",
+  });
+});
+
+it("로그인마다 따로 인증하고 같은 번호는 다시 쓸 수 없다", async () => {
+  const c = await setupSigning(t.db);
+  const first = await c.open("hr");
+  const { code } = await c.enroll(first);
+  const second = await c.open("hr");
+  expect(await second.run((tx, s) => c.factor.state(tx, s))).toBe("verify");
+  await expect(second.run((tx, s) => c.factor.require(tx, s))).rejects.toMatchObject({
+    code: "SECOND_FACTOR_REQUIRED",
+  });
+  const used = code();
+  await second.run((tx, s) => c.factor.verify(tx, s, used));
+  await second.run((tx, s) => c.factor.require(tx, s));
+  await expect(first.run((tx, s) => c.factor.verify(tx, s, used))).rejects.toMatchObject({
+    code: "SECOND_FACTOR_FAILED",
+  });
+});
+
+it("5번 틀리면 15분 막고, 그동안은 맞는 번호와 복구코드도 거부한다", async () => {
+  const c = await setupSigning(t.db);
+  const hr = await c.open("hr");
+  const { code, recoveryCodes } = await c.enroll(hr);
+  for (let i = 0; i < 5; i++)
+    await expect(
+      i % 2
+        ? hr.run((tx, s) => c.factor.verify(tx, s, "abc"))
+        : hr.run((tx, s) => c.factor.release(tx, s, "AAAAA-AAAAA-AAAAA-AAAAA")),
+    ).rejects.toMatchObject({
+      code: i === 4 ? "SECOND_FACTOR_LOCKED" : "SECOND_FACTOR_FAILED",
+    });
+  for (const act of [
+    () => hr.run((tx, s) => c.factor.verify(tx, s, code())),
+    () => hr.run((tx, s) => c.factor.release(tx, s, recoveryCodes[0])),
+  ])
+    await expect(act()).rejects.toMatchObject({ code: "SECOND_FACTOR_LOCKED" });
+  c.advance(15 * 60 + 1);
+  await hr.run((tx, s) => c.factor.verify(tx, s, code()));
+  expect((await rowOf(c.users.hrAll)).failures).toBe(0);
+});
+
+it("등록 확인도 같은 횟수로 막고, 10분이 지나면 처음부터 다시 한다", async () => {
+  const c = await setupSigning(t.db);
+  const hr = await c.open("hr");
+  const { secret } = await hr.run((tx, s) => c.factor.begin(tx, s, PASSWORD));
+  for (let i = 0; i < 5; i++)
+    await expect(hr.run((tx, s) => c.factor.finish(tx, s, "abc"))).rejects.toMatchObject({
+      code: i === 4 ? "SECOND_FACTOR_LOCKED" : "SECOND_FACTOR_FAILED",
+    });
+  // 다시 시작해도 막힌 상태가 풀리지 않는다.
+  await expect(hr.run((tx, s) => c.factor.begin(tx, s, PASSWORD))).rejects.toMatchObject({
+    code: "SECOND_FACTOR_LOCKED",
+  });
+  c.advance(15 * 60 + 1);
+  await expect(
+    hr.run((tx, s) => c.factor.finish(tx, s, totp(secret, c.now()))),
+  ).rejects.toMatchObject({ code: "SECOND_FACTOR_EXPIRED" });
+  await c.enroll(hr);
+});
+
+it("복구코드나 지금 번호로 해제하면 모든 로그인에서 다시 등록해야 한다", async () => {
+  const c = await setupSigning(t.db);
+  const hr = await c.open("hr");
+  const { recoveryCodes } = await c.enroll(hr);
+  const other = await c.open("hr");
+  // 소문자나 빈칸으로 적어도 같은 코드로 본다.
+  await other.run((tx, s) =>
+    c.factor.release(tx, s, recoveryCodes[3].toLowerCase().replaceAll("-", " ")),
+  );
+  for (const user of [hr, other])
+    expect(await user.run((tx, s) => c.factor.state(tx, s))).toBe("setup");
+  const again = await c.enroll(hr);
+  await expect(hr.run((tx, s) => c.factor.release(tx, s, recoveryCodes[4]))).rejects.toMatchObject({
+    code: "SECOND_FACTOR_FAILED",
+  });
+  await hr.run((tx, s) => c.factor.release(tx, s, again.code()));
+  expect(await rowOf(c.users.hrAll)).toBeUndefined();
+});
+
+it("시스템 관리자만 다른 계정을 초기화하며 그 계정의 로그인을 모두 끝낸다", async () => {
+  const c = await setupSigning(t.db);
+  const hr = await c.open("hr");
+  const admin = await c.open("admin");
+  await c.enroll(hr);
+  await c.enroll(admin);
+  await expect(c.as("hrAll", (tx) => resetSecondFactor(tx, c.users.admin))).rejects.toMatchObject({
+    code: "FORBIDDEN",
+  });
+  await expect(c.as("admin", (tx) => resetSecondFactor(tx, c.users.admin))).rejects.toMatchObject({
+    code: "SELF_PROTECTED",
+  });
+  await expect(c.as("admin", (tx) => resetSecondFactor(tx, c.users.a1))).rejects.toMatchObject({
+    code: "SECOND_FACTOR_NONE",
+  });
+  const listed = async () =>
+    (await c.as("admin", (tx) => listUsers(tx))).find((u) => u.id === c.users.hrAll)?.secondFactor;
+  expect(await listed()).toBe(true);
+  await c.as("admin", (tx) => resetSecondFactor(tx, c.users.hrAll));
+  expect(await listed()).toBe(false);
+  await expect(hr.run(async () => 1)).rejects.toMatchObject({ code: "LOGIN_FAILED" });
+  expect(await rowOf(c.users.admin)).toBeDefined();
+});
+
+it("서명 때 틀린 비밀번호는 로그인 실패와 함께 세어 계정을 잠근다", async () => {
+  const c = await setupSigning(t.db);
+  const hr = await c.open("hr");
+  for (let i = 0; i < 3; i++)
+    await expect(hr.run((tx, s) => c.factor.begin(tx, s, "wrong-pass-1"))).rejects.toThrow();
+  await expect(c.open("hr").then((s) => s.session.userId)).resolves.toBe(c.users.hrAll);
+  for (let i = 0; i < 5; i++)
+    await expect(hr.run((tx, s) => c.factor.begin(tx, s, "wrong-pass-1"))).rejects.toMatchObject({
+      code: i === 4 ? "ACCOUNT_LOCKED" : "WRONG_PASSWORD",
+    });
+  await expect(c.open("hr")).rejects.toMatchObject({ code: "ACCOUNT_LOCKED" });
+  await expect(hr.run((tx, s) => c.factor.begin(tx, s, PASSWORD))).rejects.toMatchObject({
+    code: "ACCOUNT_LOCKED",
+  });
+  const [user] = await t.db.select().from(users).where(eq(users.id, c.users.hrAll));
+  expect(user.lockedUntil?.getTime()).toBeGreaterThan(c.now().getTime());
+});
+
+it("키를 바꾸면 다음 인증 때 새 키로 다시 잠그고, 다른 계정의 비밀은 열리지 않는다", async () => {
+  const c = await setupSigning(t.db);
+  const hr = await c.open("hr");
+  const admin = await c.open("admin");
+  const { code } = await c.enroll(hr);
+  await c.enroll(admin);
+  c.accountKeys.keys.set("next", randomBytes(32));
+  c.accountKeys.active = "next";
+  await hr.run((tx, s) => c.factor.verify(tx, s, code()));
+  expect((await rowOf(c.users.hrAll)).secret?.keyVersion).toBe("next");
+  c.accountKeys.keys.delete("test");
+  c.advance(30);
+  await hr.run((tx, s) => c.factor.verify(tx, s, code()));
+  await expect(admin.run((tx, s) => c.factor.verify(tx, s, "123456"))).rejects.toMatchObject({
+    code: "SECOND_FACTOR_UNAVAILABLE",
+  });
+  const { secret } = await rowOf(c.users.hrAll);
+  await t.db.update(secondFactors).set({ secret }).where(eq(secondFactors.userId, c.users.admin));
+  await expect(admin.run((tx, s) => c.factor.verify(tx, s, code()))).rejects.toMatchObject({
+    code: "SECOND_FACTOR_UNAVAILABLE",
+  });
+});
+
+it("로그인 사용자 문맥의 직접 SQL로는 등록 정보를 읽거나 바꿀 수 없다", async () => {
+  const c = await setupSigning(t.db);
+  const other = await setupSigning(t.db);
+  const hr = await c.open("hr");
+  await c.enroll(hr);
+  for (const user of ["hrAll", "admin"] as const) {
+    expect(await c.as(user, (tx) => tx.select().from(secondFactors))).toEqual([]);
+    await c.as(user, (tx) => tx.delete(secondFactors));
+    await expect(
+      c.as(user, (tx) => tx.insert(secondFactors).values({ userId: c.users.a1 })),
+    ).rejects.toThrow();
+  }
+  expect(await other.run((tx) => tx.select().from(secondFactors))).toEqual([]);
+  expect(await rowOf(c.users.hrAll)).toBeDefined();
+  const { rows } = await t.db.execute(
+    sql`select count(*)::int as n from ${sessions} where tenant_id=${c.tenantId} and second_factor_at is not null`,
+  );
+  expect(rows[0].n).toBe(1);
+});

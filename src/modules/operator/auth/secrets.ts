@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { Secret, TOTP } from "otpauth";
 import { operatorKeys, type RecordKeys } from "@/config/env";
+
+export { acceptedCounter, newTotpSecret } from "@/lib/totp";
 
 export class OperatorAuthError extends Error {
   constructor() {
@@ -81,23 +82,5 @@ export function revealSecret(
   }
 }
 
-export const newTotpSecret = () => new Secret({ size: 20 }).base32;
 export const opaqueToken = () => randomBytes(32).toString("base64url");
 export const tokenHash = (value: string) => createHash("sha256").update(value).digest("hex");
-export function acceptedCounter(
-  secret: string,
-  token: string,
-  now: Date,
-  lastCounter: number | null,
-) {
-  if (!/^[0-9]{6}$/.test(token) || !Number.isFinite(now.getTime())) return null;
-  const totp = new TOTP({ secret, algorithm: "SHA1", digits: 6, period: 30 });
-  const counter = totp.counter({ timestamp: now.getTime() });
-  const delta = totp.validate({
-    token,
-    timestamp: now.getTime(),
-    window: 1,
-    afterCounter: lastCounter,
-  });
-  return delta === null ? null : counter + delta;
-}

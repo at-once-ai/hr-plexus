@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { REQUEST_DAYS } from "@/modules/econtract/client";
+import { REASON_MAX, REQUEST_DAYS } from "@/modules/econtract/client";
 import { useTask } from "../../client-task";
 import { contractApi } from "../api";
 
@@ -14,9 +14,55 @@ function dueDate(today: string, days: number) {
   return date.toISOString().slice(0, 10);
 }
 
+// 양쪽이 서명하기 전까지 HR이 사유를 적고 요청을 취소한다.
+export function RecallAction({ id, revision }: { id: string; revision: number }) {
+  const router = useRouter();
+  const { busy, run, notice } = useTask();
+  const [done, setDone] = useState(false);
+  const [reason, setReason] = useState("");
+  return (
+    <details className="workspace-help">
+      <summary>서명 요청 취소</summary>
+      <p>
+        이 요청이 끝나고 이미 받은 서명도 쓸 수 없게 됩니다. 기록은 남으며, 내용을 고쳐 다시 요청할
+        수 있습니다.
+      </p>
+      <form
+        className="form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void run(async () => {
+            await contractApi("recall", { id, expectedRevision: revision, reason });
+            setDone(true);
+            router.refresh();
+          });
+        }}
+      >
+        <div className="field">
+          <label htmlFor="recall-reason">취소 사유 (필수, {REASON_MAX}자까지)</label>
+          <textarea
+            id="recall-reason"
+            value={reason}
+            maxLength={REASON_MAX}
+            rows={3}
+            required
+            onChange={(event) => setReason(event.target.value)}
+          />
+          <p className="hint">HR 담당자만 봅니다.</p>
+        </div>
+        <button type="submit" className="danger" disabled={busy || done || !reason.trim()}>
+          요청 취소
+        </button>
+      </form>
+      {notice}
+    </details>
+  );
+}
+
 export function DraftActions({
   id,
   revision,
+  draft,
   editable,
   ready,
   employee,
@@ -25,6 +71,8 @@ export function DraftActions({
 }: {
   id: string;
   revision: number;
+  // 끝난 요청이면 고쳐서 새 판을 만드는 것만 할 수 있다.
+  draft: boolean;
   editable: boolean;
   ready: boolean;
   employee: string;
@@ -49,7 +97,7 @@ export function DraftActions({
       {editable && (
         <p>
           <a className="btn secondary" href={`/econtract/${id}/edit`}>
-            내용 고치기
+            {draft ? "내용 고치기" : "고쳐서 다시 요청하기"}
           </a>
         </p>
       )}
@@ -61,8 +109,8 @@ export function DraftActions({
             고정됩니다.
           </p>
           <p className="muted">
-            지금 버전에서는 요청한 뒤 취소하거나 서명할 수 없습니다. 메일이나 알림도 보내지
-            않습니다.
+            완료 전까지는 사유를 적고 취소할 수 있습니다. 메일이나 알림은 보내지 않으므로 회사
+            서명자에게 직접 알려 주세요.
           </p>
           <form
             className="form"
@@ -98,24 +146,26 @@ export function DraftActions({
           </form>
         </section>
       )}
-      <details className="workspace-help">
-        <summary>이 초안 취소</summary>
-        <p>취소하면 되돌리거나 고칠 수 없습니다. 기록은 남습니다.</p>
-        <form
-          className="form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void act("cancel", {});
-          }}
-        >
-          <label className="consent">
-            <input type="checkbox" required />이 초안을 취소합니다.
-          </label>
-          <button type="submit" className="danger" disabled={busy}>
-            초안 취소
-          </button>
-        </form>
-      </details>
+      {draft && (
+        <details className="workspace-help">
+          <summary>이 초안 취소</summary>
+          <p>취소하면 되돌리거나 고칠 수 없습니다. 기록은 남습니다.</p>
+          <form
+            className="form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void act("cancel", {});
+            }}
+          >
+            <label className="consent">
+              <input type="checkbox" required />이 초안을 취소합니다.
+            </label>
+            <button type="submit" className="danger" disabled={busy}>
+              초안 취소
+            </button>
+          </form>
+        </details>
+      )}
       {notice}
     </>
   );

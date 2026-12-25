@@ -1,7 +1,9 @@
+import { SecondFactor } from "@/modules/auth";
 import { ContractTemplates } from "@/modules/econtract";
 import { defaults } from "@/modules/econtract/client";
 import { loadShell } from "../../../shell";
 import { ContractPaper } from "../../paper";
+import { SecondFactorGate } from "../../second-factor";
 import { contractView, PRIVATE_META } from "../../view";
 import { TemplateEditor } from "./editor";
 
@@ -18,17 +20,19 @@ export default async function TemplatePage({
   if (!shell.hr || !shell.modules.includes("econtract")) return null;
   const { ref } = await params;
   const { saved } = await searchParams;
-  const { data, error } = await contractView(shell.session, (tx) =>
-    new ContractTemplates().read(tx, ref),
-  );
-  if (!data)
+  const { data: found, error } = await contractView(shell.session, async (tx) => ({
+    template: await new ContractTemplates().read(tx, ref),
+    factor: await new SecondFactor().state(tx, shell.session),
+  }));
+  if (!found)
     return (
       <p className="alert danger">
         {error} <a href="/econtract/templates">서식 목록</a>
       </p>
     );
+  const { template: data, factor } = found;
   // 저장하면 판이 올라가므로 새 판의 내용으로 편집기를 다시 연다.
-  if (shell.hrAll)
+  if (shell.hrAll && factor === "ready")
     return (
       <TemplateEditor
         key={`${data.id}-${data.revision}`}
@@ -47,6 +51,9 @@ export default async function TemplatePage({
           이 서식으로 쓰기
         </a>
       </div>
+      {shell.hrAll && factor !== "ready" && (
+        <SecondFactorGate state={factor} purpose="서식을 고치려면" />
+      )}
       <ContractPaper
         title={data.name}
         content={data.content}

@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/db/client";
 import { PRIVATE_HEADERS, readJsonRequest } from "@/lib/json-request";
-import { AuthError, withLiveSession } from "@/modules/auth";
+import { AuthError, SecondFactor, withLiveSession } from "@/modules/auth";
 import {
   ContractDrafts,
   ContractError,
+  ContractSigning,
   ContractTemplates,
+  clientOf,
   contractViews,
 } from "@/modules/econtract";
 import { SubscriptionError } from "@/modules/subscription";
@@ -26,9 +28,14 @@ const fields: Record<string, readonly string[]> = {
   revise: ["id", "expectedRevision", "content"],
   cancel: ["id", "expectedRevision"],
   request: ["id", "expectedRevision", "days"],
+  recall: ["id", "expectedRevision", "reason"],
   "save-template": ["id", "kind", "expectedRevision", "name", "content"],
   "stop-template": ["id", "expectedRevision"],
+  sign: ["id", "expectedRevision", "consent", "signature", "password", "phoneCheck", "code"],
+  decline: ["id", "expectedRevision", "reason"],
 };
+// 2단계 인증을 묻지 않는 처리(T2·T3). 회사 서명은 서명할 때 새 번호를 따로 확인한다.
+const WITHOUT_SECOND_FACTOR = new Set(["employees", "signers", "sign", "decline"]);
 const inputError = (message: string) => new ContractError("INPUT", message);
 const refuse = (error: string, status: number) =>
   NextResponse.json({ error }, { status, headers: PRIVATE_HEADERS });
@@ -58,7 +65,9 @@ export async function POST(
     if (!token) throw new AuthError("LOGIN_FAILED", "로그인을 다시 확인하세요.");
     const drafts = new ContractDrafts();
     const templates = new ContractTemplates();
-    const result = await withLiveSession(getDb(), token, async (tx): Promise<unknown> => {
+    const signing = new ContractSigning();
+    const result = await withLiveSession(getDb(), token, async (tx, live): Promise<unknown> => {
+      if (!WITHOUT_SECOND_FACTOR.has(operation)) await new SecondFactor().require(tx, live);
       switch (operation) {
         case "employees":
           return contractViews.employees(tx, text("query"));
@@ -80,6 +89,25 @@ export async function POST(
           return { id: text("id") };
         case "request":
           return drafts.request(tx, text("id"), number("expectedRevision"), number("days"));
+        case "recall":
+          return signing.recall(tx, text("id"), number("expectedRevision"), text("reason"));
+        case "sign":
+          return signing.sign(
+            tx,
+            live,
+            {
+              id: text("id"),
+              expectedRevision: number("expectedRevision"),
+              consent: input.consent,
+              signature: input.signature,
+              password: text("password"),
+              phoneCheck: input.phoneCheck,
+              code: input.code,
+            },
+            clientOf(request.headers),
+          );
+        case "decline":
+          return signing.decline(tx, text("id"), number("expectedRevision"), text("reason"));
         case "save-template":
           return templates.save(tx, {
             id: input.id === null ? null : text("id"),
@@ -94,6 +122,8 @@ export async function POST(
           throw inputError("처리 종류를 확인하세요.");
       }
     });
+    // 틀린 횟수를 커밋한 뒤 거절한다.
+    if (result instanceof AuthError) throw result;
     return NextResponse.json({ result }, { headers: PRIVATE_HEADERS });
   } catch (error) {
     const expected =

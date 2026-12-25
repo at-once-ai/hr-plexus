@@ -1,0 +1,124 @@
+import { SecondFactor } from "@/modules/auth";
+import { ContractSigning, identityAvailable } from "@/modules/econtract";
+import { isWaiting, PARTY_NAMES } from "@/modules/econtract/client";
+import { formatAt, loadShell } from "../../../shell";
+import { ContractHeading } from "../../[id]/heading";
+import { ContractPaper } from "../../paper";
+import { SecondFactorGate } from "../../second-factor";
+import { SignatureView } from "../../signature-view";
+import { ReceivedBadge } from "../../status";
+import { contractView, PRIVATE_META } from "../../view";
+import { SignForm } from "./sign-form";
+
+export const metadata = { title: "계약 확인과 서명 · HR 플랫폼", ...PRIVATE_META };
+
+export default async function ReceivedContractPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const shell = await loadShell();
+  if (!shell.modules.includes("econtract")) return null;
+  const { id } = await params;
+  const { data, error } = await contractView(shell.session, async (tx) => ({
+    ...(await new ContractSigning().get(tx, id)),
+    factor: await new SecondFactor().state(tx, shell.session),
+  }));
+  if (!data)
+    return (
+      <p className="alert danger">
+        {error} <a href="/econtract/received">받은 계약</a>
+      </p>
+    );
+  const { snapshot, party, turn } = data;
+  const { system, values, template, content } = snapshot;
+  const identity = identityAvailable();
+  const needsSetup = party === "company" && data.factor === "setup";
+  return (
+    <>
+      <div className="workspace-section-head">
+        <ContractHeading
+          title={turn ? `${template.name}에 서명해 주세요` : template.name}
+          status={data.status}
+        >
+          <ReceivedBadge contract={data} />{" "}
+          <span className="muted">
+            {system.회사명} · {system["직원 이름"]} · {data.revision}판
+          </span>
+        </ContractHeading>
+        <a href="/econtract/received">받은 계약</a>
+      </div>
+
+      {data.status === "completed" && (
+        <p className="alert success">
+          <strong>두 사람이 모두 서명했습니다.</strong> 완료된 계약은 바꿀 수 없습니다.
+        </p>
+      )}
+      {data.status === "expired" && (
+        <p className="alert warning">
+          서명 기한({data.dueOn})이 지나 서명할 수 없습니다. 계속 진행하려면 HR 담당자에게 다시
+          요청해 달라고 하세요.
+        </p>
+      )}
+      {data.status === "company_signed" && party === "company" && (
+        <p className="alert success">서명했습니다. 이제 직원이 {data.dueOn}까지 서명합니다.</p>
+      )}
+      {isWaiting(data.status) && !data.signersOk && (
+        <p className="alert danger">
+          회사 서명자나 직원의 계정을 쓸 수 없어 서명할 수 없습니다. HR 담당자에게 알려 주세요.
+        </p>
+      )}
+      {turn && (
+        <p>
+          기한은 {data.dueOn} 밤 12시(24:00, 회사 시간)까지입니다. 아래 계약서를 끝까지 읽은 뒤
+          서명하세요.
+        </p>
+      )}
+
+      <ContractPaper
+        title={template.name}
+        content={content}
+        values={{ ...system, ...values }}
+        marks={false}
+        numbered={!snapshot.legacy}
+      />
+
+      {data.signatures.length > 0 && (
+        <section className="panel" aria-labelledby="signed-title">
+          <h3 id="signed-title">받은 서명</h3>
+          <ul className="signature-list">
+            {data.signatures.map((s) => (
+              <li key={s.party}>
+                <p>
+                  <strong>
+                    {PARTY_NAMES[s.party]} · {s.name}
+                  </strong>
+                  <span className="muted"> {formatAt(s.signedAt, shell.timezone)}</span>
+                </p>
+                <SignatureView signature={s.signature} name={s.name} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {turn && !identity && (
+        <p className="alert warning">
+          휴대폰 본인인증이 연결되지 않아 지금은 서명할 수 없습니다. 거절은 할 수 있습니다.
+        </p>
+      )}
+      {turn && identity && needsSetup && (
+        <SecondFactorGate state="setup" purpose="회사를 대표해 서명하려면" />
+      )}
+      {turn && (
+        <SignForm
+          key={data.revision}
+          id={data.id}
+          revision={data.revision}
+          party={party}
+          name={data.name}
+          signable={identity && data.signersOk && !needsSetup}
+        />
+      )}
+    </>
+  );
+}

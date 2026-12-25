@@ -1,15 +1,31 @@
 // 화면에서 쓰는 형식과 입력 규칙. DB·키를 다루는 코드는 넣지 않는다.
 import { isKind, KINDS } from "./content";
+import type { Party } from "./signature";
 
 export * from "./content";
+export * from "./signature";
 export { NOTICE, REQUEST_DAYS } from "./terms";
 
-export type ContractStatus = "draft" | "requested" | "cancelled";
+export type StoredStatus =
+  "draft" | "requested" | "company_signed" | "completed" | "declined" | "recalled" | "cancelled";
+// 만료는 저장하지 않고 기한으로 판정한다.
+export type ContractStatus = StoredStatus | "expired";
 export const STATUS_NAMES: Record<ContractStatus, string> = {
   draft: "작성 중",
-  requested: "서명 요청됨",
-  cancelled: "취소됨",
+  requested: "회사 서명 대기",
+  company_signed: "직원 서명 대기",
+  completed: "서명 완료",
+  declined: "거절됨",
+  recalled: "요청 취소됨",
+  expired: "기한 만료",
+  cancelled: "초안 취소됨",
 };
+// 새 판으로 고쳐 다시 요청할 수 있는 상태(S7)
+export const REOPENABLE: readonly ContractStatus[] = ["declined", "recalled", "expired"];
+export const isEditable = (status: ContractStatus) =>
+  status === "draft" || REOPENABLE.includes(status);
+export const isWaiting = (status: ContractStatus) =>
+  status === "requested" || status === "company_signed";
 // 저장된 서식 표시(employment-v2)를 사람이 읽는 종류 이름으로 바꾼다.
 export const templateLabel = (stored: string) => {
   if (stored === "employment-v1") return "근로계약서(예전 형식)";
@@ -31,6 +47,20 @@ export type ContractSummary = {
   overdue: boolean;
   // 두 서명자가 지금도 서명할 수 있는 상태인지
   partiesOk: boolean;
+};
+// 서명자가 받은 계약. 임금 등 내용은 넣지 않는다.
+export type ReceivedContract = {
+  id: string;
+  employeeName: string;
+  template: string;
+  status: ContractStatus;
+  revision: number;
+  party: Party;
+  requestedOn: string;
+  dueOn: string;
+  // 지금 내가 서명할 차례인지
+  turn: boolean;
+  signersOk: boolean;
 };
 export type EmployeeOption = { id: string; name: string; empNo: string; userId: string | null };
 // 사원과 연결되지 않은 계정은 이름과 사번이 없다.

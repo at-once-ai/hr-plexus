@@ -3,6 +3,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 const stubs = vi.hoisted(() => ({
   session: vi.fn(),
   live: vi.fn(),
+  factor: vi.fn(),
   act: vi.fn(),
 }));
 vi.mock("@/db/client", () => ({ getDb: () => ({}) }));
@@ -13,6 +14,9 @@ vi.mock("../../session", () => ({
 vi.mock("@/modules/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/modules/auth")>()),
   withLiveSession: stubs.live,
+  SecondFactor: class {
+    require = stubs.factor;
+  },
 }));
 vi.mock("@/modules/econtract", async (importOriginal) => {
   const record =
@@ -26,6 +30,11 @@ vi.mock("@/modules/econtract", async (importOriginal) => {
       revise = record("revise");
       cancel = record("cancel");
       request = record("request");
+    },
+    ContractSigning: class {
+      sign = record("sign");
+      decline = record("decline");
+      recall = record("recall");
     },
     ContractTemplates: class {
       save = record("save");
@@ -57,7 +66,7 @@ function call(operation: string, input: unknown = {}, origin: string | null = "h
 beforeEach(() => {
   vi.clearAllMocks();
   stubs.session.mockResolvedValue({ userId: "synthetic", mustChangePassword: false });
-  stubs.live.mockImplementation(async (_db, _token, fn) => fn({}));
+  stubs.live.mockImplementation(async (_db, _token, fn) => fn({}, { userId: "synthetic" }));
   stubs.act.mockResolvedValue({ id: "합성" });
 });
 
@@ -88,6 +97,69 @@ test("서식 저장과 중지도 정해진 항목만 넘긴다", async () => {
   expect(stubs.act).toHaveBeenLastCalledWith("save", input);
   expect((await call("stop-template", { id: "x", expectedRevision: 3 })).status).toBe(200);
   expect(stubs.act).toHaveBeenLastCalledWith("stop", "x", 3);
+});
+
+const SIGN = {
+  id: "x",
+  expectedRevision: 1,
+  consent: true,
+  signature: { type: "typed", name: "합성" },
+  password: "합성",
+  phoneCheck: "mock",
+  code: null,
+};
+test("서명·거절·요청 취소도 정해진 항목만 넘기고 접속 정보는 서버가 붙인다", async () => {
+  expect((await call("sign", SIGN)).status).toBe(200);
+  expect(stubs.act).toHaveBeenLastCalledWith("sign", { userId: "synthetic" }, SIGN, {
+    ip: null,
+    browser: expect.any(String),
+  });
+  await call("decline", { id: "x", expectedRevision: 1, reason: "합성" });
+  expect(stubs.act).toHaveBeenLastCalledWith("decline", "x", 1, "합성");
+  await call("recall", { id: "x", expectedRevision: 1, reason: "합성" });
+  expect(stubs.act).toHaveBeenLastCalledWith("recall", "x", 1, "합성");
+});
+
+test("쓰기는 2단계 인증 전에 거부하고, 검색·서명·거절만 예외다", async () => {
+  stubs.factor.mockRejectedValue(new AuthError("SECOND_FACTOR_REQUIRED", "합성 인증 필요"));
+  const id = { id: "x", expectedRevision: 1 };
+  for (const [operation, input] of [
+    ["create", {}],
+    ["revise", id],
+    ["request", { ...id, days: 7 }],
+    ["cancel", id],
+    ["recall", { ...id, reason: "합성" }],
+    ["save-template", id],
+    ["stop-template", id],
+  ] as const) {
+    const refused = await call(operation, input);
+    expect([refused.status, await refused.json()], operation).toEqual([
+      400,
+      { error: "합성 인증 필요" },
+    ]);
+  }
+  expect(stubs.act).not.toHaveBeenCalled();
+  for (const [operation, input] of [
+    ["employees", { query: "" }],
+    ["signers", { query: "합성" }],
+    ["sign", SIGN],
+    ["decline", { ...id, reason: "합성" }],
+  ] as const)
+    expect((await call(operation, input)).status, operation).toBe(200);
+  stubs.factor.mockReset();
+});
+
+test("인증 실패를 돌려받으면 커밋이 끝난 뒤 거절한다", async () => {
+  let committed = false;
+  stubs.act.mockResolvedValueOnce(new AuthError("WRONG_PASSWORD", "비밀번호가 맞지 않습니다."));
+  stubs.live.mockImplementationOnce(async (_db, _token, fn) => {
+    const result = await fn({}, {});
+    committed = true;
+    return result;
+  });
+  const refused = await call("sign", SIGN);
+  expect([refused.status, committed]).toEqual([400, true]);
+  expect(await refused.json()).toEqual({ error: "비밀번호가 맞지 않습니다." });
 });
 
 test("다른 사이트·미인증·비밀번호 변경 대기·잘못된 입력은 업무 전에 거부한다", async () => {

@@ -2,7 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db/client";
 import { LIMITS, tooLong } from "@/lib/input";
 import { recordAudit } from "./audit";
-import { type ContextOptions, withContext, withUser } from "./context";
+import { asSystem, type ContextOptions, withContext, withUser } from "./context";
 import { AuthError } from "./errors";
 import {
   hashPassword,
@@ -242,6 +242,49 @@ export async function changePassword(
   });
   if (error) throw error;
   return { ...session, mustChangePassword: false };
+}
+
+// 로그인한 사람의 비밀번호를 다시 확인한다. 틀린 횟수는 로그인 실패와 함께 센다(PRD 5.8 T6).
+// 횟수가 남도록 오류를 던지지 않고 돌려준다. 부르는 쪽은 커밋한 뒤 던진다.
+export async function confirmPassword(
+  tx: Tx,
+  session: Session,
+  password: string,
+  now: Date = new Date(),
+): Promise<AuthError | null> {
+  const wrong = () => new AuthError("WRONG_PASSWORD", "비밀번호가 맞지 않습니다.");
+  if (passwordBytes(password) > LIMITS.passwordBytes) return wrong();
+  return asSystem(tx, async () => {
+    const [user] = await tx.select().from(users).where(eq(users.id, session.userId)).for("update");
+    if (!user) return wrong();
+    const locked = () =>
+      new AuthError(
+        "ACCOUNT_LOCKED",
+        `비밀번호를 ${MAX_FAILED_ATTEMPTS}번 잘못 입력해 잠겼습니다. ${LOCK_MINUTES}분 뒤 다시 시도하세요.`,
+      );
+    if (user.lockedUntil && user.lockedUntil > now) return locked();
+    const correct = await verifyPassword(password, user.passwordHash);
+    const failed = correct ? 0 : user.failedAttempts + 1;
+    const lock = failed >= MAX_FAILED_ATTEMPTS;
+    if (user.failedAttempts || user.lockedUntil || failed)
+      await tx
+        .update(users)
+        .set({
+          failedAttempts: lock ? 0 : failed,
+          lockedUntil: lock ? new Date(now.getTime() + LOCK_MINUTES * MINUTE) : null,
+        })
+        .where(eq(users.id, user.id));
+    if (correct) return null;
+    const entry = { actorUserId: user.id, targetType: "user", targetId: user.id };
+    await recordAudit(tx, {
+      ...entry,
+      action: "password.confirm_fail",
+      detail: { failedAttempts: failed },
+    });
+    if (!lock) return wrong();
+    await recordAudit(tx, { ...entry, action: "login.lock", detail: { minutes: LOCK_MINUTES } });
+    return locked();
+  });
 }
 
 // 로그인 사용자로 작업한다. 임시 비밀번호를 바꾸기 전에는 다른 기능을 쓸 수 없다.

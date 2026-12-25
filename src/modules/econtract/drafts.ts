@@ -6,6 +6,7 @@ import { lockTimeline } from "@/db/timeline-lock";
 import { recordAudit, recordView, todayOf } from "@/modules/auth";
 import { employeeAsOf, getTenant } from "@/modules/core-hr";
 import { requireSubscribed } from "@/modules/subscription";
+import { isEditable } from "./client";
 import { missingFields, parseFilled } from "./content";
 import { seal, unseal } from "./crypto";
 import { contractDrafts, contractRequests, contractRevisions } from "./schema";
@@ -58,7 +59,7 @@ async function document(tx: Tx, id: string) {
   return row;
 }
 
-// 초안 작성과 서명 요청. 서명·거절·요청 취소·만료는 아직 없다.
+// 초안 작성과 서명 요청. 서명·거절·요청 취소는 signing.ts에 있다.
 export class ContractDrafts {
   private readonly templates: ContractTemplates;
   constructor(private readonly keys: () => RecordKeys = econtractKeys) {
@@ -157,7 +158,7 @@ export class ContractDrafts {
     });
     return {
       id: row.id,
-      status: row.status,
+      status: summary.status,
       revision: number,
       currentRevision: row.revision,
       testOnly: true as const,
@@ -173,7 +174,10 @@ export class ContractDrafts {
     const c = await context(tx);
     const row = await document(tx, id);
     expectedRevision(expected);
-    if (row.status !== "draft" || row.revision !== expected) throw conflict();
+    // 초안이거나 요청이 끝난 계약(거절·요청 취소·만료)이면 새 판을 만든다.
+    const status = (await contractViews.summary(tx, row.id))?.status;
+    if (!status) throw unavailable();
+    if (!isEditable(status) || row.revision !== expected) throw conflict();
     const revision = nextRevision(expected);
     await parties(tx, row.employeeId, row.employeeUserId, row.companySignerId);
     // 본문과 인사 정보는 만들 때의 것을 그대로 두고 변동 칸만 바꾼다.
@@ -194,7 +198,10 @@ export class ContractDrafts {
         targetId: row.id,
         detail: { revision },
       });
-      await sp.update(contractDrafts).set({ revision }).where(eq(contractDrafts.id, row.id));
+      await sp
+        .update(contractDrafts)
+        .set({ revision, status: "draft" })
+        .where(eq(contractDrafts.id, row.id));
     });
     return { id: row.id, revision };
   }

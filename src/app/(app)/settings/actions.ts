@@ -14,6 +14,7 @@ import {
   listEmployeesForAccounts,
   prepareAccountEmail,
   removeRole,
+  resetSecondFactor,
   setDirectoryPublic,
   unlockUser,
   withSession,
@@ -171,6 +172,10 @@ export async function accountAction(_: SettingsState, form: FormData): Promise<S
         }
         break;
       }
+      case "second-factor":
+        await asAdmin((tx) => resetSecondFactor(tx, userId));
+        state = { ok: "2단계 인증을 초기화했습니다. 다시 로그인해 등록하면 됩니다." };
+        break;
       case "disable":
         await asAdmin((tx) => disableUser(tx, userId));
         state = { ok: "사용 중지했습니다." };
