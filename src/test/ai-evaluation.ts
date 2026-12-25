@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  AI_FEATURES,
   AiGateway,
   type CallReport,
   costOf,
@@ -193,7 +194,7 @@ export async function runEvaluation(
   }
   const count = (outcome: Outcome) => attempts.filter((a) => a.outcome === outcome).length;
   return {
-    suite: "helpdesk-grounded-v1",
+    suite: AI_FEATURES["helpdesk.evaluation"].version,
     grading: "자동 채점이며 사람이 답을 읽고 확인하기 전이다",
     model: plan.model,
     served: [...served],
