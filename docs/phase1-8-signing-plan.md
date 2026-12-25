@@ -53,7 +53,7 @@ PRD v1.30.62 반영 → DB·서버 → 화면 → 독립 보안 검토·보완 �
 
 ## 결과 (2026-12-26)
 
-**개발과 이 PC의 시험을 마쳤다. GitHub 전체검사와 사용자 확인은 별도다.**
+**개발과 시험을 마쳤다.** [PR #64](https://github.com/at-once-ai/hr-plexus/pull/64)의 코드 커밋 9bf543d에서 GitHub 전체검사 [51858088076](https://github.com/at-once-ai/hr-plexus/actions/runs/51858088076)이 성공했다. 사용자 확인과 병합 지시를 기다린다.
 
 | 항목 | 결과 |
 |---|---|
