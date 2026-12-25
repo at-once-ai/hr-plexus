@@ -40,7 +40,9 @@ test("후보 조항의 번호·이름·본문만 보내고 회사·문서·내�
   const sent = JSON.stringify(input);
   for (const hidden of [limit.title, limit.clauseId, limit.versionId, limit.documentId])
     expect(sent).not.toContain(hidden);
-  // 보류한 용건은 보내지 않는다.
+  // 직원에게만 보여 주는 조항 이름 목록과 보류한 용건은 보내지 않는다.
+  expect(groundedIssues([plan({ status: "list", reason: "no_evidence" })])).toEqual([]);
+  expect(groundedIssues([plan({ status: "rephrase", sources: [] })])).toEqual([]);
   expect(groundedIssues([plan({ status: "withheld", sources: [] }), plan()])).toHaveLength(1);
 });
 

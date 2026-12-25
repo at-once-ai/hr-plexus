@@ -9,10 +9,12 @@ import { changeEndDate, listPeriods } from "@/modules/subscription";
 import { PASSWORD, TODAY } from "@/test/auth-fixture";
 import { createTestDb } from "@/test/db";
 import { publishablePackage, setupPolicyCompany } from "@/test/policy-publish-fixture";
+import { isPreparedWithoutCall } from "@/test/single-question";
 import { type ConversationInput, HelpdeskConversationEngine } from "./conversation-engine";
 import { helpdeskCreditBudget, helpdeskCreditRequests } from "./credit-schema";
 import { HelpdeskCredits } from "./credits";
 import { mockConnection } from "./model";
+import { Regulations } from "./regulations";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 const key = randomBytes(32),
@@ -83,7 +85,7 @@ async function employee(c: Company, over: Partial<AiConnection> = {}) {
         question,
         previous: [],
         choice: null,
-        clarified: false,
+        reasked: 0,
         ...patch,
       }),
     balance: () => c.as("admin", (tx) => credits.balance(tx)),
@@ -107,7 +109,7 @@ test("이어지는 질문, 되묻기, 선택이 이어지고 답한 질문만 1�
   expect(first.items[0].sources.map((s) => s.name).sort()).toEqual(["교육비 신청", "교육비 한도"]);
   expect(user.generate).not.toHaveBeenCalled();
   const choice = first.items[0].sources.find((s) => s.name === "교육비 한도")?.clauseId ?? "";
-  expect(await user.ask("교육비 알려줘", { choice, clarified: true })).toMatchObject({
+  expect(await user.ask("교육비 알려줘", { choice, reasked: 1 })).toMatchObject({
     credits: 1,
     items: [{ kind: "answer", answer: "교육비는 연 100만원까지 지원합니다." }],
   });
@@ -143,7 +145,7 @@ test("여러 용건은 모델을 한 번만 부르고 답한 것과 보류한 �
     credits: 1,
     items: [
       { kind: "answer", answer: "식대는 월 10만원을 지원합니다." },
-      { kind: "withheld", reason: "no_evidence" },
+      { kind: "rephrase" },
       { kind: "answer", sources: [{ reference: { kind: "law_reference" } }] },
     ],
   });
@@ -183,7 +185,7 @@ test("전체 중단과 답 없는 질문은 모델을 부르지 않고 크레딧
   expect(await user.ask("우주여행은 되나요?")).toMatchObject({
     kind: "conversation",
     credits: 0,
-    items: [{ kind: "withheld", reason: "no_evidence" }],
+    items: [{ kind: "rephrase" }],
   });
   expect(user.generate).not.toHaveBeenCalled();
   expect(await user.balance()).toMatchObject({ used: 0, reserved: 0 });
@@ -207,7 +209,7 @@ test("같은 요청은 다시 답하지 않고 이전 질문이나 선택만 바
     state: "used",
     credits: 1,
   });
-  for (const patch of [{ previous: ["교육비"] }, { choice: randomUUID() }, { clarified: true }])
+  for (const patch of [{ previous: ["교육비"] }, { choice: randomUUID() }, { reasked: 1 }])
     await expect(user.ask("식대는?", { requestId, ...patch })).rejects.toMatchObject({
       code: "CONFLICT",
     });
@@ -234,10 +236,10 @@ test("다른 회사의 조항과 교체·중단된 조항은 선택해도 쓸 �
   expect(await user.ask("교육비 알려줘", { choice: own })).toMatchObject(changed);
   const latest = await options(user);
   await c.stop("education");
-  expect(await user.ask("교육비 알려줘", { choice: latest })).toMatchObject({
-    credits: 0,
-    items: [{ kind: "withheld", reason: "no_evidence" }],
-  });
+  expect(await user.ask("교육비 알려줘", { choice: latest })).toMatchObject(changed);
+  // 목록을 보여 줄 차례라고 속여도 중단된 조항과 다른 회사의 조항은 고를 수 없다.
+  for (const choice of [latest, foreign])
+    expect(await user.ask("교육비 알려줘", { choice, reasked: 2 })).toMatchObject(changed);
   expect(user.generate).not.toHaveBeenCalled();
 });
 
@@ -336,7 +338,7 @@ test("실패는 예약을 풀고 시간 초과는 불명으로 남기며 다시 
     question: "식대는?",
     previous: [],
     choice: null,
-    clarified: false,
+    reasked: 0,
   };
   expect(await engine.converse(slow.token, input)).toMatchObject({
     kind: "status",
@@ -361,7 +363,7 @@ test("기능이 꺼져 있으면 검색과 호출 없이 멈춘다", async () =>
       question: "식대는?",
       previous: [],
       choice: null,
-      clarified: false,
+      reasked: 0,
     }),
   ).toMatchObject({ kind: "withheld", reason: "disabled" });
   expect(user.generate).not.toHaveBeenCalled();
@@ -401,7 +403,7 @@ test("모델을 부르지 않은 요청은 마지막 단계에서 예상 밖 오
     question: "교육비 알려줘",
     previous: [],
     choice: null,
-    clarified: false,
+    reasked: 0,
   });
   expect(transactions).toBe(1);
   expect(result).toMatchObject({ kind: "withheld", credits: 0 });
@@ -429,4 +431,95 @@ test("한도에 걸리면 무엇을 기다려야 하는지 종류별로 알려 �
     code: "LIMIT",
     message: expect.stringContaining("처리 중이거나"),
   });
+});
+
+test("두 번 되물어도 못 찾으면 볼 수 있는 조항 이름만 무료로 보여 주고 고르면 답한다", async () => {
+  const c = await company();
+  await company();
+  const user = await employee(c);
+  const first = await user.ask("우주여행 보내주나요?");
+  const second = await user.ask("달나라요", { previous: ["우주여행 보내주나요?"], reasked: 1 });
+  for (const result of [first, second])
+    expect(result).toMatchObject({ credits: 0, items: [{ kind: "rephrase" }] });
+  expect(JSON.stringify(first)).not.toEqual(JSON.stringify(second));
+  const third = { previous: ["우주여행 보내주나요?", "달나라요"], reasked: 2 };
+  const list = await user.ask("화성이요", third);
+  if (list.kind !== "conversation" || list.items[0].kind !== "list") throw new Error("목록 아님");
+  expect(list.credits).toBe(0);
+  // 다른 회사와 미채택 서식의 조항은 나오지 않는다.
+  expect(list.items[0].sources.map((s) => s.name).sort()).toEqual(
+    ["교육비 신청", "교육비 한도", "식대", "휴게"].sort(),
+  );
+  expect(user.generate).not.toHaveBeenCalled();
+  expect(await user.balance()).toMatchObject({ used: 0, reserved: 0 });
+  const choice = list.items[0].sources.find((s) => s.name === "식대")?.clauseId ?? "";
+  expect(await user.ask("화성이요", { ...third, choice })).toMatchObject({
+    credits: 1,
+    items: [{ kind: "answer", answer: "식대는 월 10만원을 지원합니다." }],
+  });
+  expect(await user.balance()).toMatchObject({ used: 1, reserved: 0 });
+  const audits = await t.db.select().from(auditLogs).where(eq(auditLogs.tenantId, c.tenantId));
+  const own = audits.filter((a) => a.action === "helpdesk.answer.conversation");
+  expect(own.map((a) => a.detail)).toMatchObject([
+    { rephrased: 1 },
+    { rephrased: 1 },
+    { listed: 1 },
+    { answered: 1 },
+  ]);
+  expect(JSON.stringify(own)).not.toMatch(/우주|달나라|화성|식대/);
+});
+
+test("조항 이름 목록에는 초안·미래·중단 규정이 없고, 만드는 사이 규정이 바뀌면 내보내지 않는다", async () => {
+  const c = await company();
+  const regulations = new Regulations(keys);
+  const add = async (name: string, effectiveFrom: string) =>
+    c.hr((tx) =>
+      regulations.createDraft(tx, {
+        expectedRevision: 0,
+        title: `합성 ${name}`,
+        effectiveFrom,
+        clauses: [{ name, body: `${name} 본문입니다.` }],
+      }),
+    );
+  await add("초안 조항", TODAY);
+  const future = await add("미래 조항", "2027-01-01");
+  await c.hr((tx) => regulations.publish(tx, future.id, 1));
+  const stopped = await add("중단 조항", TODAY);
+  await c.hr((tx) => regulations.publish(tx, stopped.id, 1));
+  await c.hr((tx) => regulations.stop(tx, stopped.id, 2));
+  const shown = await add("게시 조항", TODAY);
+  await c.hr((tx) => regulations.publish(tx, shown.id, 1));
+  const user = await employee(c);
+  const list = await user.ask("우주여행", { reasked: 2 });
+  if (list.kind !== "conversation" || list.items[0].kind !== "list") throw new Error("목록 아님");
+  expect(list.items[0].sources.map((s) => s.name).sort()).toEqual(
+    ["게시 조항", "교육비 신청", "교육비 한도", "식대", "휴게"].sort(),
+  );
+  let changed = false;
+  const wrapped = new Proxy(t.db, {
+    get(target, property) {
+      if (property === "transaction")
+        return async (...args: Parameters<typeof t.db.transaction>) => {
+          const result = await target.transaction(...args);
+          if (!changed && isPreparedWithoutCall(result)) {
+            changed = true;
+            await c.hr((tx) => regulations.stop(tx, shown.id, 2));
+          }
+          return result;
+        };
+      const value = Reflect.get(target, property);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const result = await new HelpdeskConversationEngine(wrapped, user.options).converse(user.token, {
+    requestId: randomUUID(),
+    question: "우주여행",
+    previous: [],
+    choice: null,
+    reasked: 2,
+  });
+  expect(changed).toBe(true);
+  expect(result).toMatchObject({ kind: "withheld", reason: "authorization_changed", credits: 0 });
+  expect(JSON.stringify(result)).not.toContain("게시 조항");
+  expect(await user.balance()).toMatchObject({ used: 0, reserved: 0 });
 });

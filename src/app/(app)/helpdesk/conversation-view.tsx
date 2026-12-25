@@ -12,6 +12,7 @@ import {
   nextQuestion,
   openChoice,
   QUESTION_LIMIT,
+  reasksBefore,
   type Sent,
   unanswered,
   unsettled,
@@ -20,7 +21,7 @@ import { CreateInquiry } from "./inquiry-form";
 import { SourceReference } from "./reference";
 import { ApiFailure, api, statusName, useTask } from "./task";
 
-type Source = Extract<Item, { kind: "clarify" | "evidence" }>["sources"][number];
+type Source = Extract<Item, { kind: "clarify" | "evidence" | "list" }>["sources"][number];
 
 export function ConversationView({
   enabled,
@@ -43,6 +44,9 @@ export function ConversationView({
   const latest = useRef<HTMLLIElement>(null);
   const count = asked(entries);
   const left = QUESTION_LIMIT - count;
+  // 되묻기에 답하는 중이면 질문 횟수를 다 썼어도 답할 수 있다.
+  const replying = reasksBefore(entries) > 0;
+  const writable = left > 0 || replying;
   const locked = task.busy || pending || lost !== null;
 
   const answered = entries.at(-1)?.result ?? null;
@@ -86,7 +90,7 @@ export function ConversationView({
   }
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (left > 0 && question.trim()) send(nextQuestion(entries, question), null);
+    if (writable && question.trim()) send(nextQuestion(entries, question), null);
   };
   const restart = () => {
     setEntries([]);
@@ -132,6 +136,7 @@ export function ConversationView({
               {entry.result ? (
                 <EntryResult
                   entry={entry}
+                  open={unanswered(entries, entry) !== ""}
                   choice={(items, index, source) => {
                     const sent = choose(entry, items, index, source.clauseId);
                     if (!sent) return null;
@@ -143,7 +148,7 @@ export function ConversationView({
                   ask={
                     pending || task.busy || inquiry !== null
                       ? null
-                      : () => setInquiry(unanswered(entry))
+                      : () => setInquiry(unanswered(entries, entry))
                   }
                 />
               ) : (
@@ -204,10 +209,10 @@ export function ConversationView({
             setPending={setPending}
           />
         )}
-        {left > 0 ? (
+        {writable ? (
           <form method="post" onSubmit={submit} className="hd-composer">
             <label>
-              {entries.length ? "이어서 질문" : "질문"}
+              {replying ? "되묻기에 답하기" : entries.length ? "이어서 질문" : "질문"}
               <textarea
                 ref={input}
                 name="question"
@@ -227,6 +232,7 @@ export function ConversationView({
             <p id="question-count" className="input-count">
               {question.length} / 2000자 · {left}번 더 질문할 수 있음
               {entries.length > 0 && ` · 사용 ${creditsOf(entries)} 테스트 크레딧`}
+              {replying && " · 되묻기에 대한 답은 횟수에 넣지 않습니다"}
             </p>
             <BusyButton
               type="submit"
@@ -262,7 +268,7 @@ export function ConversationView({
             <strong>주제를 함께 적기</strong>
             <p>
               &lsquo;신청은요?&rsquo;보다 &lsquo;교육비 신청은 언제까지인가요?&rsquo;가 정확합니다.
-              시험용이라 짧은 질문에는 되묻는 일이 많습니다.
+              맞는 조항을 못 찾으면 두 번까지 되묻고, 그래도 없으면 조항 이름을 보여 드립니다.
             </p>
           </li>
           <li>
@@ -291,6 +297,8 @@ function summary(result: ConversationResult) {
     ["answer", "답변"],
     ["clarify", "확인이 필요한 질문"],
     ["evidence", "원문 안내"],
+    ["rephrase", "다시 적을 질문"],
+    ["list", "조항 이름 목록"],
     ["withheld", "보류"],
   ]
     .map(([kind, label]) => [label, count(kind as Item["kind"])] as const)
@@ -301,11 +309,14 @@ function summary(result: ConversationResult) {
 
 function EntryResult({
   entry,
+  open,
   selectable,
   choice,
   ask,
 }: {
   entry: Entry;
+  // 답을 얻지 못한 용건이 남아 있는지
+  open: boolean;
   selectable: (index: number) => boolean;
   // 다시 고를 수 없을 만큼 앞 질문이 길면 null이다.
   choice: (items: Item[], index: number, source: Source) => (() => void) | null;
@@ -322,12 +333,11 @@ function EntryResult({
       </p>
     );
   const items = result.kind === "conversation" ? result.items : [];
-  const open = unanswered(entry);
-  // 되묻기는 고르면 풀릴 수 있으므로, 답할 수 없는 용건이 있을 때만 HR 문의를 권한다.
+  // 고르는 되묻기만 남았으면 풀릴 수 있으므로 HR 문의를 권하지 않는다.
   const offer =
     result.kind === "withheld"
       ? result.reason !== "personal_data" && result.reason !== "unsafe_instruction"
-      : items.some((item) => item.kind === "withheld" || item.kind === "evidence");
+      : open;
   return (
     <div className="chat-answers">
       {result.kind === "withheld" && (
@@ -351,8 +361,8 @@ function EntryResult({
               ))}
             </>
           )}
-          {item.kind === "withheld" && <p>{item.message}</p>}
-          {(item.kind === "clarify" || item.kind === "evidence") && (
+          {(item.kind === "withheld" || item.kind === "rephrase") && <p>{item.message}</p>}
+          {(item.kind === "clarify" || item.kind === "evidence" || item.kind === "list") && (
             <>
               <p>{item.message}</p>
               <ul className="chat-options">
@@ -364,7 +374,7 @@ function EntryResult({
                       </summary>
                       <SourceText source={s} text={s.body} />
                     </details>
-                    {item.kind === "clarify" && (
+                    {(item.kind !== "evidence" || item.sources.length > 1) && (
                       <ChoiceButton
                         label={`${s.title} ${s.name}`}
                         pick={choice(items, index, s)}
@@ -379,7 +389,7 @@ function EntryResult({
           )}
         </article>
       ))}
-      {offer && open && (
+      {offer && (
         <div className="actions">
           <button
             type="button"

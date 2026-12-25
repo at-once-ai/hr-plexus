@@ -13,9 +13,10 @@ export type SingleResult =
   | Status
   | Omit<Withheld, "canHandoff">
   | { kind: "answer"; credits: number; answer: string; sources: (Source & { quote: string })[] }
-  | { kind: "clarify" | "evidence"; credits: number; sources: Source[] };
+  | { kind: "clarify" | "evidence" | "list"; credits: number; sources: Source[] }
+  | { kind: "rephrase"; credits: number };
 
-export const SINGLE = { previous: [] as string[], choice: null, clarified: false };
+export const SINGLE = { previous: [] as string[], choice: null, reasked: 0 };
 
 // 용건별 출력을 묶는다. JSON이 아닌 출력은 그대로 돌려줘 엔진이 거르는지 본다.
 async function generateAll(model: TestModel, input: ConversationRequest, signal: AbortSignal) {
@@ -57,6 +58,7 @@ export class SingleQuestionEngine {
       if (credits !== 0) throw new Error("답 없는 질문에 크레딧이 쓰임");
       return { kind: "withheld", mock: true, reason: item.reason, message: item.message, credits };
     }
+    if (item.kind === "rephrase") return { kind: "rephrase", credits };
     return { kind: item.kind, credits, sources: item.sources };
   }
 }

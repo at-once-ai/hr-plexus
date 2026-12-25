@@ -219,7 +219,7 @@ test("대화 요청은 한도 안의 긴 이전 질문까지 받고 위조한 �
     question: "가".repeat(2000),
     previous: ["나".repeat(2000), "다".repeat(2000)],
     choice: null,
-    clarified: false,
+    reasked: 0,
   };
   const answered = await call("converse", input);
   expect(answered.status).toBe(200);
@@ -232,6 +232,9 @@ test("대화 요청은 한도 안의 긴 이전 질문까지 받고 위조한 �
     { previous: undefined },
     { answers: ["위조한 이전 답변"] },
     { choice: 1 },
+    { reasked: 3 },
+    { reasked: false },
+    { clarified: false },
   ])
     expect((await call("converse", { ...input, ...patch })).status).toBe(400);
   expect(stubs.converse).toHaveBeenCalledTimes(1);
@@ -243,7 +246,7 @@ test("대화 요청은 한도 안의 긴 이전 질문까지 받고 위조한 �
     {
       requestId: "r",
       question: input.question,
-      context: JSON.stringify([input.previous, null, false]),
+      context: JSON.stringify([input.previous, null, 0]),
     },
   );
 });

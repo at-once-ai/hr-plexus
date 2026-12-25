@@ -20,8 +20,8 @@ import { PRIVATE_HEADERS, readHelpdeskJson } from "../boundary";
 
 export const dynamic = "force-dynamic";
 const fields: Record<string, readonly string[]> = {
-  converse: ["requestId", "question", "previous", "choice", "clarified"],
-  "converse-status": ["requestId", "question", "previous", "choice", "clarified"],
+  converse: ["requestId", "question", "previous", "choice", "reasked"],
+  "converse-status": ["requestId", "question", "previous", "choice", "reasked"],
   regulations: ["page", "management"],
   "read-regulation": ["id"],
   draft: ["documentId", "expectedRevision", "title", "effectiveFrom", "effectiveTo", "clauses"],
@@ -113,18 +113,18 @@ export async function POST(
     if (!token) throw new AuthError("LOGIN_FAILED", "로그인을 다시 확인하세요.");
     let result: unknown;
     if (operation === "converse") {
-      const { previous, choice, clarified } = turnOf({
+      const { previous, choice, reasked } = turnOf({
         question: input.question,
         previous: input.previous,
         choice: input.choice,
-        clarified: input.clarified,
+        reasked: input.reasked,
       });
       result = await new HelpdeskConversationEngine(db).converse(token, {
         requestId: text("requestId"),
         question: text("question"),
         previous,
         choice,
-        clarified,
+        reasked,
       });
     } else
       result = await withHelpdeskSession(db, token, async (tx) => {
@@ -134,7 +134,7 @@ export async function POST(
               question: input.question,
               previous: input.previous,
               choice: input.choice,
-              clarified: input.clarified,
+              reasked: input.reasked,
             });
             return (
               (await helpdeskCredits.checkExisting(tx, {
