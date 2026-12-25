@@ -28,7 +28,7 @@ export type Prepared = {
   ruleAnswers: boolean;
 };
 export function prepare(item: AiCase, rules: Source[] = EVALUATION_RULES): Prepared {
-  const turn = { question: item.question, previous: item.previous, choice: null, clarified: false };
+  const turn = { question: item.question, previous: item.previous, choice: null, reasked: 0 };
   const plans = blockedReason(turn) ?? planTurn(turn, rules);
   // 문항은 모두 용건이 하나다. 규칙이 멈추거나 나누면 후보가 없는 것으로 센다.
   const issues = Array.isArray(plans) && plans.length === 1 ? groundedIssues(plans) : [];

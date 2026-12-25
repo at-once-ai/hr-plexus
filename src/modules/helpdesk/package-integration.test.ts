@@ -165,7 +165,7 @@ test.each(["교체", "문서 중단", "전체 중단"] as const)(
     // 다음 질문은 바뀐 상태를 따른다.
     const next = await (await employee(c)).ask("교육비");
     if (kind === "교체") expect(JSON.stringify(next)).toContain("연 200만원");
-    else expect(next).toMatchObject({ kind: "withheld", reason: "no_evidence" });
+    else expect(next).toMatchObject({ kind: kind === "전체 중단" ? "withheld" : "rephrase" });
   },
 );
 
@@ -194,7 +194,7 @@ test("묶음을 모두 중단해도 개별 규정은 계속 안내한다", async
   await c.publish();
   await c.stop(null);
   const user = await employee(c);
-  expect(await user.ask("교육비")).toMatchObject({ kind: "withheld", reason: "no_evidence" });
+  expect(await user.ask("교육비")).toMatchObject({ kind: "rephrase", credits: 0 });
   const answer = await user.ask("식대");
   if (answer.kind !== "answer") throw new Error(`답변이 아님: ${answer.kind}`);
   expect(answer.sources[0]).not.toHaveProperty("reference");

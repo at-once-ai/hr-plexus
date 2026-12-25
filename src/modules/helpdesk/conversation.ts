@@ -14,6 +14,9 @@ export const CONVERSATION_LIMITS = {
   previousChars: 4000,
   issues: 3,
   options: 5,
+  // 한 질문에 되물을 수 있는 횟수와, 그래도 못 찾았을 때 보여 줄 조항 이름 수
+  reasks: 2,
+  listed: 20,
   // 앞 주제를 찾을 때 거슬러 올라갈 용건 수. 잘게 나눈 이전 질문으로 검색을 늘리지 못하게 한다.
   earlier: 6,
 };
@@ -23,14 +26,15 @@ export type Turn = {
   previous: string[];
   // 되묻기에서 직원이 고른 조항. 위조될 수 있으므로 현재 후보 안에 있을 때만 쓴다.
   choice: string | null;
-  // 이 용건을 이미 되물었는지. 거짓으로 보내도 안내 방식만 달라지고 근거와 과금은 같다.
-  clarified: boolean;
+  // 이 질문에 앞서 되물은 횟수. 거짓으로 보내도 안내 방식만 달라지고 볼 수 있는 조항과 과금은 같다.
+  reasked: number;
 };
 export type IssuePlan = {
   question: string;
   // 이어지는 질문이면 앞 주제를 붙인 문장이다.
   resolved: string;
-  status: "answer" | "clarify" | "evidence" | "withheld";
+  // rephrase는 다른 말로 다시 묻기, list는 두 번 되물어도 못 찾았을 때의 조항 이름 목록이다.
+  status: "answer" | "clarify" | "evidence" | "rephrase" | "list" | "withheld";
   reason: HoldReason | null;
   sources: Source[];
 };
@@ -40,7 +44,7 @@ export function turnOf(value: {
   question: unknown;
   previous: unknown;
   choice: unknown;
-  clarified: unknown;
+  reasked: unknown;
 }): Turn {
   const question = plainText(value.question, 2000, true);
   if (!Array.isArray(value.previous) || value.previous.length > CONVERSATION_LIMITS.previous)
@@ -48,14 +52,16 @@ export function turnOf(value: {
   const previous = value.previous.map((v) => plainText(v, 2000, true));
   if (
     previous.reduce((n, v) => n + Array.from(v).length, 0) > CONVERSATION_LIMITS.previousChars ||
-    typeof value.clarified !== "boolean"
+    !Number.isInteger(value.reasked) ||
+    (value.reasked as number) < 0 ||
+    (value.reasked as number) > CONVERSATION_LIMITS.reasks
   )
     throw inputError();
   return {
     question,
     previous,
     choice: value.choice === null ? null : idOf(value.choice),
-    clarified: value.clarified,
+    reasked: value.reasked as number,
   };
 }
 
@@ -120,13 +126,73 @@ const hasUnknown = (text: string, sources: Source[]) =>
 // 주제어가 하나도 없으면 앞 주제 없이는 뜻이 통하지 않는다. 규정 글자와 우연히 맞는지는 보지 않는다.
 const lacksTopic = (text: string) => topicWords(text).length === 0;
 
+// 이어진 두 글자의 묶음. 한 요청에서 용건마다 다시 만들지 않도록 조항과 함께 둔다.
+const pairsOf = (value: string) => {
+  const chars = Array.from(value.normalize("NFKC").toLowerCase().replace(/\s+/g, ""));
+  return new Set(chars.slice(1).map((c, i) => chars[i] + c));
+};
+const sourcePairs = new WeakMap<Source, { name: Set<string>; body: Set<string> }>();
+// 질문과 글자가 비슷한 순서로 조항을 늘어놓는다. 관련 있다는 판정이 아니라 고르기 쉽게 하는 순서다.
+function similar(text: string[], sources: Source[]) {
+  const asked = [...new Set(text.flatMap(searchTerms).flatMap((term) => [...pairsOf(term)]))];
+  return sources
+    .filter((source) => !unsafeSource(source))
+    .map((source) => {
+      const saved = sourcePairs.get(source) ?? {
+        name: pairsOf(`${source.title} ${source.name}`),
+        body: pairsOf(source.body),
+      };
+      sourcePairs.set(source, saved);
+      const score = asked.reduce(
+        (sum, pair) => sum + (saved.name.has(pair) ? 3 : 0) + (saved.body.has(pair) ? 1 : 0),
+        0,
+      );
+      return { source, score };
+    })
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        a.source.title.localeCompare(b.source.title) ||
+        a.source.clauseId.localeCompare(b.source.clauseId),
+    )
+    .slice(0, CONVERSATION_LIMITS.listed)
+    .map((item) => item.source);
+}
+// 맞는 조항을 찾지 못했다. 두 번까지 다시 묻고, 그래도 못 찾으면 조항 이름을 보여 준다.
+function missing(
+  issue: string,
+  resolved: string,
+  reason: "no_evidence" | "needs_topic",
+  turn: Turn,
+  sources: Source[],
+): IssuePlan {
+  const plan = (status: IssuePlan["status"], why: HoldReason, found: Source[] = []) => ({
+    question: issue,
+    resolved,
+    status,
+    reason: why,
+    sources: found,
+  });
+  const last = turn.reasked >= CONVERSATION_LIMITS.reasks;
+  if (turn.choice) {
+    // 목록을 보여 준 뒤에만 고를 수 있다. 직원이 지금 볼 수 있는 조항이면 순서와 관계없이 받는다.
+    const chosen = sources.find((s) => s.clauseId === turn.choice);
+    if (!last || !chosen || unsafeSource(chosen)) return plan("withheld", "choice_changed");
+    return { ...plan("answer", reason, [chosen]), reason: null };
+  }
+  // 볼 수 있는 규정이 없으면 다시 물어도 찾을 수 없다.
+  if (!sources.length) return plan("withheld", reason);
+  if (!last) return plan("rephrase", reason);
+  const listed = similar([...turn.previous.slice(-CONVERSATION_LIMITS.reasks), issue], sources);
+  return listed.length ? plan("list", reason, listed) : plan("withheld", reason);
+}
+
 function decide(issue: string, resolved: string, candidates: Source[], turn: Turn, sure = true) {
   const plan = (
     status: IssuePlan["status"],
     reason: HoldReason | null,
     sources: Source[],
   ): IssuePlan => ({ question: issue, resolved, status, reason, sources });
-  if (!candidates.length) return plan("withheld", "no_evidence", []);
   if (candidates.some(unsafeSource)) return plan("withheld", "unsafe_instruction", []);
   const options = candidates.slice(0, CONVERSATION_LIMITS.options);
   if (turn.choice) {
@@ -138,27 +204,30 @@ function decide(issue: string, resolved: string, candidates: Source[], turn: Tur
     return plan("answer", null, candidates);
   // 고를 것이 하나뿐이면 되묻지 않고 원문을 보여 준다.
   return plan(
-    turn.clarified || options.length < 2 ? "evidence" : "clarify",
+    turn.reasked >= CONVERSATION_LIMITS.reasks || options.length < 2 ? "evidence" : "clarify",
     "conflicting_evidence",
     options,
   );
 }
 
 function planIssue(issue: string, earlier: string[], turn: Turn, sources: Source[]) {
-  const rest = issue.replace(FOLLOW, "").trim();
-  const marked = rest !== issue;
+  // 되묻기에는 "교육비요"처럼 답하기 쉽다. 그대로 찾아 없을 때만 말끝을 떼고 찾는다.
+  const plain = turn.reasked ? issue.replace(/^(.{2,}?)(?:이요|요)$/, "$1") : issue;
+  const said = !found(issue, sources).length && found(plain, sources).length ? plain : issue;
+  const rest = said.replace(FOLLOW, "").trim();
+  const marked = rest !== said;
   // 바로 앞에서 거슬러 올라가 홀로 뜻이 통하는 질문을 앞 주제로 삼는다.
   const vague = lacksTopic(rest);
   const needs = marked || vague;
   // "그럼 식대는요?"처럼 이음말 뒤에 새 주제가 있으면 그 주제로 바뀐 것이다. "그럼 신청은요?"는 건너뛴다.
   const alone = earlier.flatMap((text) => {
-    const said = text.replace(FOLLOW, "").trim();
-    return said === text || !lacksTopic(said) ? [said] : [];
+    const spoken = text.replace(FOLLOW, "").trim();
+    return spoken === text || !lacksTopic(spoken) ? [spoken] : [];
   });
   const clear = needs ? alone.findLast((text) => !lacksTopic(text)) : undefined;
   // 앞 질문도 "지원 알려줘"처럼 일반적인 말뿐이면 후보를 보여 줄 때만 쓰고 답은 확정하지 않는다.
   const anchor = clear ?? (needs ? alone.at(-1) : undefined);
-  const resolved = anchor ? `${anchor} ${rest}`.trim() : rest || issue;
+  const resolved = anchor ? `${anchor} ${rest}`.trim() : rest || said;
   const reason = policyReason(resolved);
   if (isStop(reason)) return reason;
   const held = (why: HoldReason): IssuePlan => ({
@@ -171,10 +240,13 @@ function planIssue(issue: string, earlier: string[], turn: Turn, sources: Source
   if (reason) return held(reason);
   const asked = searchTerms(rest).length > 0;
   const known = !hasUnknown(rest, sources);
-  if (!anchor)
-    return asked
-      ? decide(issue, resolved, found(rest, sources), turn, known && !vague)
-      : held("needs_topic");
+  if (!anchor) {
+    if (!asked) return missing(issue, resolved, "needs_topic", turn, sources);
+    const candidates = found(rest, sources);
+    return candidates.length
+      ? decide(issue, resolved, candidates, turn, known && !vague)
+      : missing(issue, resolved, "no_evidence", turn, sources);
+  }
 
   const words = searchTerms(anchor).filter((term) => !clear || !GENERIC.test(term));
   const topic = rank(words.join(" "), sources);
@@ -202,7 +274,9 @@ function planIssue(issue: string, earlier: string[], turn: Turn, sources: Source
   }
   const options = [...both, ...best, ...own, ...topic.map((v) => v.source)];
   const unique = [...new Map(options.map((s) => [s.clauseId, s])).values()];
-  return decide(issue, resolved, unique, turn, false);
+  return unique.length
+    ? decide(issue, resolved, unique, turn, false)
+    : missing(issue, resolved, "no_evidence", turn, sources);
 }
 
 export function planTurn(turn: Turn, sources: Source[]): IssuePlan[] | HoldReason {
@@ -217,7 +291,13 @@ export function planTurn(turn: Turn, sources: Source[]): IssuePlan[] | HoldReaso
     if (typeof plan === "string") return plan;
     plans.push(plan);
   }
-  return plans;
+  // 목록이 여럿이면 같은 조항이 되풀이된다. 한 번에 보여 주는 수를 합쳐서 제한한다.
+  const lists = plans.filter((plan) => plan.status === "list").length;
+  return plans.map((plan) =>
+    plan.status === "list"
+      ? { ...plan, sources: plan.sources.slice(0, Math.floor(CONVERSATION_LIMITS.listed / lists)) }
+      : plan,
+  );
 }
 // 전달 직전에 같은 판정과 같은 근거인지 비교한다. 새 판은 조항 ID가 달라진다.
 export const planSignature = (plan: IssuePlan[] | HoldReason) =>

@@ -30,7 +30,8 @@ const candidatesOf = (plan: IssuePlan) => plan.sources.slice(0, 5);
 
 // 규칙이 후보를 찾은 용건만 보낸다. 조항은 1부터 매긴 번호와 이름, 본문만 넣는다.
 export const groundedIssues = (plans: IssuePlan[]) =>
-  plans.filter((plan) => plan.status !== "withheld" && plan.sources.length > 0);
+  // 조항 이름 목록은 직원에게만 보여 준다. AI로 보내지 않는다.
+  plans.filter((plan) => ["answer", "clarify", "evidence"].includes(plan.status));
 export function groundedRequest(issues: IssuePlan[]): ChatInput {
   return {
     instructions: INSTRUCTIONS,

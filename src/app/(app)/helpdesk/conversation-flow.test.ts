@@ -107,7 +107,7 @@ test("이어 묻기·되묻기 선택·일부 답변·개인정보 중단·HR �
     "교육비 신청은 매월 10일까지입니다.",
   ]);
   const mixed = await ask("식대는 얼마인가요? 우주여행은 되나요? 교육비 알려줘");
-  expect(answers(mixed)).toEqual(["식대는 월 10만원을 지원합니다.", "withheld", "clarify"]);
+  expect(answers(mixed)).toEqual(["식대는 월 10만원을 지원합니다.", "rephrase", "clarify"]);
   expect(answers(await pick(mixed, 2, "교육비 신청"))).toEqual([
     "교육비 신청은 매월 10일까지입니다.",
   ]);
@@ -117,7 +117,8 @@ test("이어 묻기·되묻기 선택·일부 답변·개인정보 중단·HR �
   });
   expect(answers(await ask("그럼 식대는요?"))).toEqual(["식대는 월 10만원을 지원합니다."]);
 
-  expect(asked(entries)).toBe(5);
+  // 우주여행을 되물은 뒤에 쓴 두 글(중단된 글과 다시 쓴 글)은 질문 횟수에 넣지 않는다.
+  expect(asked(entries)).toBe(3);
   const balance = await c.as("admin", (tx) => credits.balance(tx));
   expect([creditsOf(entries), balance.used, balance.reserved]).toEqual([5, 5, 0]);
   expect(generate).toHaveBeenCalledTimes(5);
@@ -125,7 +126,7 @@ test("이어 묻기·되묻기 선택·일부 답변·개인정보 중단·HR �
   expect(JSON.stringify(entries.map((e) => e.sent.previous))).not.toMatch(/만원|10일|a@b\.kr/);
 
   // 답하지 못한 용건만 HR에 전달된다.
-  const question = unanswered(mixed);
+  const question = unanswered(entries, mixed);
   expect(question).toBe("우주여행은 되나요");
   const inquiries = new Inquiries(keys, config);
   const id = crypto.randomUUID();
@@ -136,9 +137,10 @@ test("이어 묻기·되묻기 선택·일부 답변·개인정보 중단·HR �
 test("응답을 잃어도 상태 확인으로 합계가 맞고, 되물은 뒤와 이전 질문이 찬 뒤에도 이어진다", async () => {
   const { c, token, engine, generate, entries, ask, pick, answers } = await conversation();
   expect(answers(await ask("교육비 알려줘"))).toEqual(["clarify"]);
-  // 고르지 않고 다시 물으면 또 되묻지 않고 원문을 안내한다.
-  const again = await ask("교육비 알려주세요");
-  expect(again.sent.clarified).toBe(true);
+  // 고르지 않고 다시 물으면 한 번 더 되묻고, 그다음에는 원문을 안내한다.
+  expect(answers(await ask("교육비 알려주세요"))).toEqual(["clarify"]);
+  const again = await ask("교육비 설명");
+  expect(again.sent.reasked).toBe(2);
   expect(answers(again)).toEqual(["evidence"]);
 
   // 서버는 답하고 차감했지만 화면은 응답을 받지 못했다. 화면은 같은 요청의 상태만 확인한다.
@@ -161,15 +163,35 @@ test("응답을 잃어도 상태 확인으로 합계가 맞고, 되물은 뒤와
 
   expect(answers(await ask("식대 알려줘"))).toEqual(["식대는 월 10만원을 지원합니다."]);
   const last = await ask("교육비 신청은 언제까지인가요? 그럼 해외 과정도 되나요?");
-  expect(last.sent.previous).toEqual(["교육비 알려줘", "교육비 알려주세요", "식대 알려줘"]);
+  expect(last.sent.previous).toEqual(["교육비 알려주세요", "교육비 설명", "식대 알려줘"]);
   // 뒤 용건은 앞 용건의 주제를 이어받으므로, 고를 때도 앞 용건이 함께 가야 같은 후보가 나온다.
   expect(answers(last)).toEqual(["clarify", "clarify"]);
   expect(answers(await pick(last, 1, "교육비 한도"))).toEqual([
     "교육비는 연 100만원까지 지원합니다.",
   ]);
 
-  expect(asked(entries)).toBe(5);
+  expect(asked(entries)).toBe(4);
   const balance = await c.as("admin", (tx) => credits.balance(tx));
   expect([creditsOf(entries), balance.used, balance.reserved]).toEqual([3, 3, 0]);
   expect(generate).toHaveBeenCalledTimes(3);
+});
+
+test("못 찾은 질문은 두 번 되묻고 목록에서 고르면 답하며 질문 한 번으로 센다", async () => {
+  const { c, entries, ask, answers, send } = await conversation();
+  expect(answers(await ask("학원비 대주나요?"))).toEqual(["rephrase"]);
+  expect(answers(await ask("토익이요"))).toEqual(["rephrase"]);
+  const list = await ask("영어 공부요");
+  if (list.result?.kind !== "conversation" || list.result.items[0].kind !== "list")
+    throw new Error("목록 아님");
+  const { items } = list.result;
+  const source = list.result.items[0].sources.find((s) => s.name === "교육비 한도");
+  const sent = source && choose(list, items, 0, source.clauseId);
+  if (!sent) throw new Error("고를 수 없음");
+  const { requestId } = list.sent;
+  expect(answers(await send(sent, { label: "교육비 한도", requestId, index: 0 }))).toEqual([
+    "교육비는 연 100만원까지 지원합니다.",
+  ]);
+  expect(asked(entries)).toBe(1);
+  const balance = await c.as("admin", (tx) => credits.balance(tx));
+  expect([creditsOf(entries), balance.used, balance.reserved]).toEqual([1, 1, 0]);
 });

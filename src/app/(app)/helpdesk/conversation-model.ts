@@ -9,7 +9,8 @@ export type Sent = {
   question: string;
   previous: string[];
   choice: string | null;
-  clarified: boolean;
+  // 이 질문에 앞서 되물은 횟수. 0이면 새 질문이고 1이나 2면 되묻기에 대한 답이다.
+  reasked: number;
 };
 export type Entry = {
   sent: Sent;
@@ -38,17 +39,31 @@ const usable = (entries: Entry[]) =>
 
 // 서버에 닿지 않은 질문과 선택은 없던 것으로 본다.
 const received = (e: Entry) => !(e.result?.kind === "status" && e.result.state === "not_received");
-export const asked = (entries: Entry[]) => entries.filter((e) => !e.chosen && received(e)).length;
+// 되묻기에 대한 답은 질문 횟수에 넣지 않는다.
+export const asked = (entries: Entry[]) =>
+  entries.filter((e) => !e.chosen && !e.sent.reasked && received(e)).length;
 // 처리 결과가 아직 정해지지 않은 요청. 정해질 때까지 새 질문을 보내지 않는다.
 export const unsettled = (result: ConversationResult) =>
   result.kind === "status" && result.credits === null;
+const releasedOf = (result: Entry["result"]) =>
+  result?.kind === "withheld" || (result?.kind === "status" && result.credits === 0);
+// 고른 뒤 답을 받지 못하고 끝났으면 다시 고를 수 있다.
+const pickedFrom = (entries: Entry[], entry: Entry, index: number) =>
+  entries.some(
+    (e) =>
+      e.chosen?.requestId === entry.sent.requestId &&
+      e.chosen.index === index &&
+      !releasedOf(e.result) &&
+      // 규정이 바뀌어 고른 조항을 쓰지 못한 경우
+      !(
+        e.result?.kind === "conversation" &&
+        e.result.items.every((item) => item.kind === "withheld")
+      ),
+  );
 // 되묻기는 그 뒤에 새 질문을 쓰지 않았고 아직 고르지 않은 용건에서만 고를 수 있다.
 export function openChoice(entries: Entry[], entry: Entry, index: number) {
   const later = entries.slice(entries.indexOf(entry) + 1).filter(received);
-  return later.every(
-    ({ chosen }) =>
-      chosen && !(chosen.requestId === entry.sent.requestId && chosen.index === index),
-  );
+  return later.every((e) => e.chosen) && !pickedFrom(entries, entry, index);
 }
 export const creditsOf = (entries: Entry[]) =>
   entries.reduce(
@@ -56,15 +71,25 @@ export const creditsOf = (entries: Entry[]) =>
     0,
   );
 
+// 마지막으로 쓴 질문에 아직 풀리지 않은 되묻기가 있으면 다음 글은 그에 대한 답이다.
+export function reasksBefore(entries: Entry[]) {
+  const last = entries.findLast((e) => !e.chosen && received(e));
+  if (!last) return 0;
+  // 되묻기에 대한 답이 중단되거나 처리되지 않았으면 같은 차례에 다시 답한다.
+  if (last.result?.kind !== "conversation") return releasedOf(last.result) ? last.sent.reasked : 0;
+  const open = last.result.items.some(
+    (item, i) =>
+      item.kind === "rephrase" || (item.kind === "clarify" && openChoice(entries, last, i)),
+  );
+  return open ? last.sent.reasked + 1 : 0;
+}
 export function nextQuestion(entries: Entry[], question: string): Sent {
-  const last = entries.at(-1)?.result;
   return {
     requestId: crypto.randomUUID(),
     question,
     previous: recent(usable(entries)),
     choice: null,
-    // 바로 앞에서 되물었는데 다시 물은 경우다. 또 불명확하면 되묻지 않고 원문을 받는다.
-    clarified: last?.kind === "conversation" && last.items.some((item) => item.kind === "clarify"),
+    reasked: reasksBefore(entries),
   };
 }
 // 고를 때는 같은 질문의 앞 용건까지 보내야 서버가 같은 후보를 다시 만든다. 이전 질문을 하나라도
@@ -87,16 +112,44 @@ export function choose(entry: Entry, items: Item[], index: number, clauseId: str
     question: items[index].question,
     previous,
     choice: clauseId,
-    clarified: true,
+    reasked: entry.sent.reasked,
   };
 }
-// 답하지 못한 용건만 HR 문의 초안에 넣는다. 되묻기는 고르면 답을 받을 수 있으므로 넣지 않는다.
-export function unanswered(entry: Entry): string {
+// 답하지 못한 용건만 HR 문의 초안에 넣는다. 고르는 되묻기는 답을 받을 수 있으므로 넣지 않는다.
+// 되묻기를 거쳤으면 마지막 말만으로는 뜻을 알 수 없으므로 처음 질문부터 함께 넣는다.
+export function unanswered(entries: Entry[], entry: Entry): string {
   const { result } = entry;
-  if (result?.kind === "withheld") return entry.sent.question;
-  if (result?.kind !== "conversation") return "";
-  return result.items
-    .filter((item) => item.kind === "withheld" || item.kind === "evidence")
-    .map((item) => item.question)
-    .join("\n");
+  const own =
+    result?.kind === "withheld"
+      ? [entry.sent.question]
+      : result?.kind === "conversation"
+        ? result.items
+            .filter(
+              (item, i) =>
+                item.kind !== "answer" && item.kind !== "clarify" && !pickedFrom(entries, entry, i),
+            )
+            .map((item) => item.question)
+        : [];
+  if (!own.length) return "";
+  const before: string[] = [];
+  let step = entry.sent.reasked;
+  for (let i = entries.indexOf(entry) - 1; i >= 0 && step > 0; i--) {
+    const e = entries[i];
+    // 중단된 답에는 개인정보가 있을 수 있어 넣지 않는다.
+    if (e.chosen || e.result?.kind !== "conversation" || e.sent.reasked >= step) continue;
+    step = e.sent.reasked;
+    before.unshift(
+      ...e.result.items
+        .filter(
+          (item, at) =>
+            (item.kind === "rephrase" || item.kind === "clarify") && !pickedFrom(entries, e, at),
+        )
+        .map((item) => item.question),
+    );
+  }
+  const lines = [...new Set([...before, ...own])];
+  // 문의 상한을 넘으면 처음 질문과 마지막 말을 남기고 가운데부터 뺀다.
+  while (lines.length > 1 && length(lines.join("\n")) > 2000)
+    lines.splice(lines.length > 2 ? 1 : 0, 1);
+  return lines.join("\n");
 }
