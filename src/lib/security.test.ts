@@ -380,3 +380,18 @@ it("AI 공급자 연결은 공통 창구 밖의 어떤 파일에서도 쓸 수 �
   for (const ok of ["./email", "airtable", "./ai", "@/modules/ai"])
     expect(findForbidden("x.ts", from(ok)), ok).toEqual([]);
 });
+
+it("유료 평가용 AI 연결과 키는 앱 코드에서 쓸 수 없다", () => {
+  // 이 파일도 검사 대상이라 금지된 이름을 한 줄에 그대로 적지 않는다.
+  const lines = [
+    `new ${["OpenAi", "EvaluationConnection"].join("")}(model, key, report)`,
+    `new AiGateway(connection, { ${["evaluation", ": true"].join("")} })`,
+    `const key = ${["aiEvaluation", "Key"].join("")}();`,
+  ];
+  for (const line of lines) {
+    for (const file of ["src/modules/helpdesk/x.ts", "src/app/api/x/route.ts", "scripts/x.mts"])
+      expect(findForbidden(file, line), line).toHaveLength(1);
+    for (const file of ["src/modules/ai/x.ts", "src\\test\\x.ts", "scripts/ai-evaluate.mts"])
+      expect(findForbidden(file, line), line).toEqual([]);
+  }
+});

@@ -43,6 +43,12 @@ const AI_PROVIDER =
   /["'`](openai|ollama|ai|groq-sdk|cohere-ai|langchain|@anthropic-ai|@mistralai|@ai-sdk|@langchain|@azure\/openai|@google\/gen(erative-)?ai|@aws-sdk\/client-bedrock[\w-]*|@modelcontextprotocol)(\/[^"'`]*)?["'`]\s*\)?\s*(;|$|\.)|api\.(openai|anthropic|groq|mistral)\.(com|ai)|generativelanguage\.googleapis\.com|\/chat\/completions\b|\/v1\/(responses|messages|completions)\b|\/api\/(chat|generate)\b/;
 const AI_GATEWAY = /(^|[\\/])src[\\/]modules[\\/]ai[\\/]/;
 
+// 유료 평가용 연결과 키는 평가 명령에서만 쓴다. 앱 코드가 가져다 쓰면 고객 자료가 나갈 수 있다.
+const AI_EVALUATION =
+  /\bOpenAiEvaluationConnection\b|\bevaluation\s*:\s*true\b|\baiEvaluationKey\b|\bAI_EVALUATION_KEY\b/;
+const AI_EVALUATION_FILE =
+  /(^|[\\/])(src[\\/](modules[\\/]ai|test)[\\/]|src[\\/]config[\\/]env\.ts$|scripts[\\/]ai-evaluate\.mts$|\.env\.example$)/;
+
 export type Finding = { file: string; line: number; reason: string; text: string };
 
 export function findForbidden(file: string, source: string): Finding[] {
@@ -55,6 +61,8 @@ export function findForbidden(file: string, source: string): Finding[] {
     }
     if (!AI_GATEWAY.test(file) && AI_PROVIDER.test(text))
       add("AI 공급자 직접 연결 금지. src/modules/ai 창구를 쓰세요.");
+    if (!AI_EVALUATION_FILE.test(file) && AI_EVALUATION.test(text))
+      add("유료 평가용 AI 연결은 평가 명령에서만 쓰세요.");
     if (checkEnv && ENV_READ.test(text)) add("환경변수는 src/config/env.ts에서만 읽으세요.");
   });
   return findings;

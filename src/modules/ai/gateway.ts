@@ -1,8 +1,9 @@
 import { AI_FEATURES, type AiFeature } from "./features";
 
-// 실제 연결은 아직 없다. 공급자나 고객사 연결은 별도 승인 뒤 이 모듈 안에만 추가한다.
+// 앱의 연결은 mock뿐이다. evaluation은 평가 명령이 합성 자료로만 쓴다.
+// 고객사 연결은 별도 승인 뒤 이 모듈 안에만 추가한다.
 export interface AiConnection {
-  readonly kind: "mock";
+  readonly kind: "mock" | "evaluation";
   generate(feature: AiFeature, input: unknown, signal: AbortSignal): Promise<unknown>;
 }
 export class AiGatewayError extends Error {}
@@ -15,8 +16,13 @@ const TIMEOUT = Symbol("timeout");
 
 // 권한, 보낼 자료의 선택, 답변 근거 검사는 각 기능의 책임이다. 창구는 상한과 실패 구분만 맡는다.
 export class AiGateway {
-  constructor(private readonly connection: AiConnection) {
-    if (connection.kind !== "mock") throw new AiGatewayError("승인하지 않은 AI 연결입니다.");
+  // 평가용 연결은 부르는 쪽이 따로 밝혀야 한다. 앱 기능에 잘못 넣으면 만들 때 바로 거부한다.
+  constructor(
+    private readonly connection: AiConnection,
+    options: { evaluation?: true } = {},
+  ) {
+    const allowed = options.evaluation ? "evaluation" : "mock";
+    if (connection.kind !== allowed) throw new AiGatewayError("승인하지 않은 AI 연결입니다.");
   }
 
   async call(
@@ -27,6 +33,8 @@ export class AiGateway {
     if (!Object.hasOwn(AI_FEATURES, name)) throw new AiGatewayError("등록하지 않은 AI 기능입니다.");
     const feature = name as AiFeature;
     const limits = AI_FEATURES[feature];
+    if (this.connection.kind === "evaluation" && limits.dataClass !== "synthetic_only")
+      throw new AiGatewayError("평가용 연결로 보낼 수 없는 기능입니다.");
     if (Buffer.byteLength(JSON.stringify(input), "utf8") > limits.maxInputBytes)
       throw new AiGatewayError("AI 입력 한도를 넘었습니다.");
     const abort = new AbortController();
