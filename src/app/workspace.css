@@ -1137,6 +1137,83 @@ html {
   overflow-wrap: anywhere;
   font-size: 12px;
 }
+.contract-people {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.contract-people > .panel {
+  margin: 0;
+}
+.contract-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.contract-search > .field {
+  flex: 1 1 180px;
+}
+.contract-person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.contract-person > input {
+  flex: none;
+}
+.contract-form {
+  display: grid;
+  gap: 16px;
+  margin-top: 16px;
+}
+.contract-form > .panel {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+}
+.contract-form .field > input {
+  width: 100%;
+}
+.contract-form .field > input[type="date"] {
+  width: auto;
+  justify-self: start;
+}
+.contract-form .field > textarea {
+  min-height: 84px;
+  margin: 0;
+}
+.contract-form button {
+  justify-self: start;
+}
+.contract-missing {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+}
+.contract-missing a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.workspace-facts + .hint {
+  margin-top: 14px;
+}
+.contract-list {
+  margin-top: 16px;
+}
+.contract-list .badge + .badge,
+.workspace-section-head .badge + .badge {
+  margin-left: 6px;
+}
 @media (max-width: 1100px) {
   .hd-question-layout {
     grid-template-columns: minmax(0, 1fr) 220px;

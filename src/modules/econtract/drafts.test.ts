@@ -239,11 +239,11 @@ describe("1-8a 전자계약 초안 기반", () => {
     expect((await c.as("hrAll", (tx) => store.get(tx, draft.id))).revision).toBe(1);
   });
 
-  it("잘못된 필수값/키 오류/외부 트랜잭션 실패는 문서·판·감사 모두 남기지 않는다", async () => {
+  it("잘못된 형식/키 오류/외부 트랜잭션 실패는 문서·판·감사 모두 남기지 않는다", async () => {
     const c = await fresh();
     await expect(
       c.as("hrAll", (tx) =>
-        store.create(tx, { ...c.input, terms: { ...c.input.terms, wageConfirmed: false } }),
+        store.create(tx, { ...c.input, terms: { ...c.input.terms, monthlyWage: -1 } }),
       ),
     ).rejects.toMatchObject({ code: "INPUT" });
     const broken = new ContractDrafts(() => ({ active: "missing", keys: new Map() }));

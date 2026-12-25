@@ -1,0 +1,110 @@
+import { beforeEach, expect, test, vi } from "vitest";
+
+const stubs = vi.hoisted(() => ({
+  session: vi.fn(),
+  live: vi.fn(),
+  act: vi.fn(),
+}));
+vi.mock("@/db/client", () => ({ getDb: () => ({}) }));
+vi.mock("../../session", () => ({
+  currentSession: stubs.session,
+  sessionToken: async () => "synthetic-token",
+}));
+vi.mock("@/modules/auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/modules/auth")>()),
+  withLiveSession: stubs.live,
+}));
+vi.mock("@/modules/econtract", async (importOriginal) => {
+  const record =
+    (name: string) =>
+    (_: unknown, ...rest: unknown[]) =>
+      stubs.act(name, ...rest);
+  return {
+    ...(await importOriginal<typeof import("@/modules/econtract")>()),
+    ContractDrafts: class {
+      create = record("create");
+      revise = record("revise");
+      cancel = record("cancel");
+      request = record("request");
+    },
+    contractViews: { employees: record("employees"), signers: record("signers") },
+  };
+});
+
+import { AuthError } from "@/modules/auth";
+import { ContractError } from "@/modules/econtract";
+import { POST } from "./[operation]/route";
+
+function call(operation: string, input: unknown = {}, origin: string | null = "http://localhost") {
+  const body = JSON.stringify(input);
+  return POST(
+    new Request(`http://localhost/api/econtract/${operation}`, {
+      method: "POST",
+      body,
+      headers: {
+        "content-type": "application/json",
+        "content-length": String(Buffer.byteLength(body)),
+        ...(origin ? { origin } : {}),
+      },
+    }),
+    { params: Promise.resolve({ operation }) },
+  );
+}
+beforeEach(() => {
+  vi.clearAllMocks();
+  stubs.session.mockResolvedValue({ userId: "synthetic", mustChangePassword: false });
+  stubs.live.mockImplementation(async (_db, _token, fn) => fn({}));
+  stubs.act.mockResolvedValue({ id: "합성" });
+});
+
+test("정해진 항목만 업무로 넘기고 응답을 저장하지 않게 한다", async () => {
+  const response = await call("request", { id: "x", expectedRevision: 2, days: 7 });
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("private, no-store");
+  expect(stubs.act).toHaveBeenCalledWith("request", "x", 2, 7);
+  await call("create", {
+    employeeId: "a",
+    employeeUserId: "b",
+    companySignerId: "c",
+    terms: { duties: "합성" },
+  });
+  expect(stubs.act).toHaveBeenLastCalledWith("create", {
+    employeeId: "a",
+    employeeUserId: "b",
+    companySignerId: "c",
+    terms: { duties: "합성" },
+  });
+});
+
+test("다른 사이트·미인증·비밀번호 변경 대기·잘못된 입력은 업무 전에 거부한다", async () => {
+  for (const origin of [null, "http://foreign.test", "https://localhost"])
+    expect((await call("signers", { query: "합성" }, origin)).status).toBe(403);
+  for (const session of [null, { mustChangePassword: true }]) {
+    stubs.session.mockResolvedValueOnce(session);
+    expect((await call("signers", { query: "합성" })).status).toBe(401);
+  }
+  for (const [operation, input] of [
+    ["constructor", {}],
+    ["get", { id: "x" }],
+    ["request", { id: "x", expectedRevision: 1, days: 7, tenantId: "다른 회사" }],
+    ["request", { id: "x", expectedRevision: 1, dueOn: "2030-01-01" }],
+    ["request", { id: "x", expectedRevision: "1", days: 7 }],
+    ["request", { id: "x", expectedRevision: 1, days: 7.5 }],
+    ["cancel", { id: 1, expectedRevision: 1 }],
+    ["revise", { id: "x", expectedRevision: 1, terms: "x".repeat(70_000) }],
+  ] as const)
+    expect((await call(operation, input)).status, operation).toBe(400);
+  expect(stubs.act).not.toHaveBeenCalled();
+});
+
+test("예상한 거절만 이유를 알리고 내부 오류 내용은 싣지 않는다", async () => {
+  stubs.act.mockRejectedValueOnce(new ContractError("CONFLICT", "합성 거절 이유"));
+  const refused = await call("cancel", { id: "x", expectedRevision: 1 });
+  expect([refused.status, await refused.json()]).toEqual([400, { error: "합성 거절 이유" }]);
+  stubs.live.mockRejectedValueOnce(new AuthError("LOGIN_FAILED", "로그인을 다시 확인하세요."));
+  expect((await call("cancel", { id: "x", expectedRevision: 1 })).status).toBe(400);
+  stubs.act.mockRejectedValueOnce(new Error("합성 임금 3000000 내부 오류"));
+  const failed = await call("cancel", { id: "x", expectedRevision: 1 });
+  expect(failed.status).toBe(503);
+  expect(await failed.text()).not.toContain("3000000");
+});

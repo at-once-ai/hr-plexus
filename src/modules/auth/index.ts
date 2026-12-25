@@ -53,6 +53,7 @@ export {
   safeEmailTokenPurpose,
 } from "./email-tokens";
 export { AccessDeniedError, AuthError } from "./errors";
+export { validateLiveSession, withLiveSession } from "./live-session";
 export { dispatchAccountLink, requestPasswordReset, sendAccountLink } from "./mail";
 export { passwordProblem } from "./password";
 export {

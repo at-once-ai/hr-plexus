@@ -3,6 +3,7 @@ import { getDb } from "@/db/client";
 import { withSession } from "@/modules/auth";
 import { isModuleCode, isSubscribed, moduleLabel, NOT_SUBSCRIBED } from "@/modules/subscription";
 import { requireSession } from "../../../session";
+import { moduleHref } from "../../shell";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +13,8 @@ export default async function ModulePage({ params }: { params: Promise<{ module:
   const { module } = await params;
   const subscribed =
     isModuleCode(module) && (await withSession(getDb(), session, (tx) => isSubscribed(tx, module)));
-  if (module === "hr_ops" && subscribed) redirect("/helpdesk");
+  // 예전에 저장한 안내 화면 주소는 실제 화면으로 보낸다.
+  if (subscribed && moduleHref(module) !== `/modules/${module}`) redirect(moduleHref(module));
   return (
     <main className="page">
       {subscribed ? (
