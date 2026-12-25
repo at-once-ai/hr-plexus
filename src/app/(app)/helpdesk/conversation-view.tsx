@@ -5,12 +5,10 @@ import type { ConversationResult } from "@/modules/helpdesk/client";
 import { BusyButton } from "../../ui-feedback";
 import {
   asked,
-  choose,
   creditsOf,
   type Entry,
   type Item,
   nextQuestion,
-  openChoice,
   QUESTION_LIMIT,
   reasksBefore,
   type Sent,
@@ -69,15 +67,15 @@ export function ConversationView({
     setLost(unsettled(result) ? sent : null);
     setAnnounce(summary(result));
   };
-  function send(sent: Sent, chosen: Entry["chosen"]) {
+  function send(sent: Sent) {
     if (locked) return;
     setAnnounce("");
-    setEntries((list) => [...list, { sent, chosen, result: null }]);
+    setEntries((list) => [...list, { sent, result: null }]);
     void task.run(async () => {
       try {
         const result = await api<ConversationResult>("converse", sent);
         settle(sent, result);
-        if (!chosen && result.kind !== "status") setQuestion("");
+        if (result.kind !== "status") setQuestion("");
       } catch (error) {
         // 거부된 요청은 처리되지 않았으므로 목록에서 빼고 쓰던 질문을 남긴다.
         if (error instanceof ApiFailure && error.status < 500) {
@@ -90,7 +88,7 @@ export function ConversationView({
   }
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (writable && question.trim()) send(nextQuestion(entries, question), null);
+    if (writable && question.trim()) send(nextQuestion(entries, question));
   };
   const restart = () => {
     setEntries([]);
@@ -130,21 +128,13 @@ export function ConversationView({
               tabIndex={-1}
             >
               <div className="chat-question">
-                <strong>{entry.chosen ? "고른 내용" : "내 질문"}</strong>
-                <p className="helpdesk-text">{entry.chosen?.label ?? entry.sent.question}</p>
+                <strong>내 질문</strong>
+                <p className="helpdesk-text">{entry.sent.question}</p>
               </div>
               {entry.result ? (
                 <EntryResult
                   entry={entry}
                   open={unanswered(entries, entry) !== ""}
-                  choice={(items, index, source) => {
-                    const sent = choose(entry, items, index, source.clauseId);
-                    if (!sent) return null;
-                    const label = `${source.title} › ${source.name}`;
-                    const { requestId } = entry.sent;
-                    return () => send(sent, { label, requestId, index });
-                  }}
-                  selectable={(index) => !locked && enabled && openChoice(entries, entry, index)}
                   ask={
                     pending || task.busy || inquiry !== null
                       ? null
@@ -222,13 +212,18 @@ export function ConversationView({
                 value={question}
                 disabled={locked}
                 onChange={(e) => setQuestion(e.target.value)}
-                aria-describedby="question-note question-count"
+                aria-describedby={`question-note question-count${replying ? " question-topic" : ""}`}
               />
             </label>
             <p id="question-note" className="muted">
               2000자 이내, 한 번에 3가지까지. 개인정보·급여·개별 휴가 정보·법적 판단을 요청하지
               마세요.
             </p>
+            {replying && (
+              <p id="question-topic" className="muted">
+                다른 주제를 물으려면 &lsquo;새 대화&rsquo;를 눌러 주세요.
+              </p>
+            )}
             <p id="question-count" className="input-count">
               {question.length} / 2000자 · {left}번 더 질문할 수 있음
               {entries.length > 0 && ` · 사용 ${creditsOf(entries)} 테스트 크레딧`}
@@ -310,16 +305,11 @@ function summary(result: ConversationResult) {
 function EntryResult({
   entry,
   open,
-  selectable,
-  choice,
   ask,
 }: {
   entry: Entry;
   // 답을 얻지 못한 용건이 남아 있는지
   open: boolean;
-  selectable: (index: number) => boolean;
-  // 다시 고를 수 없을 만큼 앞 질문이 길면 null이다.
-  choice: (items: Item[], index: number, source: Source) => (() => void) | null;
   ask: (() => void) | null;
 }) {
   const { result } = entry;
@@ -333,7 +323,6 @@ function EntryResult({
       </p>
     );
   const items = result.kind === "conversation" ? result.items : [];
-  // 고르는 되묻기만 남았으면 풀릴 수 있으므로 HR 문의를 권하지 않는다.
   const offer =
     result.kind === "withheld"
       ? result.reason !== "personal_data" && result.reason !== "unsafe_instruction"
@@ -343,7 +332,7 @@ function EntryResult({
       {result.kind === "withheld" && (
         <p className="alert warning">{result.message} · 사용 0 테스트 크레딧</p>
       )}
-      {items.map((item, index) => (
+      {items.map((item) => (
         <article
           key={item.question}
           className={item.kind === "answer" ? "answer-guide" : "evidence-guide"}
@@ -374,17 +363,10 @@ function EntryResult({
                       </summary>
                       <SourceText source={s} text={s.body} />
                     </details>
-                    {(item.kind !== "evidence" || item.sources.length > 1) && (
-                      <ChoiceButton
-                        label={`${s.title} ${s.name}`}
-                        pick={choice(items, index, s)}
-                        disabled={!selectable(index)}
-                      />
-                    )}
                   </li>
                 ))}
               </ul>
-              <p className="muted">원문 보기는 크레딧을 쓰지 않습니다.</p>
+              <p className="muted">이름을 누르면 원문이 펼쳐집니다. 크레딧은 쓰지 않습니다.</p>
             </>
           )}
         </article>
@@ -415,29 +397,5 @@ function SourceText({ source, text }: { source: Source; text: string }) {
       <p className="helpdesk-text">{text}</p>
       {source.reference && <SourceReference reference={source.reference} />}
     </>
-  );
-}
-
-function ChoiceButton({
-  label,
-  pick,
-  disabled,
-}: {
-  label: string;
-  pick: (() => void) | null;
-  disabled: boolean;
-}) {
-  if (!pick)
-    return <p className="muted">앞 질문이 길어 고를 수 없습니다. 주제를 적어 다시 질문하세요.</p>;
-  return (
-    <button
-      type="button"
-      className="btn secondary small"
-      aria-label={`${label} 내용으로 답변 받기, 1 테스트 크레딧`}
-      disabled={disabled}
-      onClick={pick}
-    >
-      이 내용으로 답변 받기 · 1크레딧
-    </button>
   );
 }

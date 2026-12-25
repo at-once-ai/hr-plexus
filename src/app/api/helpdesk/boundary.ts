@@ -48,6 +48,9 @@ export async function readHelpdeskJson(request: Request, allowed: readonly strin
     Array.isArray(value) ||
     Object.keys(value).some((key) => !allowed.includes(key))
   )
-    throw new HelpdeskError("INPUT", "허용하지 않은 입력 항목입니다.");
+    throw new HelpdeskError(
+      "INPUT",
+      "허용하지 않은 입력 항목입니다. 화면을 새로고침한 뒤 다시 시도하세요.",
+    );
   return value as Record<string, unknown>;
 }

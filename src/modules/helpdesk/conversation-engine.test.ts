@@ -84,7 +84,6 @@ async function employee(c: Company, over: Partial<AiConnection> = {}) {
         requestId: randomUUID(),
         question,
         previous: [],
-        choice: null,
         reasked: 0,
         ...patch,
       }),
@@ -99,7 +98,7 @@ async function employee(c: Company, over: Partial<AiConnection> = {}) {
   };
 }
 
-test("이어지는 질문, 되묻기, 선택이 이어지고 답한 질문만 1크레딧이다", async () => {
+test("이어지는 질문과 되묻기가 이어지고 답한 질문만 1크레딧이다", async () => {
   const c = await company();
   const user = await employee(c);
   const first = await user.ask("교육비 알려줘");
@@ -108,8 +107,9 @@ test("이어지는 질문, 되묻기, 선택이 이어지고 답한 질문만 1�
   expect(first.credits).toBe(0);
   expect(first.items[0].sources.map((s) => s.name).sort()).toEqual(["교육비 신청", "교육비 한도"]);
   expect(user.generate).not.toHaveBeenCalled();
-  const choice = first.items[0].sources.find((s) => s.name === "교육비 한도")?.clauseId ?? "";
-  expect(await user.ask("교육비 알려줘", { choice, reasked: 1 })).toMatchObject({
+  expect(
+    await user.ask("그럼 한도는요?", { previous: ["교육비 알려줘"], reasked: 1 }),
+  ).toMatchObject({
     credits: 1,
     items: [{ kind: "answer", answer: "교육비는 연 100만원까지 지원합니다." }],
   });
@@ -200,7 +200,7 @@ test("전체 중단과 답 없는 질문은 모델을 부르지 않고 크레딧
   expect(JSON.stringify(stopped)).not.toMatch(/a@b|식대/);
 });
 
-test("같은 요청은 다시 답하지 않고 이전 질문이나 선택만 바꿔도 다른 요청으로 거부한다", async () => {
+test("같은 요청은 다시 답하지 않고 이전 질문이나 되물은 횟수만 바꿔도 다른 요청으로 거부한다", async () => {
   const user = await employee(await company());
   const requestId = randomUUID();
   expect(await user.ask("식대는?", { requestId })).toMatchObject({ credits: 1 });
@@ -209,38 +209,12 @@ test("같은 요청은 다시 답하지 않고 이전 질문이나 선택만 바
     state: "used",
     credits: 1,
   });
-  for (const patch of [{ previous: ["교육비"] }, { choice: randomUUID() }, { reasked: 1 }])
+  for (const patch of [{ previous: ["교육비"] }, { reasked: 1 }])
     await expect(user.ask("식대는?", { requestId, ...patch })).rejects.toMatchObject({
       code: "CONFLICT",
     });
   expect(user.generate).toHaveBeenCalledTimes(1);
   expect(await user.balance()).toMatchObject({ used: 1 });
-});
-
-test("다른 회사의 조항과 교체·중단된 조항은 선택해도 쓸 수 없다", async () => {
-  const c = await company(),
-    other = await company();
-  const user = await employee(c);
-  const options = async (who: Awaited<ReturnType<typeof employee>>) => {
-    const r = await who.ask("교육비 알려줘");
-    if (r.kind !== "conversation" || r.items[0].kind !== "clarify") throw new Error(r.kind);
-    return r.items[0].sources[0].clauseId;
-  };
-  const foreign = await options(await employee(other));
-  const own = await options(user);
-  const changed = { credits: 0, items: [{ kind: "withheld", reason: "choice_changed" }] };
-  expect(await user.ask("교육비 알려줘", { choice: foreign })).toMatchObject(changed);
-  // 교체하면 같은 조항도 새 ID가 되므로 예전 선택은 쓰지 못한다.
-  await c.ready(rules(c.tenantId, 2));
-  await c.publish();
-  expect(await user.ask("교육비 알려줘", { choice: own })).toMatchObject(changed);
-  const latest = await options(user);
-  await c.stop("education");
-  expect(await user.ask("교육비 알려줘", { choice: latest })).toMatchObject(changed);
-  // 목록을 보여 줄 차례라고 속여도 중단된 조항과 다른 회사의 조항은 고를 수 없다.
-  for (const choice of [latest, foreign])
-    expect(await user.ask("교육비 알려줘", { choice, reasked: 2 })).toMatchObject(changed);
-  expect(user.generate).not.toHaveBeenCalled();
 });
 
 test.each(["교체", "중단", "계정", "구독"] as const)(
@@ -337,7 +311,6 @@ test("실패는 예약을 풀고 시간 초과는 불명으로 남기며 다시 
     requestId: randomUUID(),
     question: "식대는?",
     previous: [],
-    choice: null,
     reasked: 0,
   };
   expect(await engine.converse(slow.token, input)).toMatchObject({
@@ -362,7 +335,6 @@ test("기능이 꺼져 있으면 검색과 호출 없이 멈춘다", async () =>
       requestId: randomUUID(),
       question: "식대는?",
       previous: [],
-      choice: null,
       reasked: 0,
     }),
   ).toMatchObject({ kind: "withheld", reason: "disabled" });
@@ -402,7 +374,6 @@ test("모델을 부르지 않은 요청은 마지막 단계에서 예상 밖 오
     requestId: randomUUID(),
     question: "교육비 알려줘",
     previous: [],
-    choice: null,
     reasked: 0,
   });
   expect(transactions).toBe(1);
@@ -433,7 +404,7 @@ test("한도에 걸리면 무엇을 기다려야 하는지 종류별로 알려 �
   });
 });
 
-test("두 번 되물어도 못 찾으면 볼 수 있는 조항 이름만 무료로 보여 주고 고르면 답한다", async () => {
+test("두 번 되물어도 못 찾으면 볼 수 있는 조항을 부르거나 차감하지 않고 보여 준다", async () => {
   const c = await company();
   await company();
   const user = await employee(c);
@@ -452,19 +423,12 @@ test("두 번 되물어도 못 찾으면 볼 수 있는 조항 이름만 무료�
   );
   expect(user.generate).not.toHaveBeenCalled();
   expect(await user.balance()).toMatchObject({ used: 0, reserved: 0 });
-  const choice = list.items[0].sources.find((s) => s.name === "식대")?.clauseId ?? "";
-  expect(await user.ask("화성이요", { ...third, choice })).toMatchObject({
-    credits: 1,
-    items: [{ kind: "answer", answer: "식대는 월 10만원을 지원합니다." }],
-  });
-  expect(await user.balance()).toMatchObject({ used: 1, reserved: 0 });
   const audits = await t.db.select().from(auditLogs).where(eq(auditLogs.tenantId, c.tenantId));
   const own = audits.filter((a) => a.action === "helpdesk.answer.conversation");
   expect(own.map((a) => a.detail)).toMatchObject([
     { rephrased: 1 },
     { rephrased: 1 },
     { listed: 1 },
-    { answered: 1 },
   ]);
   expect(JSON.stringify(own)).not.toMatch(/우주|달나라|화성|식대/);
 });
@@ -515,7 +479,6 @@ test("조항 이름 목록에는 초안·미래·중단 규정이 없고, 만드
     requestId: randomUUID(),
     question: "우주여행",
     previous: [],
-    choice: null,
     reasked: 2,
   });
   expect(changed).toBe(true);

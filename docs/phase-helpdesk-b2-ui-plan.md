@@ -1,5 +1,7 @@
 # B-2 대화 화면
 
+> 되묻기 횟수, 조항 고르기, HR 문의 초안은 이후 바뀌었다. `docs/phase-helpdesk-reask-plan.md`와 `docs/phase-helpdesk-choice-source-plan.md`를 따른다.
+
 ## 승인·범위
 
 2026-12-25 사용자가 다음 작업을 지시했다. 승인된 PRD 14.12-16과 `docs/phase-helpdesk-b-conversation-proposal.md`의 화면 부분이다. 새 정책은 만들지 않는다. B-1 서버 브랜치 위에서 작업하며 B-1 병합 뒤 PR 대상을 main으로 둔다.

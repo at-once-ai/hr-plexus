@@ -16,7 +16,7 @@ export type SingleResult =
   | { kind: "clarify" | "evidence" | "list"; credits: number; sources: Source[] }
   | { kind: "rephrase"; credits: number };
 
-export const SINGLE = { previous: [] as string[], choice: null, reasked: 0 };
+export const SINGLE = { previous: [] as string[], reasked: 0 };
 
 // 용건별 출력을 묶는다. JSON이 아닌 출력은 그대로 돌려줘 엔진이 거르는지 본다.
 async function generateAll(model: TestModel, input: ConversationRequest, signal: AbortSignal) {

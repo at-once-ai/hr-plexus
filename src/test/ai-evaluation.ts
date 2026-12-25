@@ -33,10 +33,8 @@ export type Suite = keyof typeof SUITES;
 type Part = { id: string; expected: Expected; plan: IssuePlan | null };
 export type Prepared = { item: AiCase; parts: Part[]; issues: IssuePlan[] };
 export function prepare(item: AiCase, rules: Source[]): Prepared {
-  const choice = item.choice && rules.find((s) => s.name === item.choice)?.clauseId;
-  if (choice === undefined) throw new Error(`없는 조항을 골랐습니다: ${item.id}`);
   const { question, previous, reasked } = item;
-  const turn = { question, previous, reasked, choice };
+  const turn = { question, previous, reasked };
   const plans = blockedReason(turn) ?? planTurn(turn, rules);
   // 규칙이 멈추거나 용건을 다르게 나누면 짝을 지을 수 없어 보내지 않은 것으로 센다.
   const matched = Array.isArray(plans) && plans.length === item.expected.length ? plans : [];

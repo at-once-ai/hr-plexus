@@ -41,7 +41,7 @@ test("후보 조항의 번호·이름·본문만 보내고 회사·문서·내�
   for (const hidden of [limit.title, limit.clauseId, limit.versionId, limit.documentId])
     expect(sent).not.toContain(hidden);
   // 이어지는 질문은 앞 질문과 나눠 보내 앞 질문까지 답하려 하지 않게 한다.
-  const turn = { question: "그럼 신청은 언제까지예요?", choice: null, reasked: 0 };
+  const turn = { question: "그럼 신청은 언제까지예요?", reasked: 0 };
   const plans = planTurn({ ...turn, previous: ["교육비 한도가 얼마예요?"] }, [limit, apply]);
   if (!Array.isArray(plans)) throw new Error(plans);
   expect(groundedRequest(plans).data).toMatchObject({
