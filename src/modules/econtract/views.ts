@@ -5,9 +5,9 @@ import type { ContractStatus, ContractSummary, EmployeeOption, SignerOption } fr
 import { ContractError } from "./terms";
 
 const SIZE = 20;
-const search = (value: string) => {
+const search = (value: string, max = 100) => {
   const text = value.trim();
-  if (text.length > 100) throw new ContractError("INPUT", "검색어는 100자 이내로 입력하세요.");
+  if (text.length > max) throw new ContractError("INPUT", `검색어는 ${max}자 이내로 입력하세요.`);
   return text;
 };
 const pageOf = (value: number) => {
@@ -18,7 +18,7 @@ const pageOf = (value: number) => {
 async function documents(tx: Tx, id: string | null, status: string, query: string, page: number) {
   const result = await tx.execute(
     sql`select id, employee_name as "employeeName", emp_no as "empNo", signer_name as "signerName",
-      signer_emp_no as "signerEmpNo", status, revision, created_on as "createdOn",
+      signer_emp_no as "signerEmpNo", template, status, revision, created_on as "createdOn",
       requested_on as "requestedOn", due_on as "dueOn", overdue, parties_ok as "partiesOk"
       from app_econtract_documents(${id}::uuid, ${status}, ${query}, ${SIZE + 1}, ${(page - 1) * SIZE})`,
   );
@@ -46,7 +46,8 @@ export const contractViews = {
   },
   async signers(tx: Tx, query: string) {
     await requireSubscribed(tx, "econtract");
-    const text = search(query);
+    // 사원과 연결되지 않은 계정은 로그인 이메일 전체로 찾는다.
+    const text = search(query, 254);
     if (text.length < 2)
       throw new ContractError("INPUT", "이름이나 사번을 두 글자 이상 입력하세요.");
     const result = await tx.execute(

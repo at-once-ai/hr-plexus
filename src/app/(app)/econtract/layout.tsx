@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { NOTICE } from "@/modules/econtract/client";
 import { NOT_SUBSCRIBED } from "@/modules/subscription";
+import { WorkspaceRouteTabs } from "../../workspace-ui";
 import { loadShell } from "../shell";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +23,20 @@ export default async function EcontractLayout({ children }: { children: ReactNod
         <span className="badge warning">시험용</span>
       </header>
       <p className="alert warning">{NOTICE} 실제 직원의 개인정보와 임금을 입력하지 마세요.</p>
-      {blocked ? <p className="notice">{blocked}</p> : children}
+      {blocked ? (
+        <p className="notice">{blocked}</p>
+      ) : (
+        <>
+          <WorkspaceRouteTabs
+            label="전자계약 메뉴"
+            links={[
+              { href: "/econtract", label: "계약" },
+              { href: "/econtract/templates", label: "서식" },
+            ]}
+          />
+          {children}
+        </>
+      )}
     </main>
   );
 }

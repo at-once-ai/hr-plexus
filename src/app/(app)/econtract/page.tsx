@@ -1,6 +1,6 @@
 import { hasOption } from "@/lib/input";
 import { contractViews } from "@/modules/econtract";
-import { STATUS_NAMES } from "@/modules/econtract/client";
+import { personLabel, STATUS_NAMES, templateLabel } from "@/modules/econtract/client";
 import { loadShell } from "../shell";
 import { StatusBadge } from "./status";
 import { contractView, PRIVATE_META } from "./view";
@@ -68,6 +68,7 @@ export default async function ContractsPage({
           <thead>
             <tr>
               <th scope="col">직원</th>
+              <th scope="col">종류</th>
               <th scope="col">상태</th>
               <th scope="col">회사 서명자</th>
               <th scope="col">만든 날</th>
@@ -77,7 +78,7 @@ export default async function ContractsPage({
           <tbody>
             {data.rows.length === 0 && (
               <tr>
-                <td colSpan={5} className="empty">
+                <td colSpan={6} className="empty">
                   {status || query ? "조건에 맞는 계약이 없습니다." : "아직 만든 계약이 없습니다."}
                 </td>
               </tr>
@@ -89,10 +90,13 @@ export default async function ContractsPage({
                     {row.employeeName} ({row.empNo})
                   </a>
                 </td>
+                <td className="nowrap">{templateLabel(row.template)}</td>
                 <td>
                   <StatusBadge contract={row} />
                 </td>
-                <td>{row.signerName ?? "확인 필요"}</td>
+                <td className="nowrap">
+                  {personLabel(row.signerName, row.signerEmpNo) || "확인 필요"}
+                </td>
                 <td className="nowrap">{row.createdOn}</td>
                 <td className="nowrap">{row.dueOn ?? "-"}</td>
               </tr>
