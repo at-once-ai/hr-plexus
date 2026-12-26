@@ -11,6 +11,7 @@ import { AuthError } from "./errors";
 import { hashToken } from "./password";
 import { type SealedSecret, secondFactors, sessions, users } from "./schema";
 import { confirmPassword, LOCK_MINUTES, MAX_FAILED_ATTEMPTS, type Session } from "./sessions";
+import { forgetBrowsers } from "./trusted-browsers";
 
 // 고객사 계정의 2단계 인증(PRD 5.8 T1~T7).
 // 틀린 횟수는 거부하더라도 남아야 하므로 인증 실패는 던지지 않고 AuthError로 돌려준다.
@@ -21,6 +22,8 @@ type Row = typeof secondFactors.$inferSelect;
 
 const MINUTE = 60_000;
 const PENDING_MINUTES = 10;
+// 번호를 넣은 뒤 이어서 회사 서명을 할 수 있는 시간
+export const RECENT_MINUTES = 10;
 const RECOVERY_CODES = 10;
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -128,7 +131,7 @@ export class SecondFactor {
     return asSystem(tx, () =>
       tx
         .update(sessions)
-        .set({ secondFactorAt: this.now() })
+        .set({ secondFactorAt: this.now(), secondFactorCodeAt: this.now() })
         .where(and(eq(sessions.id, session.sessionId), eq(sessions.userId, session.userId))),
     );
   }
@@ -155,7 +158,28 @@ export class SecondFactor {
       );
   }
 
-  // 새 번호를 확인한다. 회사 서명은 서명할 때마다 부른다.
+  // 이 로그인에서 번호를 실제로 넣은 지 10분 안이면 끝나는 시각을, 아니면 null을 돌려준다.
+  async recentUntil(tx: Tx, session: Session): Promise<Date | null> {
+    const [row] = await asSystem(tx, () =>
+      tx
+        .select({ at: sessions.secondFactorCodeAt, lockedUntil: secondFactors.lockedUntil })
+        .from(sessions)
+        .innerJoin(secondFactors, eq(secondFactors.userId, sessions.userId))
+        .where(
+          and(
+            eq(sessions.id, session.sessionId),
+            eq(sessions.userId, session.userId),
+            isNotNull(secondFactors.secret),
+          ),
+        ),
+    );
+    // 다른 곳에서 번호를 여러 번 틀려 막힌 동안에는 이어서 서명할 수 없다.
+    if (!row?.at || (row.lockedUntil && row.lockedUntil > this.now())) return null;
+    const until = new Date(row.at.getTime() + RECENT_MINUTES * MINUTE);
+    return until > this.now() && row.at <= this.now() ? until : null;
+  }
+
+  // 새 번호를 확인한다.
   async verify(tx: Tx, session: Session, code: string): Promise<AuthError | null> {
     const row = await this.row(tx, session.userId);
     if (!row?.secret) return setupNeeded();
@@ -269,8 +293,9 @@ async function clear(tx: Tx, userId: string) {
     await tx.delete(secondFactors).where(eq(secondFactors.userId, userId));
     await tx
       .update(sessions)
-      .set({ secondFactorAt: null })
+      .set({ secondFactorAt: null, secondFactorCodeAt: null })
       .where(and(eq(sessions.userId, userId), isNotNull(sessions.secondFactorAt)));
+    await forgetBrowsers(tx, userId);
   });
 }
 

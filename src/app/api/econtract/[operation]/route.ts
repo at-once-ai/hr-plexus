@@ -41,7 +41,7 @@ const fields: Record<string, readonly string[]> = {
 };
 // 처리한 뒤 다음 사람에게 안내 메일을 보내는 업무
 const NOTIFIES = new Set(["request", "sign", "resend"]);
-// 2단계 인증을 묻지 않는 처리(T2·T3). 회사 서명은 서명할 때 새 번호를 따로 확인한다.
+// 2단계 인증을 묻지 않는 처리(T2·T3). 회사 서명은 번호를 넣은 지 10분 안인지 따로 확인한다.
 const WITHOUT_SECOND_FACTOR = new Set(["employees", "signers", "sign", "decline", "verify"]);
 const inputError = (message: string) => new ContractError("INPUT", message);
 const refuse = (error: string, status: number) =>

@@ -1,10 +1,18 @@
 import { beforeEach, expect, test, vi } from "vitest";
 
-const stubs = vi.hoisted(() => ({ session: vi.fn(), live: vi.fn(), act: vi.fn() }));
+const stubs = vi.hoisted(() => ({
+  session: vi.fn(),
+  live: vi.fn(),
+  act: vi.fn(),
+  remember: vi.fn(),
+  forget: vi.fn(),
+}));
 vi.mock("@/db/client", () => ({ getDb: () => ({}) }));
 vi.mock("../../session", () => ({
   currentSession: stubs.session,
   sessionToken: async () => "synthetic-token",
+  TRUST_COOKIE: "hr_trusted",
+  trustCookieOptions: () => ({ httpOnly: true, sameSite: "strict", path: "/", maxAge: 60 }),
 }));
 vi.mock("@/modules/auth", async (importOriginal) => {
   const record = (name: string) => (_tx: unknown, _session: unknown, value: string) =>
@@ -12,6 +20,9 @@ vi.mock("@/modules/auth", async (importOriginal) => {
   return {
     ...(await importOriginal<typeof import("@/modules/auth")>()),
     withLiveSession: stubs.live,
+    rememberBrowser: stubs.remember,
+    forgetBrowsers: stubs.forget,
+    recordAudit: async () => undefined,
     SecondFactor: class {
       begin = record("begin");
       finish = record("finish");
@@ -44,6 +55,7 @@ beforeEach(() => {
   stubs.session.mockResolvedValue({ userId: "synthetic", mustChangePassword: false });
   stubs.live.mockImplementation(async (_db, _token, fn) => fn({}, {}));
   stubs.act.mockResolvedValue(null);
+  stubs.remember.mockResolvedValue("remembered");
 });
 
 test("정해진 처리와 항목만 넘기고 응답을 저장하지 않게 한다", async () => {
@@ -58,6 +70,22 @@ test("정해진 처리와 항목만 넘기고 응답을 저장하지 않게 한�
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(stubs.act).toHaveBeenLastCalledWith(operation, Object.values(input)[0]);
   }
+});
+
+test("번호가 맞고 고른 경우에만 브라우저를 기억하고 값은 쿠키로만 준다", async () => {
+  const cookie = (response: Response) => response.headers.get("set-cookie") ?? "";
+  for (const operation of ["verify", "finish"]) {
+    expect(cookie(await call(operation, { code: "123456" }))).toBe("");
+    const response = await call(operation, { code: "123456", remember: true });
+    expect(cookie(response)).toMatch(/hr_trusted=remembered;.*HttpOnly/i);
+    expect(await response.text()).not.toContain("remembered");
+  }
+  stubs.remember.mockClear();
+  stubs.act.mockResolvedValueOnce(new AuthError("SECOND_FACTOR_FAILED", "합성 실패"));
+  expect(cookie(await call("verify", { code: "123456", remember: true }))).toBe("");
+  expect(stubs.remember).not.toHaveBeenCalled();
+  expect(cookie(await call("forget", {}))).toMatch(/hr_trusted=;/);
+  expect(stubs.forget).toHaveBeenCalledOnce();
 });
 
 test("다른 사이트·미인증·잘못된 입력은 처리 전에 거부한다", async () => {
@@ -75,6 +103,9 @@ test("다른 사이트·미인증·잘못된 입력은 처리 전에 거부한�
     ["verify", { code: "1".repeat(101) }],
     ["verify", { code: "123456", userId: "다른 계정" }],
     ["begin", { code: "123456" }],
+    ["verify", { code: "123456", remember: "true" }],
+    ["release", { code: "123456", remember: true }],
+    ["forget", { code: "123456" }],
   ] as const)
     expect((await call(operation, input)).status, operation).toBe(400);
   expect(stubs.act).not.toHaveBeenCalled();

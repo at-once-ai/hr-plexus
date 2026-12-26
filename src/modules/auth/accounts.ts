@@ -10,6 +10,7 @@ import { issueEmailToken } from "./email-tokens";
 import { AuthError } from "./errors";
 import { generateTemporaryPassword, hashPassword, passwordProblem } from "./password";
 import { secondFactors, sessions, userRoles, users } from "./schema";
+import { forgetBrowsers } from "./trusted-browsers";
 
 // 계정·역할·고객사 설정 관리(PRD 14.4-10). 시스템 관리자만 한다.
 // 화면은 1단계 설정 화면에서 만들고, 0-3에서는 기능과 테스트만 만든다.
@@ -203,6 +204,7 @@ async function targetUser(tx: Tx, userId: string) {
 
 // 그 계정의 로그인 세션을 모두 끝낸다. 세션 표는 시스템 처리만 바꾸므로 권한 확인 뒤에 부른다.
 async function endSessions(tx: Tx, userId: string) {
+  await forgetBrowsers(tx, userId);
   await asSystem(tx, () =>
     tx
       .update(sessions)
