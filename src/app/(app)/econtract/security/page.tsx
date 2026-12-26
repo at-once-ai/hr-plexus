@@ -23,7 +23,7 @@ export default async function SecurityPage() {
           </p>
         </div>
       </div>
-      <SecondFactorSettings state={data} />
+      <SecondFactorSettings state={data} account={shell.session.email} />
     </>
   );
 }
