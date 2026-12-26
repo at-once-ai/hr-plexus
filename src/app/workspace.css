@@ -1327,6 +1327,15 @@ html {
 .factor-key {
   font-size: 16px;
 }
+.qr-code {
+  display: block;
+  width: 220px;
+  max-width: 100%;
+  margin: 12px 0;
+  border-radius: 8px;
+  background: #fff;
+  fill: #000;
+}
 .recovery-codes {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
@@ -1335,6 +1344,7 @@ html {
   margin: 16px 0;
   padding: 0;
 }
+.workspace-help + .hint,
 .workspace-facts + .hint {
   margin-top: 14px;
 }

@@ -2,9 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
+import { totpUri } from "@/lib/totp-uri";
 import type { SecondFactorState } from "@/modules/auth";
 import { PasswordField } from "../../ui-feedback";
 import { postJson, useHeadingFocus, useTask } from "../client-task";
+import { QrCode } from "./qr-code";
 
 const PAGE = "/econtract/security";
 const send = <T,>(operation: string, input: object) =>
@@ -141,7 +143,14 @@ export function SecondFactorGate({
   );
 }
 
-export function SecondFactorSettings({ state }: { state: SecondFactorState }) {
+export function SecondFactorSettings({
+  state,
+  account,
+}: {
+  state: SecondFactorState;
+  // 인증 앱에 표시되는 이름
+  account: string;
+}) {
   const router = useRouter();
   const { busy, run, notice } = useTask();
   const [secret, setSecret] = useState("");
@@ -195,26 +204,39 @@ export function SecondFactorSettings({ state }: { state: SecondFactorState }) {
         <ol>
           <li>
             휴대폰에서 인증 앱을 열고 <strong>+</strong> 단추를 누른 뒤{" "}
-            <strong>설정 키 입력</strong>을 고릅니다.
+            <strong>QR 코드 스캔</strong>을 고릅니다. 카메라 사용을 물으면 허용하세요.
           </li>
           <li>
-            <strong>계정 이름</strong>에는 알아보기 쉬운 이름을 적습니다. 예: HR PLEXUS
-          </li>
-          <li>
-            <strong>내 키</strong>에 아래 등록 키를 넣습니다. 띄어쓰기와 대소문자는 달라도 됩니다.
-            <p>
-              <code className="factor-key">{secret.match(/.{4}/g)?.join(" ")}</code>
-            </p>
-            <CopyButton text={secret} label="등록 키 복사" />
-            <p className="hint">복사는 이 화면을 휴대폰에서 보고 있을 때 편합니다.</p>
-          </li>
-          <li>
-            키 종류는 <strong>시간 기준</strong> 그대로 두고 <strong>추가</strong>를 누릅니다.
+            아래 QR 코드를 비춥니다. 휴대폰의 기본 카메라가 아니라 <strong>인증 앱</strong>으로
+            찍으세요.
+            <QrCode text={totpUri(secret, account)} label="인증 앱 등록용 QR 코드" />
           </li>
           <li>앱에 나온 6자리 번호를 아래에 입력합니다. 번호는 30초마다 바뀝니다.</li>
         </ol>
+        <details className="workspace-help">
+          <summary>QR 코드를 찍을 수 없어요</summary>
+          <p>이 화면을 휴대폰에서 보고 있거나 카메라를 쓸 수 없으면 키를 직접 넣으세요.</p>
+          <ol>
+            <li>
+              앱에서 <strong>+</strong> 단추를 누르고 <strong>설정 키 입력</strong>을 고릅니다.
+            </li>
+            <li>
+              <strong>계정 이름</strong>에는 알아보기 쉬운 이름을 적습니다. 예: HR PLEXUS
+            </li>
+            <li>
+              <strong>내 키</strong>에 아래 등록 키를 넣습니다. 띄어쓰기와 대소문자는 달라도 됩니다.
+              <p>
+                <code className="factor-key">{secret.match(/.{4}/g)?.join(" ")}</code>
+              </p>
+              <CopyButton text={secret} label="등록 키 복사" />
+            </li>
+            <li>
+              키 종류는 <strong>시간 기준</strong> 그대로 두고 <strong>추가</strong>를 누릅니다.
+            </li>
+          </ol>
+        </details>
         <p className="hint">
-          키를 다른 사람에게 보내거나 사진으로 남기지 마세요. 10분 안에 마치세요.
+          QR 코드와 키를 다른 사람에게 보내거나 사진으로 남기지 마세요. 10분 안에 마치세요.
         </p>
         <form
           className="form"
@@ -248,9 +270,11 @@ export function SecondFactorSettings({ state }: { state: SecondFactorState }) {
           <ul>
             <li>번호가 바뀐 직후에 새 번호를 입력해 보세요.</li>
             <li>휴대폰 설정에서 날짜와 시간을 &lsquo;자동&rsquo;으로 맞추세요.</li>
-            <li>키를 잘못 적었을 수 있습니다. 앱에서 방금 추가한 항목을 지우고 다시 넣으세요.</li>
             <li>
-              처음부터 다시 시작했다면 키가 바뀝니다. 앱의 이전 항목을 지우고 새 키를 넣으세요.
+              키를 직접 넣었다면 잘못 적었을 수 있습니다. 앱에서 그 항목을 지우고 다시 넣으세요.
+            </li>
+            <li>
+              처음부터 다시 시작했다면 키가 바뀝니다. 앱의 이전 항목을 지우고 새로 등록하세요.
             </li>
           </ul>
           <p>5번 틀리면 15분 동안 입력할 수 없습니다.</p>
