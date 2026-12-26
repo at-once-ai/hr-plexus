@@ -1234,6 +1234,18 @@ html {
   margin: 0;
   line-height: 1.9;
 }
+/* 긴 계약서를 내려도 본 사람이 계속 보이게 한다. */
+.contract-paper > .contract-viewer {
+  position: sticky;
+  bottom: 0;
+  margin-top: 24px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
 .contract-slot {
   padding: 1px 6px;
   border-radius: 6px;
@@ -1345,6 +1357,7 @@ html {
   padding: 0;
 }
 .workspace-help + .hint,
+.panel > .alert + .hint,
 .workspace-facts + .hint {
   margin-top: 14px;
 }

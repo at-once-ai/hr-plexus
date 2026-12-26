@@ -24,6 +24,13 @@ async function documents(tx: Tx, id: string | null, status: string, query: strin
   );
   return result.rows as ContractSummary[];
 }
+// 회사 시간대의 지금. 열람자 표시와 내려받은 사본에 쓴다.
+export async function companyTime(tx: Tx) {
+  const result = await tx.execute(
+    sql`select to_char(now() at time zone timezone, 'YYYY-MM-DD HH24:MI:SS') as at from tenants where id = app_tenant_id()`,
+  );
+  return (result.rows[0] as { at: string }).at;
+}
 // 범위 확인은 DB 함수가 한다. HR이 아니면 빈 목록이다.
 export const contractViews = {
   async list(tx: Tx, input: { status?: ContractStatus; query?: string; page?: number }) {

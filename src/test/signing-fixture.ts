@@ -93,5 +93,6 @@ export async function setupSigning(db: Db) {
     input,
     client,
     accountKeys,
+    contractKeys,
   };
 }

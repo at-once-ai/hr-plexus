@@ -84,6 +84,30 @@ export const contractClosures = pgTable(
   },
   (t) => [primaryKey({ columns: [t.tenantId, t.documentId, t.revision] })],
 );
+// 완료 PDF(econtract_documents)는 앱이 표로 읽을 수 없어 여기에 두지 않는다. documents.ts의 DB 함수로만 다룬다.
+// 내려받기 기록도 함수로만 읽고 쓴다.
+export const contractDownloads = pgTable("econtract_downloads", {
+  id: uuid("id").primaryKey(),
+  tenantId: tenantId(),
+  documentId: uuid("document_id").notNull(),
+  userId: uuid("user_id").notNull(),
+  copyHash: text("copy_hash").notNull(),
+  // HR이 직원 대신 받을 때만 있는 사유
+  sealed: jsonb("sealed").$type<Envelope>(),
+  downloadedAt: timestamp("downloaded_at", { withTimezone: true }).notNull().defaultNow(),
+  writeTransactionId: text("write_transaction_id"),
+});
+export const contractDeliveries = pgTable("econtract_deliveries", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: tenantId(),
+  documentId: uuid("document_id").notNull(),
+  revision: integer("revision").notNull(),
+  kind: text("kind").$type<"turn" | "completed">().notNull(),
+  party: text("party").$type<Party>().notNull(),
+  status: text("status").$type<"pending" | "mocked" | "sent" | "failed">().notNull(),
+  attemptedBy: uuid("attempted_by").notNull(),
+  attemptedAt: timestamp("attempted_at", { withTimezone: true }).notNull().defaultNow(),
+});
 export const contractTemplates = pgTable("econtract_templates", {
   id: uuid("id").primaryKey(),
   tenantId: tenantId(),

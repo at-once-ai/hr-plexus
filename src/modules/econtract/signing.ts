@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import { desc, eq, sql } from "drizzle-orm";
 import { EnvError, econtractKeys, identityCheckMode, type RecordKeys } from "@/config/env";
@@ -15,8 +14,10 @@ import {
 import { requireSubscribed } from "@/modules/subscription";
 import type { ReceivedContract } from "./client";
 import { type Envelope, seal, unseal } from "./crypto";
+import { ContractDocuments } from "./documents";
+import { closureAddress, hashOf, type SignatureRecord, signatureAddress } from "./records";
 import { contractClosures, contractRequests, contractSignatures } from "./schema";
-import { type Party, parseReason, parseSignature, type Signature } from "./signature";
+import { type Party, parseReason, parseSignature } from "./signature";
 import { readSnapshot, type Snapshot } from "./snapshot";
 import { ContractError, expectedRevision, NOTICE, UUID } from "./terms";
 
@@ -32,19 +33,6 @@ export function identityAvailable() {
 }
 
 export type Client = { ip: string | null; browser: string };
-// 서명 한 건의 기록(S9). 통째로 암호화한다.
-type SignatureRecord = {
-  format: 1;
-  party: Party;
-  name: string;
-  signature: Signature;
-  // 서명한 판의 내용 해시. 두 사람이 같은 내용에 서명했는지 확인한다.
-  hash: string;
-  // 신뢰 프록시를 정하기 전에는 요청 머리글의 주소라 참고용이다.
-  ip: string | null;
-  browser: string;
-  checks: { password: true; phone: "mock"; secondFactor: boolean };
-};
 const SIZE = 20;
 const unavailable = () =>
   new ContractError("NOT_FOUND", "계약을 찾을 수 없거나 볼 수 있는 상태가 아닙니다.");
@@ -77,10 +65,6 @@ export function clientOf(headers: Headers): Client {
     browser: `${browser ?? "알 수 없는 브라우저"} · ${system ?? "알 수 없는 기기"}`,
   };
 }
-const hashOf = (id: string, revision: number, snapshot: unknown) =>
-  createHash("sha256")
-    .update(JSON.stringify(["econtract-content-v1", id.toLowerCase(), revision, snapshot]))
-    .digest("hex");
 async function tenantOf(tx: Tx) {
   await requireSubscribed(tx, "econtract");
   const result = await tx.execute(sql`select app_tenant_id() as tenant`);
@@ -94,16 +78,6 @@ async function received(tx: Tx, id: string | null, page: number) {
   );
   return result.rows as ReceivedContract[];
 }
-const signatureAddress = (tenant: string, id: string, party: Party, revision: number) => ({
-  tenant,
-  document: `signature:${party}:${id}`,
-  revision,
-});
-const closureAddress = (tenant: string, id: string, revision: number) => ({
-  tenant,
-  document: `closure:${id}`,
-  revision,
-});
 
 // 받은 계약의 열람·서명·거절과 HR의 요청 취소. 누가 무엇을 할 수 있는지는 DB 함수가 다시 확인한다.
 export class ContractSigning {
@@ -251,6 +225,8 @@ export class ContractSigning {
         detail: { revision, party },
       });
     });
+    // 마지막 서명과 함께 완료 PDF를 만든다. 만들지 못하면 서명도 되돌아간다(S10).
+    if (party === "employee") await new ContractDocuments(this.keys).create(tx, id);
     return { id, completed: party === "employee" };
   }
 

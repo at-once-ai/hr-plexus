@@ -1,13 +1,20 @@
 import { SecondFactor, todayOf } from "@/modules/auth";
-import { ContractDrafts, ContractSigning } from "@/modules/econtract";
+import {
+  ContractDocuments,
+  ContractDrafts,
+  ContractSigning,
+  companyTime,
+} from "@/modules/econtract";
 import { isEditable, isWaiting, personLabel, REOPENABLE } from "@/modules/econtract/client";
-import { loadShell } from "../../shell";
+import { formatAt, loadShell } from "../../shell";
+import { DocumentPanel } from "../document-panel";
 import { fieldId } from "../field-id";
 import { ContractPaper } from "../paper";
 import { SecondFactorGate } from "../second-factor";
 import { StatusBadge } from "../status";
 import { contractView, PRIVATE_META } from "../view";
 import { DraftActions, RecallAction } from "./actions";
+import { Deliveries } from "./deliveries";
 import { ContractHeading } from "./heading";
 import { ContractRounds } from "./rounds";
 
@@ -22,6 +29,9 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
     today: await todayOf(tx),
     rounds: await new ContractSigning().rounds(tx, id),
     factor: await new SecondFactor().state(tx, shell.session),
+    document: await new ContractDocuments().info(tx, id),
+    history: await new ContractDocuments().history(tx, id),
+    at: await companyTime(tx),
   }));
   if (!data)
     return (
@@ -49,6 +59,26 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
         <p className="alert success">
           <strong>두 사람이 모두 서명했습니다.</strong> 완료된 계약은 고치거나 취소할 수 없습니다.
         </p>
+      )}
+      {data.document && (
+        <DocumentPanel
+          id={data.id}
+          number={data.document.number}
+          reasonRequired={data.document.reasonRequired}
+        />
+      )}
+      {data.history.downloads.length > 0 && (
+        <details className="workspace-help">
+          <summary>내려받은 기록 {data.history.downloads.length}건 (최근 50건까지)</summary>
+          <ul>
+            {data.history.downloads.map((d) => (
+              <li key={d.id}>
+                {formatAt(d.at, shell.timezone)} · {d.email}
+                {d.reason && <span className="helpdesk-text"> · 대신 받은 사유: {d.reason}</span>}
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       {REOPENABLE.includes(data.status) && (
         <p className="alert warning">
@@ -92,6 +122,18 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
         status={data.status}
         timezone={shell.timezone}
       />
+      {(data.history.deliveries.length > 0 ||
+        isWaiting(data.status) ||
+        data.status === "completed") && (
+        <Deliveries
+          id={data.id}
+          rows={data.history.deliveries.map((d) => ({ ...d, at: formatAt(d.at, shell.timezone) }))}
+          sendable={
+            data.factor === "ready" &&
+            (data.status === "completed" || (isWaiting(data.status) && summary.partiesOk))
+          }
+        />
+      )}
       <section className="panel">
         <h3>서명자</h3>
         <dl className="workspace-facts">
@@ -120,6 +162,7 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
         values={{ ...system, ...values }}
         marks={data.status === "draft"}
         numbered={!snapshot.legacy}
+        viewer={`${shell.session.email} · ${data.at}`}
       />
 
       {data.factor !== "ready" && (isEditable(data.status) || isWaiting(data.status)) && (

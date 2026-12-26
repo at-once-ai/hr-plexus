@@ -3,6 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db/client";
 import { AuthError, resetSecondFactor, type Session } from "@/modules/auth";
 import { auditLogs, secondFactors, users } from "@/modules/auth/schema";
+import { ContractDocuments, notifyContract } from "@/modules/econtract";
 import {
   contractClosures,
   contractDrafts,
@@ -214,6 +215,73 @@ export async function econtractSigningPostgresCases(db: Db, race: Race) {
   assert.equal(await statusOf(next), "completed");
   console.log("전자계약 PG15 직접SQL 서명위조/상태우회/삭제·타역할/타고객사 열람 거부 통과");
 
+  // 완료 PDF: 두 사람이 동시에 처음 열어도 문서는 하나다. 권한 밖과 직접 SQL은 거부한다.
+  const documents = new ContractDocuments(() => c.contractKeys);
+  const files = async () =>
+    (await db.execute(sql`select number from econtract_documents where document_id=${next}`)).rows;
+  assert.equal((await files()).length, 1);
+  await db.execute(sql`delete from econtract_documents where document_id=${next}`);
+  const opened = await pair(
+    ["hrAll", (tx) => documents.original(tx, next)],
+    ["a1", (tx) => documents.original(tx, next)],
+  );
+  const numbers = opened.map((r) => {
+    if (r.status === "rejected") throw r.reason;
+    return (r.value as { number: string } | undefined)?.number;
+  });
+  assert.equal((await files()).length, 1);
+  assert.equal(numbers[1], (await files())[0].number);
+  const { pdf } = await c.as("a1", (tx) => documents.original(tx, next));
+  const copy = await documents.copy(pdf, { email: "a@synthetic.test", at: "2026-10-30 12:00:00" });
+  await c.as("a1", (tx) => documents.record(tx, next, copy, null));
+  assert.equal((await c.as("hrSales", (tx) => documents.history(tx, next))).downloads.length, 1);
+  for (const user of ["admin", "lead2", "m2"] as const) {
+    await assert.rejects(c.as(user, (tx) => documents.original(tx, next)));
+    await assert.rejects(c.as(user, (tx) => documents.record(tx, next, copy, null)));
+    assert.deepEqual((await c.as(user, (tx) => documents.history(tx, next))).downloads, []);
+  }
+  await assert.rejects(other.as("hrAll", (tx) => documents.original(tx, next)));
+  for (const query of [
+    sql`select sealed from econtract_documents`,
+    sql`select copy_hash from econtract_downloads`,
+    sql`select app_econtract_log_download(${next}::uuid, ${next}::uuid, ${"0".repeat(64)}, null)`,
+  ])
+    await assert.rejects(c.as("hrAll", (tx) => tx.execute(query)));
+  for (const query of [
+    sql`select sealed from econtract_documents`,
+    sql`select user_id from econtract_downloads`,
+    sql`select status from econtract_deliveries`,
+  ])
+    await assert.rejects(
+      db.transaction(async (tx) => {
+        await tx.execute(sql`set local role operator_archive_check_owner`);
+        await tx.execute(query);
+      }),
+    );
+  const sent: string[] = [];
+  const sender = async (message: { to: string }) => {
+    sent.push(message.to);
+    return "mocked" as const;
+  };
+  assert.equal(await notifyContract((fn) => c.as("a1", fn), next, { sender }), "mocked");
+  assert.deepEqual(sent, [c.email("exec"), c.email("a1")]);
+  assert.equal(await notifyContract((fn) => c.as("m2", fn), next, { sender }), null);
+  // 두 HR이 함께 다시 보내도 한 번만 나간다.
+  await db.execute(
+    sql`update econtract_deliveries set attempted_at = attempted_at - interval '2 minutes'`,
+  );
+  sent.length = 0;
+  const again2 = await Promise.allSettled(
+    (["hrAll", "hrSales"] as const).map((user) =>
+      notifyContract((fn) => c.as(user, fn), next, { resend: true, sender }),
+    ),
+  );
+  assert.deepEqual(again2.map((r) => r.status).sort(), ["fulfilled", "rejected"]);
+  assert.equal(sent.length, 2);
+  console.log(
+    "전자계약 PG17 완료PDF 동시생성은 하나만·내려받기/메일 기록·타역할/타고객사/직접SQL 거부 통과",
+  );
+
   // 기한이 지난 요청은 새 판으로만 이어지고 옛 서명은 옛 판에 남는다.
   c.advance(30);
   const late = await c.requested();
@@ -242,6 +310,6 @@ export async function econtractSigningPostgresCases(db: Db, race: Race) {
     ],
   );
   console.log(
-    "전자계약 PG16 만료 뒤 서명 거부·새 판 재요청·옛 서명 분리 통과(신규5종/실제잠금경합6건)",
+    "전자계약 PG16 만료 뒤 서명 거부·새 판 재요청·옛 서명 분리 통과(신규6종/실제잠금경합7건)",
   );
 }

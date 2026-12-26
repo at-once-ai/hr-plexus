@@ -66,7 +66,7 @@ export function ContractRounds({
           {isWaiting(status) && (
             <p>
               지금은 <strong>{status === "requested" ? "회사 서명자" : "직원"}</strong>의
-              차례입니다. 앱이 알림을 보내지 않으므로 직접 알려 주세요.
+              차례입니다. 지금은 시험용 메일이라 실제로 발송되지 않으니 직접 알려 주세요.
             </p>
           )}
           {current.signatures.length > 0 && (

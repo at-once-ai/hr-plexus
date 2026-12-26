@@ -1,6 +1,7 @@
 import { ContractSigning } from "@/modules/econtract";
 import { PARTY_NAMES, templateLabel } from "@/modules/econtract/client";
 import { loadShell } from "../../shell";
+import { VerifyPdf } from "../document-panel";
 import { ReceivedBadge } from "../status";
 import { contractView, PRIVATE_META } from "../view";
 
@@ -25,7 +26,8 @@ export default async function ReceivedPage({
         <div>
           <h2>받은 계약</h2>
           <p className="muted">
-            내가 서명할 계약과 서명을 마친 계약입니다. 거절하거나 취소된 요청은 여기서 사라집니다.
+            내가 서명할 계약과 완료된 내 계약을 모아 둔 문서함입니다. 거절하거나 취소된 요청은
+            사라집니다.
           </p>
         </div>
       </div>
@@ -81,6 +83,7 @@ export default async function ReceivedPage({
         {data.page > 1 && <a href={`/econtract/received?page=${data.page - 1}`}>← 이전</a>}
         {data.more && <a href={`/econtract/received?page=${data.page + 1}`}>다음 →</a>}
       </nav>
+      <VerifyPdf />
     </>
   );
 }

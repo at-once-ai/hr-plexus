@@ -27,6 +27,7 @@
 최상단 최신 진행 항목이 우선한다. 아래의 같은 날짜 r3 서버 준비·구현/최종검증 전 안내는 과거 이력이며, 현재 확인서버는 최상단의 법령DB3100/대표시안3102다. 과거 기록을 현재 계정/메일 링크 안내로 사용하지 않는다.
 
 - 마지막 작업일: 2026-12-26
+- **PR66 병합·전자계약 완료 PDF 로컬완료(2026-12-26):** main b5d4fec. PRD v1.30.68, 결과·한계는 `docs/phase1-8-completion-plan.md`(0044). 새 PR의 GitHub 전체검사 뒤 사용자 확인·병합 지시 대기. 다음은 내부용 서식(연봉·임원임용, 단시간 근로시간) → 일괄 등록(서명 중 PDF 생성 시간 다시 보기). 시험 도구 `.data/ec/dev-browser-c.ps1 <새 이름>`. 아래 항목의 대기 표시는 과거 상태다.
 - **PR65 병합·2단계 인증 QR(2026-12-26):** main c3a09c9. PRD v1.30.66, 결과는 `docs/phase1-8-signing-plan.md` "후속 작업" 3번. 새 PR 병합 지시 대기. 완료 PDF 단계는 시작 승인을 받았고 `docs/phase1-8-completion-plan.md` U1~U7 확인 뒤 PRD에 반영하고 개발한다.
 - **PR64 병합·비밀번호 변경 횟수 제한·인증 앱 안내(2026-12-26):** main d3e4b51, 사용자 서명 확인 완료. PRD v1.30.65, 결과는 `docs/phase1-8-signing-plan.md` "후속 작업". 새 PR의 GitHub 전체검사 뒤 병합 지시 대기. 다음은 완료 PDF·본인 문서함·시험용 메일(S10~S12, X19·X20). 아래 항목의 "병합 지시 대기"와 "별도 제안"은 과거 상태다.
 - **PR63 병합·전자계약 내부 서명 로컬완료(2026-12-26):** main 5321472, main CI 51853297672 성공. PRD v1.30.63 5.8(2단계 인증 T1~T7), 계획·결과·한계 `docs/phase1-8-signing-plan.md`(0043). 관련 시험364/실제PG/브라우저18 통과, PR64 코드 9bf543d의 GitHub 전체검사 51858088076 성공, 사용자 확인·병합 지시 대기. 새 필수 환경변수 `ACCOUNT_ENCRYPTION_KEYS`·`ACCOUNT_ACTIVE_KEY_VERSION`이 없으면 계약 작성과 회사 서명이 안 된다. 확인 서버: `node .data/a2b-ui-server.cjs ecs-confirm-20261226` → http://localhost:3100/login, 계정 `.data/ecs-confirm-20261226-fixture.json`. 시험 도구: `.data/ec/dev-browser-s.ps1 <새 이름>`, `.data/ec/s-pg.ps1`. 다음은 병합 뒤 완료 PDF·본인 문서함·시험용 메일(S10~S12, X19·X20). 별도 제안: 비밀번호 변경 화면의 실패 횟수 제한. 아래 "PR63 확인·병합 대기"는 과거 상태다.
