@@ -68,6 +68,7 @@ export function DraftActions({
   employee,
   signer,
   today,
+  dropped,
 }: {
   id: string;
   revision: number;
@@ -78,6 +79,8 @@ export function DraftActions({
   employee: string;
   signer: string;
   today: string;
+  // 필수 조항에서 빼거나 이름을 바꾼 칸. 빠진 항목 점검에 나오지 않아 따로 확인받는다.
+  dropped: string[];
 }) {
   const router = useRouter();
   const { busy: running, run, notice } = useTask();
@@ -140,6 +143,13 @@ export function DraftActions({
               <input type="checkbox" required />
               계약 내용과 두 서명자를 확인했습니다.
             </label>
+            {dropped.length > 0 && (
+              <label className="consent">
+                <input type="checkbox" required />
+                필수 조항에서 빼거나 이름을 바꾼 칸({dropped.join(", ")})의 내용이 본문이나 새 칸에
+                있는 것을 확인했습니다.
+              </label>
+            )}
             <button type="submit" disabled={busy}>
               서명 요청
             </button>

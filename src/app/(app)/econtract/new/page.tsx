@@ -32,7 +32,14 @@ export default async function NewContractPage({
   if (data.template && data.factor !== "ready")
     return <SecondFactorGate state={data.factor} purpose="계약을 쓰려면" />;
   if (data.template)
-    return <ContractEditor template={data.template} system={{ 회사명: shell.tenantName }} />;
+    return (
+      <ContractEditor
+        template={data.template}
+        original={data.template.content}
+        canSaveTemplate={shell.hrAll}
+        system={{ 회사명: shell.tenantName }}
+      />
+    );
   return (
     <>
       <div className="workspace-section-head">

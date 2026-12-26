@@ -6,8 +6,9 @@ import { lockTimeline } from "@/db/timeline-lock";
 import { recordAudit, recordView, todayOf } from "@/modules/auth";
 import { employeeAsOf, getTenant } from "@/modules/core-hr";
 import { requireSubscribed } from "@/modules/subscription";
+import { type Original, packBase, unpackBase } from "./body";
 import { isEditable } from "./client";
-import { missingFields, parseFilled } from "./content";
+import { type Kind, missingFields, parseContent, parseFilled } from "./content";
 import { seal, unseal } from "./crypto";
 import { requirePrintable } from "./pdf";
 import { contractDrafts, contractRequests, contractRevisions } from "./schema";
@@ -53,6 +54,15 @@ async function companySigner(tx: Tx, id: string, input: unknown) {
     throw new ContractError("INPUT", "회사 서명자의 이름을 80자 이내로 입력하세요.");
   return { name: typed, typed };
 }
+// 이 계약에서만 쓰는 본문. 서식과 같은 규칙으로 확인하고 원래 조항과 달라진 곳을 함께 남긴다.
+function editedBody(kind: Kind, original: Original, input: unknown) {
+  const content = parseContent(kind, input);
+  return { content, base: packBase(original, content) };
+}
+const requireSize = (snapshot: Snapshot) => {
+  if (Buffer.byteLength(JSON.stringify(snapshot)) > 62_000)
+    throw new ContractError("INPUT", "고친 본문과 내용이 너무 깁니다. 문구를 줄이세요.");
+};
 async function document(tx: Tx, id: string) {
   if (typeof id !== "string" || !UUID.test(id)) throw unavailable();
   const [row] = await tx.select().from(contractDrafts).where(eq(contractDrafts.id, id));
@@ -76,6 +86,8 @@ export class ContractDrafts {
       companySignerName?: unknown;
       template: unknown;
       content: unknown;
+      // 이 계약에서 고친 본문. 없으면 서식 그대로 쓴다.
+      body?: unknown;
     },
   ) {
     await lockTimeline(tx);
@@ -85,7 +97,10 @@ export class ContractDrafts {
     await parties(tx, input.employeeId, input.employeeUserId, input.companySignerId);
     const signer = await companySigner(tx, input.companySignerId, input.companySignerName);
     const template = await this.templates.resolve(tx, input.template);
-    const filled = parseFilled(template.content, input.content);
+    const body = input.body
+      ? editedBody(template.kind, template.content, input.body)
+      : { content: template.content };
+    const filled = parseFilled(body.content, input.content);
     const date = await todayOf(tx);
     const employee = await employeeAsOf(tx, input.employeeId, date);
     if (!employee || employee.status === "terminated") throw unavailable();
@@ -93,7 +108,7 @@ export class ContractDrafts {
       format: 2,
       kind: template.kind,
       template: { id: template.id, name: template.name, revision: template.revision },
-      content: template.content,
+      ...body,
       system: {
         회사명: (await getTenant(tx)).name,
         "직원 이름": employee.name,
@@ -105,6 +120,7 @@ export class ContractDrafts {
       capturedOn: date,
       ...filled,
     };
+    requireSize(snapshot);
     const id = randomUUID();
     const sealed = seal(snapshot, { tenant: c.tenant, document: id, revision: 1 }, this.keys());
     await tx.transaction(async (sp) => {
@@ -170,7 +186,7 @@ export class ContractDrafts {
     };
   }
 
-  async revise(tx: Tx, id: string, expected: number, input: unknown) {
+  async revise(tx: Tx, id: string, expected: number, input: unknown, bodyInput?: unknown) {
     await lockTimeline(tx);
     const c = await context(tx);
     const row = await document(tx, id);
@@ -181,14 +197,19 @@ export class ContractDrafts {
     if (!isEditable(status) || row.revision !== expected) throw conflict();
     const revision = nextRevision(expected);
     await parties(tx, row.employeeId, row.employeeUserId, row.companySignerId);
-    // 본문과 인사 정보는 만들 때의 것을 그대로 두고 변동 칸만 바꾼다.
+    // 인사 정보는 만들 때의 것을 그대로 둔다. 본문은 고친 것을 보냈을 때만 바꾼다.
     const previous = await this.snapshot(tx, c.tenant, row.id, expected);
-    const filled = parseFilled(previous.content, input);
-    const sealed = seal(
-      { ...previous, ...filled },
-      { tenant: c.tenant, document: row.id, revision },
-      this.keys(),
-    );
+    if (bodyInput && previous.legacy)
+      throw new ContractError(
+        "INPUT",
+        "예전 형식의 계약은 본문을 고칠 수 없습니다. 새로 작성하세요.",
+      );
+    const body = bodyInput
+      ? editedBody(previous.kind, unpackBase(previous.content, previous.base), bodyInput)
+      : { content: previous.content, base: previous.base };
+    const next: Snapshot = { ...previous, ...body, ...parseFilled(body.content, input) };
+    requireSize(next);
+    const sealed = seal(next, { tenant: c.tenant, document: row.id, revision }, this.keys());
     await tx.transaction(async (sp) => {
       await sp
         .insert(contractRevisions)

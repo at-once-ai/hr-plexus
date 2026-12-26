@@ -5,7 +5,13 @@ import {
   ContractSigning,
   companyTime,
 } from "@/modules/econtract";
-import { isEditable, isWaiting, personLabel, REOPENABLE } from "@/modules/econtract/client";
+import {
+  bodyChanges,
+  isEditable,
+  isWaiting,
+  personLabel,
+  REOPENABLE,
+} from "@/modules/econtract/client";
 import { formatAt, loadShell } from "../../shell";
 import { DocumentPanel } from "../document-panel";
 import { fieldId } from "../field-id";
@@ -46,6 +52,7 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
   const signer = personLabel(system["회사 서명자"] || summary.signerName, summary.signerEmpNo);
   const signable = summary.partiesOk && Boolean(signer);
   const title = values["회사 서명자 직함"];
+  const changes = bodyChanges(content, snapshot.base);
   return (
     <>
       <div className="workspace-section-head">
@@ -156,7 +163,21 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
           계약의 본문은 바뀌지 않습니다.
         </p>
       </section>
+      {changes && (
+        <p className="alert warning">
+          이 계약은 서식의 본문을 고쳤습니다. 고친 곳은 아래 계약서에 표시되며 회사 서명자에게도
+          보입니다.
+          {changes.dropped.length > 0 && (
+            <>
+              {" "}
+              <strong>필수 조항에서 빼거나 이름을 바꾼 칸: {changes.dropped.join(", ")}.</strong> 그
+              내용이 본문이나 새 칸에 있는지 확인하세요.
+            </>
+          )}
+        </p>
+      )}
       <ContractPaper
+        changes={changes}
         title={template.name}
         content={content}
         values={{ ...system, ...values }}
@@ -181,6 +202,7 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
           employee={employee}
           signer={signer}
           today={data.today}
+          dropped={changes?.dropped ?? []}
         />
       )}
     </>

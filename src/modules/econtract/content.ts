@@ -25,7 +25,7 @@ export const FIELD_TYPES: Record<FieldType, string> = {
   money: "금액(원)",
   choice: "선택",
 };
-// 근로계약에서 서면으로 밝혀야 하는 항목. 조항을 지울 수 없게만 하며 문구가 법에 맞는지는 판단하지 않는다.
+// 서식마다 꼭 있어야 하는 조항. 지울 수 없게만 하며 문구가 법에 맞는지는 판단하지 않는다.
 export const TOPICS = {
   period: "계약 기간",
   place: "근무 장소와 업무",
@@ -33,13 +33,37 @@ export const TOPICS = {
   holiday: "휴일",
   leave: "연차유급휴가",
   wage: "임금",
+  applied: "적용 기간",
+  salary: "연봉과 지급",
+  office: "직위와 위임 업무",
+  term: "임기",
+  pay: "보수",
+  severance: "퇴직금",
+  conflict: "겸직과 경업",
+  removal: "해임과 사임",
 } as const;
 export type Topic = keyof typeof TOPICS;
 export const KINDS = {
   employment: "근로계약서(정규직)",
   "fixed-term": "근로계약서(계약직)",
+  salary: "연봉계약서",
+  executive: "임원임용계약서",
 } as const;
 export type Kind = keyof typeof KINDS;
+// money와 period 조항에는 금액 칸과 날짜 칸이 꼭 있어야 한다. end는 끝나는 날이 필요한 서식이다.
+type Rule = { topics: Topic[]; money: Topic; period: Topic; end: boolean };
+const WORK: Topic[] = ["period", "place", "hours", "holiday", "leave", "wage"];
+const RULES: Record<Kind, Rule> = {
+  employment: { topics: WORK, money: "wage", period: "period", end: false },
+  "fixed-term": { topics: WORK, money: "wage", period: "period", end: true },
+  salary: { topics: ["applied", "salary"], money: "salary", period: "applied", end: true },
+  executive: {
+    topics: ["office", "term", "pay", "severance", "conflict", "removal"],
+    money: "pay",
+    period: "term",
+    end: true,
+  },
+};
 export const isKind = (value: unknown): value is Kind =>
   typeof value === "string" && Object.hasOwn(KINDS, value);
 
@@ -146,12 +170,17 @@ function requireTopicFields(kind: Kind, { clauses, fields }: Content) {
     const names = tokensOf(clauses.find((c) => c.topic === topic)?.text ?? "");
     return fields.filter((f) => names.includes(f.name));
   };
-  if (!inside("wage").some((f) => f.type === "money"))
-    return fail("임금 조항에는 금액 칸이 있어야 합니다.");
-  if (!inside("period").some((f) => f.type === "date" && !f.after))
-    return fail("계약 기간 조항에는 시작일 칸이 있어야 합니다.");
-  if (kind === "fixed-term" && !inside("period").some((f) => f.after))
-    return fail("계약직의 계약 기간 조항에는 시작일보다 앞설 수 없는 종료일 칸이 있어야 합니다.");
+  const { money, period, end } = RULES[kind];
+  if (!inside(money).some((f) => f.type === "money"))
+    return fail(`${TOPICS[money]} 조항에는 금액 칸이 있어야 합니다.`);
+  if (!inside(period).some((f) => f.type === "date" && !f.after))
+    return fail(`${TOPICS[period]} 조항에는 시작일 칸이 있어야 합니다.`);
+  // 끝나는 날은 같은 조항의 시작일과 비교해야 한다.
+  const starts = inside(period)
+    .filter((f) => f.type === "date" && !f.after)
+    .map((f) => f.name);
+  if (end && !inside(period).some((f) => f.after && starts.includes(f.after)))
+    return fail(`${TOPICS[period]} 조항에는 시작일보다 앞설 수 없는 종료일 칸이 있어야 합니다.`);
 }
 export function parseContent(kind: Kind, input: unknown): Content {
   const v = object(input, ["clauses", "fields"], "서식 본문을");
@@ -177,7 +206,7 @@ export function parseContent(kind: Kind, input: unknown): Content {
     const title = plain(c.title, `제${i + 1}조 제목`, LIMITS.title);
     const text = plain(c.text, `제${i + 1}조 내용`, LIMITS.text, true);
     if (!title || !text) return fail(`제${i + 1}조의 제목과 내용을 모두 적으세요.`);
-    if (c.topic !== null && !(typeof c.topic === "string" && Object.hasOwn(TOPICS, c.topic)))
+    if (c.topic !== null && !RULES[kind].topics.includes(c.topic as Topic))
       return fail(`제${i + 1}조의 종류를 확인하세요.`);
     if (/[{}]/.test(title) || /[{}]/.test(text.replace(TOKEN, "")))
       return fail(`제${i + 1}조: 중괄호는 {칸 이름}처럼 내용의 변동 칸에만 쓰세요.`);
@@ -188,7 +217,7 @@ export function parseContent(kind: Kind, input: unknown): Content {
     }
     return { topic: c.topic as Topic | null, title, text };
   });
-  for (const topic of Object.keys(TOPICS) as Topic[])
+  for (const topic of RULES[kind].topics)
     if (clauses.filter((c) => c.topic === topic).length !== 1)
       return fail(`꼭 있어야 하는 조항입니다: ${TOPICS[topic]}`);
   const unused = fields.find((f) => !used.has(f.name));

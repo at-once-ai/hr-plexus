@@ -16,7 +16,7 @@ export default async function EcontractLayout({ children }: { children: ReactNod
           <h1>전자계약</h1>
           <p className="muted">
             {shell.hr
-              ? "근로계약서를 쓰고 서명을 요청합니다. 회사 서명자, 직원 순서로 서명합니다."
+              ? "계약서를 쓰고 서명을 요청합니다. 회사 서명자, 직원 순서로 서명합니다."
               : "받은 계약서를 확인하고 서명합니다."}
           </p>
         </div>

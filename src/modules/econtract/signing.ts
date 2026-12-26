@@ -145,7 +145,8 @@ export class ContractSigning {
     return {
       ...contract,
       name,
-      snapshot,
+      // 원래 서식과 달라진 곳은 회사 서명자에게만 보인다(V4).
+      snapshot: contract.party === "company" ? snapshot : { ...snapshot, base: undefined },
       notice: NOTICE,
       // 상대방의 접속 정보는 보여 주지 않는다.
       signatures: signatures.map(({ signedAt, record }) => ({
