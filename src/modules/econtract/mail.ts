@@ -70,7 +70,7 @@ async function reserve(tx: Tx, id: string, resend: boolean): Promise<Attempt[]> 
   await lockTimeline(tx);
   if (resend) await requireResendable(tx, id);
   const result = await tx.execute(
-    sql`select revision, kind, party, email, company from app_econtract_mail_targets(${id}::uuid)`,
+    sql`select revision, kind, party, email, company from app_econtract_mail_targets(${id}::uuid) order by party`,
   );
   const found = result.rows as Target[];
   const attempts: Attempt[] = [];
