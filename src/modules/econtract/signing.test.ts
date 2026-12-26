@@ -1,7 +1,14 @@
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import type { Tx } from "@/db/client";
-import { disableUser, enableUser, recordAudit, removeRole } from "@/modules/auth";
+import {
+  applyTrustedBrowser,
+  disableUser,
+  enableUser,
+  recordAudit,
+  rememberBrowser,
+  removeRole,
+} from "@/modules/auth";
 import { auditLogs } from "@/modules/auth/schema";
 import { afterAuditWrite } from "@/test/audit-interleave";
 import { createTestDb } from "@/test/db";
@@ -123,16 +130,18 @@ it("동의·서명·비밀번호·휴대폰·인증 앱 번호가 모두 있어�
     [{ signature: null }, "INPUT"],
     [{ signature: { type: "typed", name: "다른 사람" } }, "INPUT"],
     [{ phoneCheck: false }, "INPUT"],
-    [{ code: null }, "INPUT"],
     [{ expectedRevision: 2 }, "CONFLICT"],
     [{ password: "wrong-pass-1" }, "WRONG_PASSWORD"],
     [{ code: "000" }, "SECOND_FACTOR_FAILED"],
   ] as const)
     await expect(c.company(over), JSON.stringify(over)).rejects.toMatchObject({ code });
+  // 번호를 넣은 지 10분이 지나면 새 번호 없이 서명할 수 없다.
+  c.advance(10 * 60);
+  for (const code of [null, "", 123456])
+    await expect(c.company({ code })).rejects.toMatchObject({ code: "INPUT" });
   expect(await c.signatures()).toEqual([]);
   const used = c.code();
   await c.company({ code: used });
-  // 로그인할 때 인증했어도 서명에는 새 번호가 필요하다.
   const next = await c.requested();
   await expect(c.company({ id: next, code: used })).rejects.toMatchObject({
     code: "SECOND_FACTOR_FAILED",
@@ -143,6 +152,26 @@ it("동의·서명·비밀번호·휴대폰·인증 앱 번호가 모두 있어�
   }
   vi.unstubAllEnvs();
   await c.employee();
+});
+
+it("번호를 넣은 로그인에서만 10분 동안 이어서 서명한다", async () => {
+  const c = await fresh();
+  c.advance(9 * 60);
+  // 다른 로그인이나 기억한 브라우저로는 이어지지 않는다.
+  const other = await c.open("exec");
+  const token = await c.exec.run((tx, s) => rememberBrowser(tx, s, c.now()));
+  await applyTrustedBrowser(t.db, other.session, token, { now: c.now() });
+  const input = c.input(c.id, { signature: DRAWN });
+  await expect(other.run((tx, s) => c.signing.sign(tx, s, input, c.client))).rejects.toMatchObject({
+    code: "INPUT",
+  });
+  // 비밀번호는 매번 확인한다.
+  await expect(c.company({ code: null, password: "wrong-pass-1" })).rejects.toMatchObject({
+    code: "WRONG_PASSWORD",
+  });
+  await c.company({ code: null });
+  const [round] = await c.as("hrAll", (tx) => c.signing.rounds(tx, c.id));
+  expect(round.signatures[0].checks.secondFactor).toBe(true);
 });
 
 it("2단계 인증을 등록하지 않은 회사 서명자는 서명할 수 없다", async () => {

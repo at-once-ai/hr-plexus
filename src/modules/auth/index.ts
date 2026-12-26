@@ -70,3 +70,9 @@ export {
   type Session,
   withSession,
 } from "./sessions";
+export {
+  applyTrustedBrowser,
+  forgetBrowsers,
+  rememberBrowser,
+  TRUST_DAYS,
+} from "./trusted-browsers";

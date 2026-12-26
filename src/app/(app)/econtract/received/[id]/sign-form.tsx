@@ -68,12 +68,15 @@ export function SignForm({
   revision,
   party,
   name,
+  recentFor,
   signable,
 }: {
   id: string;
   revision: number;
   party: Party;
   name: string;
+  // 인증 앱 번호를 다시 넣지 않아도 되는 남은 시간(ms). PC 시계가 틀려도 맞도록 서버가 계산한다.
+  recentFor: number | null;
   // 거절은 서명할 수 없는 상태에서도 할 수 있다.
   signable: boolean;
 }) {
@@ -107,6 +110,13 @@ export function SignForm({
   const [typed, setTyped] = useState("");
   const [phone, setPhone] = useState(false);
   const [reason, setReason] = useState("");
+  // 화면을 열어 둔 채 10분이 지나면 번호 칸을 다시 보여 준다.
+  const [recent, setRecent] = useState(recentFor !== null);
+  useEffect(() => {
+    if (recentFor === null) return;
+    const timer = setTimeout(() => setRecent(false), Math.max(0, recentFor));
+    return () => clearTimeout(timer);
+  }, [recentFor]);
   const signed = how === "typed" ? typed.trim() === name.trim() : drawnEnough(strokes);
   const waiting = [
     !agreed && "내용 확인과 동의",
@@ -135,7 +145,7 @@ export function SignForm({
                       how === "typed" ? { type: "typed", name: typed } : { type: "drawn", strokes },
                     password: String(data.get("password") ?? ""),
                     phoneCheck: phone ? "mock" : null,
-                    code: party === "company" ? String(data.get("code") ?? "") : null,
+                    code: party === "company" && !recent ? String(data.get("code") ?? "") : null,
                   });
                 } catch (error) {
                   // 번호는 한 번만 쓸 수 있어 비우고 다시 받는다.
@@ -216,7 +226,14 @@ export function SignForm({
                 required
               />
             </div>
-            {party === "company" && <CodeField id="sign-code" label="인증 앱의 새 6자리 번호" />}
+            {party === "company" &&
+              (recent ? (
+                <p className="hint">
+                  방금 인증 앱으로 확인해 번호를 다시 넣지 않아도 됩니다. 확인한 뒤 10분 동안입니다.
+                </p>
+              ) : (
+                <CodeField id="sign-code" label="인증 앱의 새 6자리 번호" />
+              ))}
             <div>
               <button
                 type="button"
