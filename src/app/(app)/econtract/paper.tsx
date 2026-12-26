@@ -1,4 +1,4 @@
-import { type Content, renderClauses } from "@/modules/econtract/client";
+import { type Changes, type Content, renderClauses } from "@/modules/econtract/client";
 
 // 계약서 본문. 채운 칸과 빈 칸을 구분해 보여 준다. 빈 칸은 색만으로 알리지 않고 글자로도 읽힌다.
 export function ContractPaper({
@@ -8,6 +8,7 @@ export function ContractPaper({
   marks = true,
   numbered = true,
   viewer,
+  changes,
 }: {
   title: string;
   content: Content;
@@ -17,6 +18,8 @@ export function ContractPaper({
   numbered?: boolean;
   // 본 사람과 시각. 화면을 찍어 옮기면 누가 봤는지 남는다(U3).
   viewer?: string;
+  // 이 계약에서 고친 조항. HR과 회사 서명자에게만 넘긴다.
+  changes?: Changes | null;
 }) {
   return (
     <article className="contract-paper">
@@ -24,7 +27,14 @@ export function ContractPaper({
       {renderClauses(content, values).map((clause, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: 조항은 순서로만 구분된다.
         <section key={i}>
-          <h4>{numbered ? `제${i + 1}조 (${clause.title})` : clause.title}</h4>
+          <h4>
+            {numbered ? `제${i + 1}조 (${clause.title})` : clause.title}
+            {changes?.clauses[i] && (
+              <span className="badge warning">
+                {changes.clauses[i] === "added" ? "추가한 조항" : "고친 조항"}
+              </span>
+            )}
+          </h4>
           <p className="helpdesk-text">
             {clause.parts.map((part, j) =>
               "text" in part ? (
@@ -47,6 +57,9 @@ export function ContractPaper({
           </p>
         </section>
       ))}
+      {changes && changes.removed.length > 0 && (
+        <p className="contract-removed">서식에서 뺀 조항: {changes.removed.join(", ")}</p>
+      )}
       {viewer && <p className="contract-viewer">열람 {viewer}</p>}
     </article>
   );

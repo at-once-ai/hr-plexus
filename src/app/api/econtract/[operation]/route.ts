@@ -26,8 +26,9 @@ const fields: Record<string, readonly string[]> = {
     "companySignerName",
     "template",
     "content",
+    "body",
   ],
-  revise: ["id", "expectedRevision", "content"],
+  revise: ["id", "expectedRevision", "content", "body"],
   cancel: ["id", "expectedRevision"],
   request: ["id", "expectedRevision", "days"],
   recall: ["id", "expectedRevision", "reason"],
@@ -87,9 +88,16 @@ export async function POST(
             companySignerName: input.companySignerName,
             template: input.template,
             content: input.content,
+            body: input.body,
           });
         case "revise":
-          return drafts.revise(tx, text("id"), number("expectedRevision"), input.content);
+          return drafts.revise(
+            tx,
+            text("id"),
+            number("expectedRevision"),
+            input.content,
+            input.body,
+          );
         case "cancel":
           await drafts.cancel(tx, text("id"), number("expectedRevision"));
           return { id: text("id") };

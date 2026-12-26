@@ -1234,6 +1234,14 @@ html {
   margin: 0;
   line-height: 1.9;
 }
+.contract-paper h4 > .badge {
+  margin-left: 8px;
+}
+.contract-paper > .contract-removed {
+  margin-top: 18px;
+  color: var(--warning);
+  font-size: 13px;
+}
 /* 긴 계약서를 내려도 본 사람이 계속 보이게 한다. */
 .contract-paper > .contract-viewer {
   position: sticky;

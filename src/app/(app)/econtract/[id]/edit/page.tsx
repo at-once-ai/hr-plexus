@@ -1,6 +1,6 @@
 import { SecondFactor } from "@/modules/auth";
 import { ContractDrafts } from "@/modules/econtract";
-import { isEditable, personLabel } from "@/modules/econtract/client";
+import { isEditable, personLabel, unpackBase } from "@/modules/econtract/client";
 import { loadShell } from "../../../shell";
 import { ContractEditor } from "../../editor";
 import { SecondFactorGate } from "../../second-factor";
@@ -33,6 +33,8 @@ export default async function EditContractPage({ params }: { params: Promise<{ i
   return (
     <ContractEditor
       template={{ ...snapshot.template, kind: snapshot.kind, content: snapshot.content }}
+      original={unpackBase(snapshot.content, snapshot.base)}
+      canSaveTemplate={shell.hrAll}
       system={snapshot.system}
       saved={{
         id: data.id,

@@ -5,7 +5,7 @@ import {
   companyTime,
   identityAvailable,
 } from "@/modules/econtract";
-import { isWaiting, PARTY_NAMES } from "@/modules/econtract/client";
+import { bodyChanges, isWaiting, PARTY_NAMES } from "@/modules/econtract/client";
 import { formatAt, loadShell } from "../../../shell";
 import { ContractHeading } from "../../[id]/heading";
 import { DocumentPanel } from "../../document-panel";
@@ -41,6 +41,7 @@ export default async function ReceivedContractPage({
   const { snapshot, party, turn } = data;
   const { system, values, template, content } = snapshot;
   const identity = identityAvailable();
+  const changes = bodyChanges(content, snapshot.base);
   const needsSetup = party === "company" && data.factor === "setup";
   return (
     <>
@@ -93,7 +94,21 @@ export default async function ReceivedContractPage({
         </p>
       )}
 
+      {changes && (
+        <p className="alert warning">
+          HR이 이 계약의 본문을 서식과 다르게 고쳤습니다. 아래에 표시된 조항을 꼭 확인하세요. 이
+          표시는 회사 서명자와 HR에게만 보입니다.
+          {changes.dropped.length > 0 && (
+            <>
+              {" "}
+              <strong>필수 조항에서 빼거나 이름을 바꾼 칸: {changes.dropped.join(", ")}.</strong> 그
+              내용이 본문이나 새 칸에 있는지 확인하세요.
+            </>
+          )}
+        </p>
+      )}
       <ContractPaper
+        changes={changes}
         title={template.name}
         content={content}
         values={{ ...system, ...values }}

@@ -1,3 +1,4 @@
+import type { Base } from "./body";
 import {
   type Clause,
   type Content,
@@ -14,6 +15,8 @@ export type Snapshot = Filled & {
   kind: Kind;
   template: { id: string | null; name: string; revision: number };
   content: Content;
+  // 이 계약에서 본문을 고쳤을 때만 있는 원래 서식의 조항(V4)
+  base?: Base;
   system: SystemValues;
   capturedOn: string;
   // PR #62 형식에서 옮긴 계약. 조항 번호 없이 항목과 값만 보여 준다.
