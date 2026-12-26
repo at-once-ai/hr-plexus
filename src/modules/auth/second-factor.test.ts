@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { PASSWORD } from "@/test/auth-fixture";
 import { createTestDb } from "@/test/db";
 import { setupSigning, totp } from "@/test/signing-fixture";
-import { listUsers, resetSecondFactor } from ".";
+import { changePassword, listUsers, resetSecondFactor } from ".";
 import { auditLogs, secondFactors, sessions, users } from "./schema";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
@@ -159,6 +159,34 @@ it("서명 때 틀린 비밀번호는 로그인 실패와 함께 세어 계정�
   });
   const [user] = await t.db.select().from(users).where(eq(users.id, c.users.hrAll));
   expect(user.lockedUntil?.getTime()).toBeGreaterThan(c.now().getTime());
+});
+
+it("비밀번호 변경에서 틀린 횟수도 함께 세고, 잠긴 동안은 맞는 비밀번호로도 바꿀 수 없다", async () => {
+  const c = await setupSigning(t.db);
+  const hr = await c.open("hr");
+  const change = (currentPassword: string) =>
+    changePassword(
+      t.db,
+      hr.session,
+      { currentPassword, newPassword: "new-pass-5678" },
+      { now: c.now() },
+    );
+  // 다른 화면에서 틀린 횟수와 이어진다.
+  for (let i = 0; i < 2; i++)
+    await expect(hr.run((tx, s) => c.factor.begin(tx, s, "wrong-pass-1"))).rejects.toThrow();
+  for (const code of ["WRONG_PASSWORD", "WRONG_PASSWORD", "ACCOUNT_LOCKED"])
+    await expect(change("wrong-pass-1")).rejects.toMatchObject({ code });
+  await expect(change(PASSWORD)).rejects.toMatchObject({ code: "ACCOUNT_LOCKED" });
+  await expect(c.open("hr")).rejects.toMatchObject({ code: "ACCOUNT_LOCKED" });
+  const logs = await t.db.select().from(auditLogs).where(eq(auditLogs.targetId, c.users.hrAll));
+  const count = (action: string) => logs.filter((l) => l.action === action).length;
+  // 잠긴 동안의 시도(비밀번호 변경 1번, 로그인 1번)도 남는다.
+  expect([count("password.change_fail"), count("login.locked")]).toEqual([3, 2]);
+  c.advance(15 * 60 + 1);
+  await change(PASSWORD);
+  const [user] = await t.db.select().from(users).where(eq(users.id, c.users.hrAll));
+  expect([user.failedAttempts, user.lockedUntil]).toEqual([0, null]);
+  await expect(c.open("hr")).rejects.toMatchObject({ code: "LOGIN_FAILED" });
 });
 
 it("키를 바꾸면 다음 인증 때 새 키로 다시 잠그고, 다른 계정의 비밀은 열리지 않는다", async () => {

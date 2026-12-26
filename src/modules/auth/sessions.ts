@@ -218,26 +218,27 @@ export async function changePassword(
   db: Db,
   session: Session,
   input: { currentPassword: string; newPassword: string },
+  opts: { now?: Date } = {},
 ): Promise<Session> {
-  if (passwordBytes(input.currentPassword) > LIMITS.passwordBytes) {
-    throw new AuthError("WRONG_PASSWORD", "지금 비밀번호가 맞지 않습니다.");
-  }
   const problem = passwordProblem(input.newPassword);
   if (problem) throw new AuthError("WEAK_PASSWORD", problem);
   if (input.newPassword === input.currentPassword) {
     throw new AuthError("SAME_PASSWORD", "지금과 다른 비밀번호를 입력하세요.");
   }
   const error = await withContext(db, session.tenantId, SYSTEM, async (tx) => {
-    const [user] = await tx.select().from(users).where(eq(users.id, session.userId));
-    if (!(await verifyPassword(input.currentPassword, user.passwordHash))) {
-      await recordAudit(tx, { action: "password.change_fail", actorUserId: user.id });
-      return new AuthError("WRONG_PASSWORD", "지금 비밀번호가 맞지 않습니다.");
-    }
+    const refused = await confirmPassword(
+      tx,
+      session,
+      input.currentPassword,
+      opts.now,
+      "password.change_fail",
+    );
+    if (refused) return refused;
     await tx
       .update(users)
       .set({ passwordHash: await hashPassword(input.newPassword), mustChangePassword: false })
-      .where(eq(users.id, user.id));
-    await recordAudit(tx, { action: "password.change", actorUserId: user.id });
+      .where(eq(users.id, session.userId));
+    await recordAudit(tx, { action: "password.change", actorUserId: session.userId });
     return null;
   });
   if (error) throw error;
@@ -251,8 +252,9 @@ export async function confirmPassword(
   session: Session,
   password: string,
   now: Date = new Date(),
+  failAction = "password.confirm_fail",
 ): Promise<AuthError | null> {
-  const wrong = () => new AuthError("WRONG_PASSWORD", "비밀번호가 맞지 않습니다.");
+  const wrong = () => new AuthError("WRONG_PASSWORD", "지금 비밀번호가 맞지 않습니다.");
   if (passwordBytes(password) > LIMITS.passwordBytes) return wrong();
   return asSystem(tx, async () => {
     const [user] = await tx.select().from(users).where(eq(users.id, session.userId)).for("update");
@@ -262,7 +264,15 @@ export async function confirmPassword(
         "ACCOUNT_LOCKED",
         `비밀번호를 ${MAX_FAILED_ATTEMPTS}번 잘못 입력해 잠겼습니다. ${LOCK_MINUTES}분 뒤 다시 시도하세요.`,
       );
-    if (user.lockedUntil && user.lockedUntil > now) return locked();
+    const entry = { actorUserId: user.id, targetType: "user", targetId: user.id };
+    if (user.lockedUntil && user.lockedUntil > now) {
+      await recordAudit(tx, {
+        ...entry,
+        action: "login.locked",
+        detail: { until: user.lockedUntil },
+      });
+      return locked();
+    }
     const correct = await verifyPassword(password, user.passwordHash);
     const failed = correct ? 0 : user.failedAttempts + 1;
     const lock = failed >= MAX_FAILED_ATTEMPTS;
@@ -275,10 +285,9 @@ export async function confirmPassword(
         })
         .where(eq(users.id, user.id));
     if (correct) return null;
-    const entry = { actorUserId: user.id, targetType: "user", targetId: user.id };
     await recordAudit(tx, {
       ...entry,
-      action: "password.confirm_fail",
+      action: failAction,
       detail: { failedAttempts: failed },
     });
     if (!lock) return wrong();
