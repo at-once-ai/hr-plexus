@@ -1,14 +1,16 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/db/client";
 import { PRIVATE_HEADERS, readJsonRequest } from "@/lib/json-request";
-import { AuthError, SecondFactor, withLiveSession } from "@/modules/auth";
+import { AuthError, SecondFactor, withLiveSession, withSession } from "@/modules/auth";
 import {
+  ContractDocuments,
   ContractDrafts,
   ContractError,
   ContractSigning,
   ContractTemplates,
   clientOf,
   contractViews,
+  notifyContract,
 } from "@/modules/econtract";
 import { SubscriptionError } from "@/modules/subscription";
 import { currentSession, sessionToken } from "../../../session";
@@ -33,9 +35,13 @@ const fields: Record<string, readonly string[]> = {
   "stop-template": ["id", "expectedRevision"],
   sign: ["id", "expectedRevision", "consent", "signature", "password", "phoneCheck", "code"],
   decline: ["id", "expectedRevision", "reason"],
+  resend: ["id"],
+  verify: ["hash"],
 };
+// 처리한 뒤 다음 사람에게 안내 메일을 보내는 업무
+const NOTIFIES = new Set(["request", "sign", "resend"]);
 // 2단계 인증을 묻지 않는 처리(T2·T3). 회사 서명은 서명할 때 새 번호를 따로 확인한다.
-const WITHOUT_SECOND_FACTOR = new Set(["employees", "signers", "sign", "decline"]);
+const WITHOUT_SECOND_FACTOR = new Set(["employees", "signers", "sign", "decline", "verify"]);
 const inputError = (message: string) => new ContractError("INPUT", message);
 const refuse = (error: string, status: number) =>
   NextResponse.json({ error }, { status, headers: PRIVATE_HEADERS });
@@ -108,6 +114,11 @@ export async function POST(
           );
         case "decline":
           return signing.decline(tx, text("id"), number("expectedRevision"), text("reason"));
+        case "resend":
+          // 보낼 수 있는지는 시도를 남기는 트랜잭션에서 함께 확인한다.
+          return { id: text("id") };
+        case "verify":
+          return new ContractDocuments().verify(tx, text("hash"));
         case "save-template":
           return templates.save(tx, {
             id: input.id === null ? null : text("id"),
@@ -124,6 +135,16 @@ export async function POST(
     });
     // 틀린 횟수를 커밋한 뒤 거절한다.
     if (result instanceof AuthError) throw result;
+    if (NOTIFIES.has(operation)) {
+      // 메일 결과는 업무 결과와 따로 알린다. 실패해도 이미 처리된 업무는 그대로다.
+      const mail = await notifyContract((fn) => withSession(getDb(), session, fn), text("id"), {
+        resend: operation === "resend",
+      });
+      return NextResponse.json(
+        { result: { ...(result as object), mail } },
+        { headers: PRIVATE_HEADERS },
+      );
+    }
     return NextResponse.json({ result }, { headers: PRIVATE_HEADERS });
   } catch (error) {
     const expected =

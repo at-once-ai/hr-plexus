@@ -1,8 +1,14 @@
 import { SecondFactor } from "@/modules/auth";
-import { ContractSigning, identityAvailable } from "@/modules/econtract";
+import {
+  ContractDocuments,
+  ContractSigning,
+  companyTime,
+  identityAvailable,
+} from "@/modules/econtract";
 import { isWaiting, PARTY_NAMES } from "@/modules/econtract/client";
 import { formatAt, loadShell } from "../../../shell";
 import { ContractHeading } from "../../[id]/heading";
+import { DocumentPanel } from "../../document-panel";
 import { ContractPaper } from "../../paper";
 import { SecondFactorGate } from "../../second-factor";
 import { SignatureView } from "../../signature-view";
@@ -23,6 +29,8 @@ export default async function ReceivedContractPage({
   const { data, error } = await contractView(shell.session, async (tx) => ({
     ...(await new ContractSigning().get(tx, id)),
     factor: await new SecondFactor().state(tx, shell.session),
+    document: await new ContractDocuments().info(tx, id),
+    at: await companyTime(tx),
   }));
   if (!data)
     return (
@@ -54,6 +62,13 @@ export default async function ReceivedContractPage({
           <strong>두 사람이 모두 서명했습니다.</strong> 완료된 계약은 바꿀 수 없습니다.
         </p>
       )}
+      {data.document && (
+        <DocumentPanel
+          id={data.id}
+          number={data.document.number}
+          reasonRequired={data.document.reasonRequired}
+        />
+      )}
       {data.status === "expired" && (
         <p className="alert warning">
           서명 기한({data.dueOn})이 지나 서명할 수 없습니다. 계속 진행하려면 HR 담당자에게 다시
@@ -61,7 +76,10 @@ export default async function ReceivedContractPage({
         </p>
       )}
       {data.status === "company_signed" && party === "company" && (
-        <p className="alert success">서명했습니다. 이제 직원이 {data.dueOn}까지 서명합니다.</p>
+        <p className="alert success">
+          서명했습니다. 이제 직원이 {data.dueOn}까지 서명합니다. 모두 서명하면 여기서 PDF를 받을 수
+          있습니다.
+        </p>
       )}
       {isWaiting(data.status) && !data.signersOk && (
         <p className="alert danger">
@@ -81,6 +99,7 @@ export default async function ReceivedContractPage({
         values={{ ...system, ...values }}
         marks={false}
         numbered={!snapshot.legacy}
+        viewer={`${shell.session.email} · ${data.at}`}
       />
 
       {data.signatures.length > 0 && (

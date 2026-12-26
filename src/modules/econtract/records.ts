@@ -1,0 +1,30 @@
+import { createHash } from "node:crypto";
+import type { Party, Signature } from "./signature";
+
+// 서명 기록의 형식과 암호화 주소. 서명과 완료 문서가 함께 쓴다.
+export type SignatureRecord = {
+  format: 1;
+  party: Party;
+  name: string;
+  signature: Signature;
+  // 서명한 판의 내용 해시. 두 사람이 같은 내용에 서명했는지 확인한다.
+  hash: string;
+  // 신뢰 프록시를 정하기 전에는 요청 머리글의 주소라 참고용이다.
+  ip: string | null;
+  browser: string;
+  checks: { password: true; phone: "mock"; secondFactor: boolean };
+};
+export const hashOf = (id: string, revision: number, snapshot: unknown) =>
+  createHash("sha256")
+    .update(JSON.stringify(["econtract-content-v1", id.toLowerCase(), revision, snapshot]))
+    .digest("hex");
+export const signatureAddress = (tenant: string, id: string, party: Party, revision: number) => ({
+  tenant,
+  document: `signature:${party}:${id}`,
+  revision,
+});
+export const closureAddress = (tenant: string, id: string, revision: number) => ({
+  tenant,
+  document: `closure:${id}`,
+  revision,
+});

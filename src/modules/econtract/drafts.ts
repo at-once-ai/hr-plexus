@@ -9,6 +9,7 @@ import { requireSubscribed } from "@/modules/subscription";
 import { isEditable } from "./client";
 import { missingFields, parseFilled } from "./content";
 import { seal, unseal } from "./crypto";
+import { requirePrintable } from "./pdf";
 import { contractDrafts, contractRequests, contractRevisions } from "./schema";
 import { readSnapshot, type Snapshot } from "./snapshot";
 import { ContractTemplates } from "./templates";
@@ -233,6 +234,7 @@ export class ContractDrafts {
     const missing = missingFields(snapshot.content, snapshot);
     if (missing.length)
       throw new ContractError("INPUT", `빠진 항목을 채운 뒤 요청하세요: ${missing.join(", ")}`);
+    await requirePrintable(snapshot);
     const due = await tx.execute(
       sql`select to_char(app_today() + ${days}::integer, 'YYYY-MM-DD') as due`,
     );

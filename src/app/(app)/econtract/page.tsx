@@ -3,6 +3,7 @@ import { hasOption } from "@/lib/input";
 import { contractViews } from "@/modules/econtract";
 import { personLabel, STATUS_NAMES, templateLabel } from "@/modules/econtract/client";
 import { loadShell } from "../shell";
+import { VerifyPdf } from "./document-panel";
 import { StatusBadge } from "./status";
 import { contractView, PRIVATE_META } from "./view";
 
@@ -110,6 +111,7 @@ export default async function ContractsPage({
         {data.page > 1 && <a href={link(data.page - 1)}>← 이전</a>}
         {data.more && <a href={link(data.page + 1)}>다음 →</a>}
       </nav>
+      <VerifyPdf />
     </>
   );
 }

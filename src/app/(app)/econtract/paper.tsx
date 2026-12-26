@@ -7,6 +7,7 @@ export function ContractPaper({
   values,
   marks = true,
   numbered = true,
+  viewer,
 }: {
   title: string;
   content: Content;
@@ -14,6 +15,8 @@ export function ContractPaper({
   // 칸 표시. 요청한 뒤의 계약서에는 하지 않는다.
   marks?: boolean;
   numbered?: boolean;
+  // 본 사람과 시각. 화면을 찍어 옮기면 누가 봤는지 남는다(U3).
+  viewer?: string;
 }) {
   return (
     <article className="contract-paper">
@@ -44,6 +47,7 @@ export function ContractPaper({
           </p>
         </section>
       ))}
+      {viewer && <p className="contract-viewer">열람 {viewer}</p>}
     </article>
   );
 }

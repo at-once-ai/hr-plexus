@@ -4,6 +4,7 @@ const stubs = vi.hoisted(() => ({
   session: vi.fn(),
   live: vi.fn(),
   factor: vi.fn(),
+  notify: vi.fn(),
   act: vi.fn(),
 }));
 vi.mock("@/db/client", () => ({ getDb: () => ({}) }));
@@ -40,6 +41,10 @@ vi.mock("@/modules/econtract", async (importOriginal) => {
       save = record("save");
       stop = record("stop");
     },
+    ContractDocuments: class {
+      verify = record("verify");
+    },
+    notifyContract: stubs.notify,
     contractViews: { employees: record("employees"), signers: record("signers") },
   };
 });
@@ -68,6 +73,7 @@ beforeEach(() => {
   stubs.session.mockResolvedValue({ userId: "synthetic", mustChangePassword: false });
   stubs.live.mockImplementation(async (_db, _token, fn) => fn({}, { userId: "synthetic" }));
   stubs.act.mockResolvedValue({ id: "합성" });
+  stubs.notify.mockResolvedValue("mocked");
 });
 
 test("정해진 항목만 업무로 넘기고 응답을 저장하지 않게 한다", async () => {
@@ -131,6 +137,7 @@ test("쓰기는 2단계 인증 전에 거부하고, 검색·서명·거절만 �
     ["recall", { ...id, reason: "합성" }],
     ["save-template", id],
     ["stop-template", id],
+    ["resend", { id: "x" }],
   ] as const) {
     const refused = await call(operation, input);
     expect([refused.status, await refused.json()], operation).toEqual([
@@ -144,9 +151,36 @@ test("쓰기는 2단계 인증 전에 거부하고, 검색·서명·거절만 �
     ["signers", { query: "합성" }],
     ["sign", SIGN],
     ["decline", { ...id, reason: "합성" }],
+    ["verify", { hash: "0".repeat(64) }],
   ] as const)
     expect((await call(operation, input)).status, operation).toBe(200);
   stubs.factor.mockReset();
+});
+
+test("요청·서명·다시 보내기 뒤에만 메일을 보내고, 메일이 실패해도 업무 결과는 성공이다", async () => {
+  stubs.notify.mockResolvedValue("failed");
+  for (const [operation, input] of [
+    ["request", { id: "x", expectedRevision: 1, days: 7 }],
+    ["sign", SIGN],
+    ["resend", { id: "x" }],
+  ] as const) {
+    const response = await call(operation, input);
+    expect([response.status, (await response.json()).result.mail], operation).toEqual([
+      200,
+      "failed",
+    ]);
+    expect(stubs.notify).toHaveBeenLastCalledWith(expect.any(Function), "x", {
+      resend: operation === "resend",
+    });
+  }
+  expect(stubs.notify).toHaveBeenCalledTimes(3);
+  await call("decline", { id: "x", expectedRevision: 1, reason: "합성" });
+  await call("verify", { hash: "0".repeat(64) });
+  stubs.act.mockRejectedValueOnce(new ContractError("CONFLICT", "합성 거절"));
+  expect((await call("sign", SIGN)).status).toBe(400);
+  expect(stubs.notify).toHaveBeenCalledTimes(3);
+  stubs.notify.mockRejectedValueOnce(new ContractError("CONFLICT", "방금 시도함"));
+  expect((await call("resend", { id: "x" })).status).toBe(400);
 });
 
 test("인증 실패를 돌려받으면 커밋이 끝난 뒤 거절한다", async () => {
