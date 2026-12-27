@@ -1283,6 +1283,16 @@ html {
 .contract-templates {
   margin-top: 12px;
 }
+/* 메뉴 없이 외부인에게 보이는 화면 */
+.sign-page {
+  max-width: 960px;
+  padding: 28px 16px 48px;
+}
+.external-form {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 16px;
+}
 .workspace-actions {
   display: flex;
   flex-wrap: wrap;

@@ -151,7 +151,7 @@ it("목록은 상태와 이름·사번으로 거르고 20건씩 나눈다", asyn
   });
   expect(Object.keys(row)).not.toContain("employeeUserId");
   expect((await list({ query: "나영" })).rows).toHaveLength(1);
-  expect((await list({ query: row.empNo })).rows).toHaveLength(1);
+  expect((await list({ query: row.empNo ?? "" })).rows).toHaveLength(1);
   expect((await list({ query: "없는 사람" })).rows).toEqual([]);
   expect((await list({ status: "requested" })).rows).toEqual([]);
   expect((await list({ status: "draft" })).rows).toHaveLength(1);

@@ -3,37 +3,9 @@
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
 import { REASON_MAX } from "@/modules/econtract/client";
-import { ApiFailure, useTask } from "../client-task";
+import { useTask } from "../client-task";
 import { contractApi } from "./api";
-
-const LOST = "내려받지 못했습니다. 잠시 뒤 다시 시도하세요.";
-async function download(id: string, reason: string | null, fallback: string) {
-  let response: Response;
-  try {
-    response = await fetch("/api/econtract/document/download", {
-      method: "POST",
-      credentials: "same-origin",
-      cache: "no-store",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, reason }),
-    });
-  } catch {
-    throw new Error(LOST);
-  }
-  if (!response.ok) {
-    const { error } = (await response.json().catch(() => ({}))) as { error?: string };
-    throw new ApiFailure(error ?? LOST, response.status);
-  }
-  const name = /filename="([A-Z0-9-]+\.pdf)"/.exec(
-    response.headers.get("content-disposition") ?? "",
-  )?.[1];
-  const url = URL.createObjectURL(await response.blob());
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name ?? fallback;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+import { downloadPdf } from "./download";
 
 // 완료 계약서 내려받기. 받을 때마다 받은 사람과 시각이 PDF에 들어간다.
 export function DocumentPanel({
@@ -54,12 +26,16 @@ export function DocumentPanel({
       <h3 id="document-title">완료 계약서</h3>
       {number && <p>문서번호 {number}</p>}
       <form
+        method="post"
         className="form"
         onSubmit={(event) => {
           event.preventDefault();
           setNews("");
           void run(async () => {
-            await download(id, reasonRequired ? reason : null, "econtract.pdf");
+            await downloadPdf("/api/econtract/document/download", {
+              id,
+              reason: reasonRequired ? reason : null,
+            });
             setNews("내려받았습니다. 받은 기록이 남았습니다.");
             router.refresh();
           });
@@ -125,7 +101,7 @@ export function VerifyPdf() {
   return (
     <details className="workspace-help">
       <summary>가지고 있는 PDF가 앱의 문서와 같은지 확인</summary>
-      <form className="form" onSubmit={submit}>
+      <form method="post" className="form" onSubmit={submit}>
         <div className="field">
           <label htmlFor="verify-pdf">계약서 PDF</label>
           <input id="verify-pdf" name="pdf" type="file" accept="application/pdf" required />

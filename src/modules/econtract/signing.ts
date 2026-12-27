@@ -20,7 +20,7 @@ import { ContractDocuments } from "./documents";
 import { closureAddress, hashOf, type SignatureRecord, signatureAddress } from "./records";
 import { contractClosures, contractRequests, contractSignatures } from "./schema";
 import { type Party, parseReason, parseSignature, type Signature } from "./signature";
-import { readSnapshot, type Snapshot } from "./snapshot";
+import { counterpartName, readSnapshot, type Snapshot } from "./snapshot";
 import { ContractError, expectedRevision, NOTICE, UUID } from "./terms";
 
 // 휴대폰 본인인증을 쓸 수 있는지. 지금은 시험용뿐이라 운영에서는 항상 거짓이다.
@@ -98,7 +98,7 @@ type BatchDocument = {
 async function received(tx: Tx, id: string | null, page: number) {
   const result = await tx.execute(
     sql`select id, employee_name as "employeeName", template, status, revision, party,
-      requested_on as "requestedOn", due_on as "dueOn", turn, signers_ok as "signersOk"
+      requested_on as "requestedOn", due_on as "dueOn", turn, signers_ok as "signersOk", external
       from app_econtract_received(${id}::uuid, ${SIZE + 1}, ${(page - 1) * SIZE})`,
   );
   return result.rows as ReceivedContract[];
@@ -109,13 +109,18 @@ const signed = (
   name: string,
   signature: Signature,
   client: Client,
+  checks: SignatureRecord["checks"] = {
+    password: true,
+    phone: "mock",
+    secondFactor: party === "company",
+  },
 ): Omit<SignatureRecord, "hash"> => ({
   format: 1,
   party,
   name,
   signature,
   ...client,
-  checks: { password: true, phone: "mock", secondFactor: party === "company" },
+  checks,
 });
 const signAudit = (id: string, revision: number, party: Party, batch?: string) => ({
   action: "econtract.sign",
@@ -175,7 +180,8 @@ export class ContractSigning {
       snapshot,
       signatures,
       hash: hashOf(contract.id, contract.revision, stored),
-      name: snapshot.system[contract.party === "company" ? "회사 서명자" : "직원 이름"],
+      name:
+        contract.party === "company" ? snapshot.system["회사 서명자"] : counterpartName(snapshot),
     };
   }
 
@@ -213,25 +219,54 @@ export class ContractSigning {
     } & SignInput,
     client: Client,
   ): Promise<AuthError | { id: string; completed: boolean }> {
+    return this.finish(tx, input, async ({ contract: { party }, name }) => {
+      const signature = await this.confirm(tx, session, party, name, input);
+      return "type" in signature ? signed(party, name, signature, client) : signature;
+    });
+  }
+
+  // 외부인의 서명. 비밀번호와 로그인이 없어 서명 직전에 본인 확인을 다시 한다(W6). check가 틀리면 까닭을 값으로 돌려준다.
+  async signExternal(
+    tx: Tx,
+    input: { id: string; expectedRevision: number; consent: unknown; signature: unknown },
+    client: Client,
+    check: (snapshot: Snapshot) => Promise<ContractError | null>,
+  ) {
+    return this.finish(tx, input, async ({ contract, snapshot, name }) => {
+      if (!contract.external || contract.party !== "employee") throw unavailable();
+      const signature = this.agreed(input, name);
+      const checks = { password: false, phone: "mock", secondFactor: false, link: true } as const;
+      return (await check(snapshot)) ?? signed("employee", name, signature, client, checks);
+    });
+  }
+
+  // 차례와 내용을 확인하고, 본인 확인을 통과하면 서명을 저장한다.
+  private async finish<E extends Error>(
+    tx: Tx,
+    input: { id: string; expectedRevision: number },
+    confirm: (
+      opened: Awaited<ReturnType<ContractSigning["open"]>>,
+    ) => Promise<E | Omit<SignatureRecord, "hash">>,
+  ): Promise<E | { id: string; completed: boolean }> {
     await lockTimeline(tx);
     expectedRevision(input.expectedRevision);
-    const { tenant, contract, signatures, hash, name } = await this.open(tx, input.id);
+    const opened = await this.open(tx, input.id);
+    const { tenant, contract, signatures, hash } = opened;
     const { id, revision, party } = contract;
     if (revision !== input.expectedRevision || !contract.turn) throw conflict();
     if (!contract.signersOk)
       throw new ContractError(
         "CONFLICT",
-        "회사 서명자나 직원의 계정을 쓸 수 없어 서명할 수 없습니다. HR 담당자에게 알려 주세요.",
+        "서명자의 계정을 쓸 수 없어 서명할 수 없습니다. 회사의 HR 담당자에게 알려 주세요.",
       );
     // 앞사람이 서명한 내용과 다르면 서명을 받지 않는다.
     if (signatures.some((s) => s.record.hash !== hash))
       throw new ContractError(
         "CONFLICT",
-        "앞서 서명한 내용과 달라 서명할 수 없습니다. HR 담당자에게 알려 주세요.",
+        "앞서 서명한 내용과 달라 서명할 수 없습니다. 회사의 HR 담당자에게 알려 주세요.",
       );
-    const signature = await this.confirm(tx, session, party, name, input);
-    if (!("type" in signature)) return signature;
-    const record = signed(party, name, signature, client);
+    const record = await confirm(opened);
+    if (record instanceof Error) return record;
     await tx.transaction(async (sp) => {
       await this.store(sp, tenant, id, revision, { ...record, hash });
       await recordAudit(sp, signAudit(id, revision, party));
@@ -239,6 +274,15 @@ export class ContractSigning {
     // 마지막 서명과 함께 완료 PDF를 만든다. 만들지 못하면 서명도 되돌아간다(S10).
     if (party === "employee") await new ContractDocuments(this.keys).create(tx, id);
     return { id, completed: party === "employee" };
+  }
+
+  private agreed(input: { consent: unknown; signature: unknown }, name: string) {
+    if (input.consent !== true)
+      throw new ContractError("INPUT", "내용을 확인하고 서명에 동의해 주세요.");
+    const signature = parseSignature(input.signature, name);
+    if (!identityAvailable())
+      throw new ContractError("CONFLICT", "휴대폰 본인인증을 쓸 수 없어 서명할 수 없습니다.");
+    return signature;
   }
 
   // 동의·서명·본인 확인. 인증이 틀리면 AuthError를 돌려주고, 맞으면 서명을 돌려준다.
@@ -249,11 +293,7 @@ export class ContractSigning {
     name: string,
     input: SignInput,
   ): Promise<AuthError | Signature> {
-    if (input.consent !== true)
-      throw new ContractError("INPUT", "내용을 확인하고 서명에 동의해 주세요.");
-    const signature = parseSignature(input.signature, name);
-    if (!identityAvailable())
-      throw new ContractError("CONFLICT", "휴대폰 본인인증을 쓸 수 없어 서명할 수 없습니다.");
+    const signature = this.agreed(input, name);
     if (input.phoneCheck !== "mock")
       throw new ContractError("INPUT", "시험용 휴대폰 인증을 먼저 하세요.");
     // 회사 서명은 번호를 새로 넣거나, 이 로그인에서 넣은 지 10분 안이어야 한다.

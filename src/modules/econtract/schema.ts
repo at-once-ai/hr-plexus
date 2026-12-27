@@ -13,12 +13,13 @@ import type { StoredStatus } from "./client";
 import type { Envelope } from "./crypto";
 import type { Party } from "./signature";
 
-// 고객사 포함 외래키·불변 이력·RLS는0036·0041~0046에서 정의한다.
+// 고객사 포함 외래키·불변 이력·RLS는0036·0041~0047에서 정의한다.
 export const contractDrafts = pgTable("econtract_drafts", {
   id: uuid("id").primaryKey(),
   tenantId: tenantId(),
-  employeeId: uuid("employee_id").notNull(),
-  employeeUserId: uuid("employee_user_id").notNull(),
+  // 외부인과의 계약이면 둘 다 비어 있다.
+  employeeId: uuid("employee_id"),
+  employeeUserId: uuid("employee_user_id"),
   companySignerId: uuid("company_signer_id").notNull(),
   // 사원과 연결되지 않은 서명자일 때만 있다.
   companySignerName: text("company_signer_name"),
@@ -37,6 +38,8 @@ export const contractRevisions = pgTable(
     documentId: uuid("document_id").notNull(),
     revision: integer("revision").notNull(),
     sealed: jsonb("sealed").$type<Envelope>().notNull(),
+    // 목록에 보일 외부인 이름
+    externalName: text("external_name"),
     writeTransactionId: text("write_transaction_id"),
     createdBy: uuid("created_by").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -65,7 +68,8 @@ export const contractSignatures = pgTable(
     documentId: uuid("document_id").notNull(),
     revision: integer("revision").notNull(),
     party: text("party").$type<Party>().notNull(),
-    signerId: uuid("signer_id").notNull(),
+    // 외부인의 서명이면 비어 있다.
+    signerId: uuid("signer_id"),
     sealed: jsonb("sealed").$type<Envelope>().notNull(),
     signedAt: timestamp("signed_at", { withTimezone: true }).notNull().defaultNow(),
     writeTransactionId: text("write_transaction_id"),
@@ -79,7 +83,7 @@ export const contractClosures = pgTable(
     documentId: uuid("document_id").notNull(),
     revision: integer("revision").notNull(),
     kind: text("kind").$type<"declined" | "recalled">().notNull(),
-    closedBy: uuid("closed_by").notNull(),
+    closedBy: uuid("closed_by"),
     sealed: jsonb("sealed").$type<Envelope>().notNull(),
     closedAt: timestamp("closed_at", { withTimezone: true }).notNull().defaultNow(),
     writeTransactionId: text("write_transaction_id"),
@@ -92,7 +96,7 @@ export const contractDownloads = pgTable("econtract_downloads", {
   id: uuid("id").primaryKey(),
   tenantId: tenantId(),
   documentId: uuid("document_id").notNull(),
-  userId: uuid("user_id").notNull(),
+  userId: uuid("user_id"),
   copyHash: text("copy_hash").notNull(),
   // HR이 직원 대신 받을 때만 있는 사유
   sealed: jsonb("sealed").$type<Envelope>(),
@@ -107,7 +111,7 @@ export const contractDeliveries = pgTable("econtract_deliveries", {
   kind: text("kind").$type<"turn" | "completed">().notNull(),
   party: text("party").$type<Party>().notNull(),
   status: text("status").$type<"pending" | "mocked" | "sent" | "failed">().notNull(),
-  attemptedBy: uuid("attempted_by").notNull(),
+  attemptedBy: uuid("attempted_by"),
   attemptedAt: timestamp("attempted_at", { withTimezone: true }).notNull().defaultNow(),
 });
 // 일괄 등록 한 번. 계약과 같은 트랜잭션에서만 만들어진다.

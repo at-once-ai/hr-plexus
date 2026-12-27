@@ -4,9 +4,14 @@ import {
   ContractDrafts,
   ContractSigning,
   companyTime,
+  contractViews,
+  testLinkAvailable,
 } from "@/modules/econtract";
 import {
   bodyChanges,
+  counterpart,
+  externalLabel,
+  externalListName,
   isEditable,
   isWaiting,
   personLabel,
@@ -21,6 +26,7 @@ import { StatusBadge } from "../status";
 import { contractView, PRIVATE_META } from "../view";
 import { DraftActions, RecallAction } from "./actions";
 import { Deliveries } from "./deliveries";
+import { ExternalPanel } from "./external-panel";
 import { ContractHeading } from "./heading";
 import { ContractRounds } from "./rounds";
 
@@ -36,6 +42,7 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
     rounds: await new ContractSigning().rounds(tx, id),
     factor: await new SecondFactor().state(tx, shell.session),
     document: await new ContractDocuments().info(tx, id),
+    link: await contractViews.link(tx, id),
     history: await new ContractDocuments().history(tx, id),
     at: await companyTime(tx),
   }));
@@ -47,7 +54,11 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
     );
   const { summary, snapshot, missing } = data;
   const { system, content, values, template } = snapshot;
-  const employee = personLabel(system["직원 이름"], system.사번);
+  const { external } = snapshot;
+  const outside = Boolean(external);
+  const employee = external
+    ? externalListName(external)
+    : personLabel(system["직원 이름"], system.사번);
   // 계약서 본문과 같은 이름을 보여 준다. 예전 형식에는 이름이 없어 현재 이름을 쓴다.
   const signer = personLabel(system["회사 서명자"] || summary.signerName, summary.signerEmpNo);
   const signable = summary.partiesOk && Boolean(signer);
@@ -56,7 +67,10 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
   return (
     <>
       <div className="workspace-section-head">
-        <ContractHeading title={`${system["직원 이름"]} ${template.name}`} status={data.status}>
+        <ContractHeading
+          title={`${external ? externalLabel(external) : system["직원 이름"]} ${template.name}`}
+          status={data.status}
+        >
           <StatusBadge contract={summary} /> <span className="muted">{data.revision}판</span>
         </ContractHeading>
         <a href="/econtract">계약 목록</a>
@@ -100,7 +114,9 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
       {(isEditable(data.status) || isWaiting(data.status)) && !signable && (
         <p className="alert danger">
           {signer
-            ? "직원이나 회사 서명자가 퇴사했거나 계정을 쓸 수 없습니다."
+            ? outside
+              ? "회사 서명자가 퇴사했거나 계정을 쓸 수 없습니다."
+              : "직원이나 회사 서명자가 퇴사했거나 계정을 쓸 수 없습니다."
             : "회사 서명자의 이름이 없는 예전 계약입니다."}
           {data.status === "draft"
             ? " 이 초안을 취소하고 새로 작성하세요."
@@ -128,13 +144,32 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
         revision={data.currentRevision}
         status={data.status}
         timezone={shell.timezone}
+        external={outside}
       />
+      {external && (
+        <ExternalPanel
+          id={data.id}
+          external={external}
+          link={
+            data.link && {
+              locked: data.link.locked,
+              issuedAt: formatAt(data.link.issuedAt, shell.timezone),
+            }
+          }
+          testable={
+            testLinkAvailable() &&
+            data.factor === "ready" &&
+            (data.status === "completed" || data.status === "company_signed")
+          }
+        />
+      )}
       {(data.history.deliveries.length > 0 ||
         isWaiting(data.status) ||
         data.status === "completed") && (
         <Deliveries
           id={data.id}
           batchId={data.batchId}
+          external={outside}
           rows={data.history.deliveries.map((d) => ({ ...d, at: formatAt(d.at, shell.timezone) }))}
           sendable={
             data.factor === "ready" &&
@@ -153,15 +188,16 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
             </dd>
           </div>
           <div>
-            <dt>직원 (나중에 서명)</dt>
+            <dt>{counterpart(outside)} (나중에 서명)</dt>
             <dd>
-              {employee} · {system.소속}
+              {employee}
+              {!outside && ` · ${system.소속}`}
             </dd>
           </div>
         </dl>
         <p className="hint">
-          회사명과 직원의 이름·소속은 초안을 만든 {snapshot.capturedOn} 기준입니다. 서식을 고쳐도 이
-          계약의 본문은 바뀌지 않습니다.
+          {outside ? "회사명은" : "회사명과 직원의 이름·소속은"} 초안을 만든 {snapshot.capturedOn}{" "}
+          기준입니다. 서식을 고쳐도 이 계약의 본문은 바뀌지 않습니다.
         </p>
       </section>
       {changes && (
@@ -204,6 +240,7 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
           signer={signer}
           today={data.today}
           dropped={changes?.dropped ?? []}
+          external={outside}
         />
       )}
     </>

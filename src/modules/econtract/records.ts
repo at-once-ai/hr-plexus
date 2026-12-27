@@ -12,7 +12,8 @@ export type SignatureRecord = {
   // 신뢰 프록시를 정하기 전에는 요청 머리글의 주소라 참고용이다.
   ip: string | null;
   browser: string;
-  checks: { password: true; phone: "mock"; secondFactor: boolean };
+  // 외부인은 비밀번호 대신 메일 링크로 들어온다.
+  checks: { password: boolean; phone: "mock"; secondFactor: boolean; link?: true };
   // 공통 본문과 변동 내용 표를 보고 한 번에 서명한 묶음(X16)
   batch?: string;
 };

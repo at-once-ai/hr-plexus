@@ -16,8 +16,9 @@ import {
   setTextMatrix,
   showText,
 } from "pdf-lib";
+import { partyName } from "./client";
 import { renderClauses } from "./content";
-import { PAD, PARTY_NAMES, type Party, type Signature, strokePath } from "./signature";
+import { PAD, type Party, type Signature, strokePath } from "./signature";
 import type { Snapshot } from "./snapshot";
 import { ContractError } from "./terms";
 
@@ -30,6 +31,8 @@ export type SignedParty = {
   browser: string;
   ip: string | null;
   secondFactor: boolean;
+  // 회사 계정 없이 메일 링크로 서명한 외부인인지
+  link?: true;
   // 공통 본문과 변동 내용 표를 보고 여러 계약에 한 번에 서명했는지
   batch?: boolean;
 };
@@ -209,13 +212,16 @@ export async function contractPdf(input: {
     write(text, { gap: 9 });
   }
 
+  const external = Boolean(snapshot.external);
   room(40);
   y -= 6;
   write("서명", { size: 13, gap: 4 });
   for (const s of signatures) {
     // 긴 직함이 여러 줄이어도 이름과 서명이 다른 쪽으로 갈라지지 않게 한다.
     room(240);
-    write(`${PARTY_NAMES[s.party]} · ${s.title ? `${s.title} ` : ""}${s.name}`, { size: 11.5 });
+    write(`${partyName(s.party, external)} · ${s.title ? `${s.title} ` : ""}${s.name}`, {
+      size: 11.5,
+    });
     write(`${s.at} (회사 시간)`, { size: 9, color: SOFT, gap: 2 });
     if (s.signature.type === "typed") write(s.signature.name, { size: 20, gap: 8 });
     else {
@@ -237,8 +243,12 @@ export async function contractPdf(input: {
   write("서명 기록", { size: 13, gap: 4 });
   for (const s of signatures) {
     room(70);
-    write(`${PARTY_NAMES[s.party]} ${s.name}`, { size: 10 });
-    const checks = ["비밀번호", "시험용 휴대폰 인증", ...(s.secondFactor ? ["인증 앱 번호"] : [])];
+    write(`${partyName(s.party, external)} ${s.name}`, { size: 10 });
+    const checks = [
+      s.link ? "메일 링크" : "비밀번호",
+      s.link ? "시험용 본인 확인(이름·휴대폰 번호 대조)" : "시험용 휴대폰 인증",
+      ...(s.secondFactor ? ["인증 앱 번호"] : []),
+    ];
     for (const row of [
       `서명 시각: ${s.at} (회사 시간)`,
       `확인 방법: ${checks.join(", ")}`,

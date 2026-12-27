@@ -129,7 +129,14 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
             {data.rows.map((r) => (
               <tr key={r.id}>
                 <td className="nowrap">{formatAt(r.at, timezone)}</td>
-                <td>{r.actorEmail ?? <span className="muted">시스템·운영사</span>}</td>
+                <td>
+                  {r.actorEmail ?? (
+                    <span className="muted">
+                      {/* 계정 없이 계약을 처리하는 것은 메일 링크로 들어온 상대방뿐이다. */}
+                      {r.action.startsWith("econtract.") ? "계약 상대방(외부인)" : "시스템·운영사"}
+                    </span>
+                  )}
+                </td>
                 <td className="nowrap">{auditLabel(r.action)}</td>
                 <td className="muted">
                   {auditTargetLabel(r.targetType)}

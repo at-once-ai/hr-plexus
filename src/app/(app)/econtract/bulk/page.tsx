@@ -1,6 +1,6 @@
 import { SecondFactor } from "@/modules/auth";
 import { ContractTemplates, contractBatchViews } from "@/modules/econtract";
-import { templateLabel } from "@/modules/econtract/client";
+import { isExternalKind, templateLabel } from "@/modules/econtract/client";
 import { loadShell } from "../../shell";
 import { SecondFactorGate } from "../second-factor";
 import { TemplateList } from "../template-list";
@@ -30,6 +30,13 @@ export default async function BulkPage({
     return (
       <p className="alert danger">
         {error} <a href="/econtract/bulk">서식 고르기</a>
+      </p>
+    );
+  if (data.template && isExternalKind(data.template.kind))
+    return (
+      <p className="alert">
+        외부인과의 계약은 한 건씩 씁니다.{" "}
+        <a href={`/econtract/new?template=${ref}`}>이 서식으로 한 건 쓰기</a>
       </p>
     );
   if (data.template && data.factor !== "ready")
@@ -66,6 +73,7 @@ export default async function BulkPage({
         rows={data.list}
         href={(ref) => `/econtract/bulk?template=${ref}`}
         action="이 서식으로 등록"
+        internal
       />
     </>
   );

@@ -8,8 +8,16 @@ import { employeeAsOf, getTenant } from "@/modules/core-hr";
 import { requireSubscribed } from "@/modules/subscription";
 import { type Original, packBase, unpackBase } from "./body";
 import { isEditable } from "./client";
-import { type Kind, missingFields, parseContent, parseFilled } from "./content";
+import {
+  allowsExternal,
+  isExternalKind,
+  type Kind,
+  missingFields,
+  parseContent,
+  parseFilled,
+} from "./content";
 import { seal, unseal } from "./crypto";
+import { type External, externalListName, externalSystem, parseExternal } from "./external-party";
 import { requirePrintable } from "./pdf";
 import { contractDrafts, contractRequests, contractRevisions } from "./schema";
 import { readSnapshot, type Snapshot } from "./snapshot";
@@ -34,10 +42,15 @@ export async function contractActor(tx: Tx) {
   if (!row.ok) throw unavailable();
   return row;
 }
-async function parties(tx: Tx, employee: string, employeeUser: string, companySigner: string) {
-  if (
-    ![employee, employeeUser, companySigner].every((id) => typeof id === "string" && UUID.test(id))
-  )
+async function parties(
+  tx: Tx,
+  employee: string | null,
+  employeeUser: string | null,
+  companySigner: string,
+) {
+  // 외부인과의 계약은 직원 둘이 모두 비어 있다.
+  const ids = employee === null && employeeUser === null ? [] : [employee, employeeUser];
+  if (![...ids, companySigner].every((id) => typeof id === "string" && UUID.test(id)))
     throw unavailable();
   const result = await tx.execute(
     sql`select app_econtract_parties(${employee}::uuid, ${employeeUser}::uuid, ${companySigner}::uuid) as ok`,
@@ -55,6 +68,30 @@ export async function companySigner(tx: Tx, id: string, input: unknown) {
   if (!typed || typed.length > 80 || /\p{Cc}/u.test(typed))
     throw new ContractError("INPUT", "회사 서명자의 이름을 80자 이내로 입력하세요.");
   return { name: typed, typed };
+}
+function requireSide(kind: Kind, external?: External) {
+  // 임원임용계약서 본문에는 법인의 상호와 사업자 정보를 넣을 자리가 없다.
+  if (external?.type === "company" && !isExternalKind(kind))
+    throw new ContractError("INPUT", "이 서식은 개인과만 쓸 수 있습니다.");
+  if (external ? !allowsExternal(kind) : isExternalKind(kind))
+    throw new ContractError(
+      "INPUT",
+      external
+        ? "이 서식은 회사 계정이 있는 직원과만 쓸 수 있습니다."
+        : "이 서식은 회사 계정이 없는 외부인과만 쓸 수 있습니다.",
+    );
+}
+async function employeeSystem(tx: Tx, id: string, date: string, company: string, signer: string) {
+  const employee = await employeeAsOf(tx, id, date);
+  if (!employee || employee.status === "terminated") throw unavailable();
+  return {
+    회사명: company,
+    "직원 이름": employee.name,
+    사번: employee.empNo,
+    소속: employee.org?.name ?? "소속 없음",
+    입사일: employee.hireDate,
+    "회사 서명자": signer,
+  };
 }
 // 이 계약에서만 쓰는 본문. 서식과 같은 규칙으로 확인하고 원래 조항과 달라진 곳을 함께 남긴다.
 function editedBody(kind: Kind, original: Original, input: unknown) {
@@ -94,8 +131,10 @@ export class ContractDrafts {
   async create(
     tx: Tx,
     input: {
-      employeeId: string;
-      employeeUserId: string;
+      employeeId?: string | null;
+      employeeUserId?: string | null;
+      // 회사 계정이 없는 상대방. 있으면 직원 ID는 받지 않는다.
+      external?: unknown;
       companySignerId: string;
       companySignerName?: unknown;
       template: unknown;
@@ -108,29 +147,31 @@ export class ContractDrafts {
     const c = await contractActor(tx);
     if (!input || typeof input !== "object" || Array.isArray(input))
       throw new ContractError("INPUT", "계약 입력을 확인하세요.");
-    await parties(tx, input.employeeId, input.employeeUserId, input.companySignerId);
+    const outside = input.external ? parseExternal(input.external) : undefined;
+    const employeeId = input.employeeId ?? null;
+    const employeeUserId = input.employeeUserId ?? null;
+    if (outside ? employeeId || employeeUserId : !employeeId || !employeeUserId)
+      throw unavailable();
+    await parties(tx, employeeId, employeeUserId, input.companySignerId);
     const signer = await companySigner(tx, input.companySignerId, input.companySignerName);
     const template = await this.templates.resolve(tx, input.template);
+    requireSide(template.kind, outside);
     const body = input.body
       ? editedBody(template.kind, template.content, input.body)
       : { content: template.content };
     const filled = parseFilled(body.content, input.content);
     const date = await todayOf(tx);
-    const employee = await employeeAsOf(tx, input.employeeId, date);
-    if (!employee || employee.status === "terminated") throw unavailable();
+    const company = (await getTenant(tx)).name;
+    const system = outside
+      ? externalSystem(template.kind, outside, company, signer.name)
+      : await employeeSystem(tx, employeeId as string, date, company, signer.name);
     const snapshot: Snapshot = {
       format: 2,
       kind: template.kind,
       template: { id: template.id, name: template.name, revision: template.revision },
       ...body,
-      system: {
-        회사명: (await getTenant(tx)).name,
-        "직원 이름": employee.name,
-        사번: employee.empNo,
-        소속: employee.org?.name ?? "소속 없음",
-        입사일: employee.hireDate,
-        "회사 서명자": signer.name,
-      },
+      system,
+      ...(outside && { external: outside }),
       capturedOn: date,
       ...filled,
     };
@@ -140,17 +181,21 @@ export class ContractDrafts {
     await tx.transaction(async (sp) => {
       await sp.insert(contractDrafts).values({
         id,
-        employeeId: input.employeeId,
-        employeeUserId: input.employeeUserId,
+        employeeId,
+        employeeUserId,
         companySignerId: input.companySignerId,
         companySignerName: signer.typed,
         template: `${template.kind}-v2`,
         revision: 1,
         createdBy: c.actor,
       });
-      await sp
-        .insert(contractRevisions)
-        .values({ documentId: id, revision: 1, sealed, createdBy: c.actor });
+      await sp.insert(contractRevisions).values({
+        documentId: id,
+        revision: 1,
+        sealed,
+        externalName: outside && externalListName(outside),
+        createdBy: c.actor,
+      });
       await recordAudit(sp, {
         action: "econtract.create",
         targetType: "econtract",
@@ -201,7 +246,14 @@ export class ContractDrafts {
     };
   }
 
-  async revise(tx: Tx, id: string, expected: number, input: unknown, bodyInput?: unknown) {
+  async revise(
+    tx: Tx,
+    id: string,
+    expected: number,
+    input: unknown,
+    bodyInput?: unknown,
+    externalInput?: unknown,
+  ) {
     await lockTimeline(tx);
     const c = await contractActor(tx);
     const row = await document(tx, id);
@@ -222,13 +274,30 @@ export class ContractDrafts {
     const body = bodyInput
       ? editedBody(previous.kind, unpackBase(previous.content, previous.base), bodyInput)
       : { content: previous.content, base: previous.base };
-    const next: Snapshot = { ...previous, ...body, ...parseFilled(body.content, input) };
+    // 상대방 정보도 새 판에서만 고친다(W8). 직원과의 계약을 외부인 계약으로 바꿀 수는 없다.
+    if (externalInput && !previous.external) throw unavailable();
+    const outside = externalInput ? parseExternal(externalInput) : previous.external;
+    requireSide(previous.kind, outside);
+    const { 회사명, "회사 서명자": signer } = previous.system;
+    const next: Snapshot = {
+      ...previous,
+      ...body,
+      ...(outside && {
+        external: outside,
+        system: externalSystem(previous.kind, outside, 회사명, signer),
+      }),
+      ...parseFilled(body.content, input),
+    };
     requireSize(next);
     const sealed = seal(next, { tenant: c.tenant, document: row.id, revision }, this.keys());
     await tx.transaction(async (sp) => {
-      await sp
-        .insert(contractRevisions)
-        .values({ documentId: row.id, revision, sealed, createdBy: c.actor });
+      await sp.insert(contractRevisions).values({
+        documentId: row.id,
+        revision,
+        sealed,
+        externalName: outside && externalListName(outside),
+        createdBy: c.actor,
+      });
       await recordAudit(sp, {
         action: "econtract.revise",
         targetType: "econtract",

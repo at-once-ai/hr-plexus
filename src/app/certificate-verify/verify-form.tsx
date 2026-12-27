@@ -8,6 +8,7 @@ export function VerifyForm() {
   const [busy, setBusy] = useState(false);
   return (
     <form
+      method="post"
       className="form"
       onSubmit={async (e) => {
         e.preventDefault();

@@ -5,7 +5,7 @@ import {
   companyTime,
   identityAvailable,
 } from "@/modules/econtract";
-import { bodyChanges, isWaiting, PARTY_NAMES } from "@/modules/econtract/client";
+import { bodyChanges, counterpart, isWaiting, partyName } from "@/modules/econtract/client";
 import { formatAt, loadShell } from "../../../shell";
 import { ContractHeading } from "../../[id]/heading";
 import { DocumentPanel } from "../../document-panel";
@@ -53,7 +53,7 @@ export default async function ReceivedContractPage({
         >
           <ReceivedBadge contract={data} />{" "}
           <span className="muted">
-            {system.회사명} · {system["직원 이름"]} · {data.revision}판 · 회사 서명자{" "}
+            {system.회사명} · {data.employeeName} · {data.revision}판 · 회사 서명자{" "}
             {values["회사 서명자 직함"]} {system["회사 서명자"]}
           </span>
         </ContractHeading>
@@ -80,13 +80,14 @@ export default async function ReceivedContractPage({
       )}
       {data.status === "company_signed" && party === "company" && (
         <p className="alert success">
-          서명했습니다. 이제 직원이 {data.dueOn}까지 서명합니다. 모두 서명하면 여기서 PDF를 받을 수
-          있습니다.
+          서명했습니다. 이제 {counterpart(data.external)}이 {data.dueOn}까지 서명합니다. 모두
+          서명하면 여기서 PDF를 받을 수 있습니다.
         </p>
       )}
       {isWaiting(data.status) && !data.signersOk && (
         <p className="alert danger">
-          회사 서명자나 직원의 계정을 쓸 수 없어 서명할 수 없습니다. HR 담당자에게 알려 주세요.
+          {data.external ? "회사 서명자" : "회사 서명자나 직원"}의 계정을 쓸 수 없어 서명할 수
+          없습니다. HR 담당자에게 알려 주세요.
         </p>
       )}
       {turn && (
@@ -127,7 +128,7 @@ export default async function ReceivedContractPage({
               <li key={s.party}>
                 <p>
                   <strong>
-                    {PARTY_NAMES[s.party]} · {s.name}
+                    {partyName(s.party, data.external)} · {s.name}
                   </strong>
                   <span className="muted"> {formatAt(s.signedAt, shell.timezone)}</span>
                 </p>

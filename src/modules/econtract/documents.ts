@@ -90,6 +90,7 @@ export class ContractDocuments {
         browser: record.browser,
         ip: record.ip,
         secondFactor: record.checks.secondFactor,
+        link: record.checks.link,
         batch: Boolean(record.batch),
       };
     };

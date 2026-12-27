@@ -3,7 +3,7 @@ import {
   type ContractSummary,
   isWaiting,
   type ReceivedContract,
-  STATUS_NAMES,
+  statusName,
 } from "@/modules/econtract/client";
 
 export const TONES: Record<ContractStatus, string> = {
@@ -22,7 +22,7 @@ export function StatusBadge({ contract }: { contract: ContractSummary }) {
   const blocked = (status === "draft" || isWaiting(status)) && !contract.partiesOk;
   return (
     <>
-      <span className={`badge ${TONES[status]}`}>{STATUS_NAMES[status]}</span>
+      <span className={`badge ${TONES[status]}`}>{statusName(status, !contract.empNo)}</span>
       {blocked && <span className="badge danger">서명자 확인 필요</span>}
     </>
   );
@@ -32,7 +32,7 @@ export function ReceivedBadge({ contract }: { contract: ReceivedContract }) {
   const { status, turn } = contract;
   return (
     <span className={`badge ${turn ? "warning" : TONES[status]}`}>
-      {turn ? "내 서명 필요" : STATUS_NAMES[status]}
+      {turn ? "내 서명 필요" : statusName(status, contract.external)}
     </span>
   );
 }

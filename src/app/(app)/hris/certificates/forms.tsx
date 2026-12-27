@@ -64,6 +64,7 @@ export function CertificateForm({
   });
   return (
     <form
+      method="post"
       className="form"
       onChange={() => {
         setPreview(null);
@@ -290,6 +291,7 @@ export function IssuerForm({
   const router = useRouter();
   return (
     <form
+      method="post"
       className="form"
       onSubmit={async (e) => {
         e.preventDefault();

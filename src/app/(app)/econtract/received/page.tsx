@@ -64,7 +64,7 @@ export default async function ReceivedPage({
           <thead>
             <tr>
               <th scope="col">계약</th>
-              <th scope="col">직원</th>
+              <th scope="col">계약 상대</th>
               <th scope="col">상태</th>
               <th scope="col">내 역할</th>
               <th scope="col">요청한 날</th>
@@ -84,7 +84,10 @@ export default async function ReceivedPage({
                 <td className="nowrap">
                   <a href={`/econtract/received/${row.id}`}>{templateLabel(row.template)}</a>
                 </td>
-                <td className="nowrap">{row.employeeName}</td>
+                <td className="nowrap">
+                  {row.employeeName}
+                  {row.external && <span className="badge">외부</span>}
+                </td>
                 <td>
                   <ReceivedBadge contract={row} />
                 </td>

@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { PARTY_NAMES, type Party } from "@/modules/econtract/client";
+import { type Party, partyName } from "@/modules/econtract/client";
 import { useTask } from "../../client-task";
 import { contractApi } from "../api";
 import { type MailResult, MAIL_RESULTS as RESULTS } from "../mail-results";
@@ -22,6 +22,7 @@ export function Deliveries({
   rows,
   sendable,
   batchId,
+  external,
 }: {
   id: string;
   rows: Delivery[];
@@ -29,6 +30,7 @@ export function Deliveries({
   sendable: boolean;
   // 일괄 등록한 계약이면 회사 서명자 안내는 묶음 화면에 있다.
   batchId: string | null;
+  external: boolean;
 }) {
   const router = useRouter();
   const { busy, run, notice } = useTask();
@@ -48,7 +50,7 @@ export function Deliveries({
         <ul>
           {rows.map((row) => (
             <li key={row.id}>
-              {row.at} · {PARTY_NAMES[row.party]} · {KINDS[row.kind]} ·{" "}
+              {row.at} · {partyName(row.party, external)} · {KINDS[row.kind]} ·{" "}
               {row.status === "failed" ? <strong>실패</strong> : RESULTS[row.status]}
             </li>
           ))}
@@ -78,7 +80,10 @@ export function Deliveries({
       )}
       <p role="status">{news}</p>
       {notice}
-      <p className="hint">메일에는 로그인이 필요한 링크만 넣습니다. 계약 내용은 넣지 않습니다.</p>
+      <p className="hint">
+        메일에는 링크만 넣고 계약 내용은 넣지 않습니다. 열려면 로그인이나 본인 확인이 필요합니다.
+        {external && " 다시 보내면 외부인에게 간 앞 링크는 쓸 수 없게 됩니다."}
+      </p>
     </section>
   );
 }

@@ -41,6 +41,17 @@ export const TOPICS = {
   severance: "퇴직금",
   conflict: "겸직과 경업",
   removal: "해임과 사임",
+  work: "위탁 업무",
+  delivery: "결과물과 납기",
+  engagement: "계약 기간",
+  fee: "대금과 지급",
+  inspection: "검수와 수정",
+  rights: "결과물의 권리",
+  scope: "용역 범위",
+  subcontract: "재위탁",
+  secrecy: "비밀 유지",
+  damages: "손해배상",
+  termination: "해지",
 } as const;
 export type Topic = keyof typeof TOPICS;
 export const KINDS = {
@@ -48,6 +59,8 @@ export const KINDS = {
   "fixed-term": "근로계약서(계약직)",
   salary: "연봉계약서",
   executive: "임원임용계약서",
+  freelance: "프리랜서(업무위탁) 계약서",
+  service: "용역계약서",
 } as const;
 export type Kind = keyof typeof KINDS;
 // money와 period 조항에는 금액 칸과 날짜 칸이 꼭 있어야 한다. end는 끝나는 날이 필요한 서식이다.
@@ -63,6 +76,27 @@ const RULES: Record<Kind, Rule> = {
     period: "term",
     end: true,
   },
+  freelance: {
+    topics: ["work", "delivery", "engagement", "fee", "inspection", "rights", "termination"],
+    money: "fee",
+    period: "engagement",
+    end: true,
+  },
+  service: {
+    topics: [
+      "scope",
+      "engagement",
+      "fee",
+      "inspection",
+      "subcontract",
+      "secrecy",
+      "damages",
+      "termination",
+    ],
+    money: "fee",
+    period: "engagement",
+    end: true,
+  },
 };
 export const isKind = (value: unknown): value is Kind =>
   typeof value === "string" && Object.hasOwn(KINDS, value);
@@ -76,7 +110,19 @@ export const SYSTEM_FIELDS = [
   "입사일",
   "회사 서명자",
 ] as const;
-export type SystemValues = Record<(typeof SYSTEM_FIELDS)[number], string>;
+const EXTERNAL_FIELDS = [
+  "회사명",
+  "상대방",
+  "상대방 구분",
+  "상대방 서명자",
+  "회사 서명자",
+] as const;
+export type SystemValues = Record<string, string>;
+// 계약 상대(X1). 프리랜서·용역은 외부인만, 임원임용은 둘 다, 나머지는 직원만이다.
+export const isExternalKind = (kind: Kind) => kind === "freelance" || kind === "service";
+export const allowsExternal = (kind: Kind) => isExternalKind(kind) || kind === "executive";
+export const systemFields = (kind: Kind): readonly string[] =>
+  isExternalKind(kind) ? EXTERNAL_FIELDS : SYSTEM_FIELDS;
 const TITLE: Field = {
   name: "회사 서명자 직함",
   type: "text",
@@ -189,7 +235,7 @@ export function parseContent(kind: Kind, input: unknown): Content {
   if (!Array.isArray(v.fields) || v.fields.length > LIMITS.fields)
     return fail(`변동 칸은 ${LIMITS.fields}개까지 만들 수 있습니다.`);
   const fields = v.fields.map(parseField);
-  const names = [...SYSTEM_FIELDS, TITLE.name, CONFIRM, ...fields.map((f) => f.name)];
+  const names = [...systemFields(kind), TITLE.name, CONFIRM, ...fields.map((f) => f.name)];
   const repeated = names.find((name, i) => names.indexOf(name) !== i);
   if (repeated) return fail(`같은 이름의 칸이 이미 있습니다: ${repeated}`);
   for (const f of fields)
