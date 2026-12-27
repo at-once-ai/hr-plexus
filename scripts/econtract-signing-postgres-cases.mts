@@ -259,13 +259,14 @@ export async function econtractSigningPostgresCases(db: Db, race: Race) {
       }),
     );
   const sent: string[] = [];
+  const keys = () => c.contractKeys;
   const sender = async (message: { to: string }) => {
     sent.push(message.to);
     return "mocked" as const;
   };
-  assert.equal(await notifyContract((fn) => c.as("a1", fn), next, { sender }), "mocked");
+  assert.equal(await notifyContract((fn) => c.as("a1", fn), next, { sender, keys }), "mocked");
   assert.deepEqual(sent, [c.email("exec"), c.email("a1")]);
-  assert.equal(await notifyContract((fn) => c.as("m2", fn), next, { sender }), null);
+  assert.equal(await notifyContract((fn) => c.as("m2", fn), next, { sender, keys }), null);
   // 두 HR이 함께 다시 보내도 한 번만 나간다.
   await db.execute(
     sql`update econtract_deliveries set attempted_at = attempted_at - interval '2 minutes'`,
@@ -273,7 +274,7 @@ export async function econtractSigningPostgresCases(db: Db, race: Race) {
   sent.length = 0;
   const again2 = await Promise.allSettled(
     (["hrAll", "hrSales"] as const).map((user) =>
-      notifyContract((fn) => c.as(user, fn), next, { resend: true, sender }),
+      notifyContract((fn) => c.as(user, fn), next, { resend: true, sender, keys }),
     ),
   );
   assert.deepEqual(again2.map((r) => r.status).sort(), ["fulfilled", "rejected"]);

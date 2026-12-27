@@ -196,6 +196,16 @@ export async function ContractView({
           id={data.id}
           batchId={data.batchId}
           external={outside}
+          recipients={
+            data.status === "completed"
+              ? [
+                  "회사 서명자: 로그인 메일",
+                  external
+                    ? `상대방: ${external.email}`
+                    : `직원: ${current?.signatures.find((s) => s.party === "employee")?.deliverTo ?? "로그인 메일"}`,
+                ]
+              : null
+          }
           rows={data.history.deliveries.map((d) => ({ ...d, at: formatAt(d.at, shell.timezone) }))}
           sendable={
             data.factor === "ready" &&

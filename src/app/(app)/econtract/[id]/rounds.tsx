@@ -38,6 +38,7 @@ function RoundRecord({
                 {s.batch && " · 공통 본문과 변동 내용 표로 일괄 서명"} / {s.browser} / 접속 주소{" "}
                 {s.ip ?? "확인 안 됨"}
               </p>
+              {s.deliverTo && <p className="hint">서명본을 받을 메일 {s.deliverTo}</p>}
               <p className="hint contract-hash">내용 해시 {s.hash}</p>
             </li>
           ))}

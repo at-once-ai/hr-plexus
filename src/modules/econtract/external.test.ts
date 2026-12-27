@@ -75,6 +75,9 @@ it("외부인이 메일 링크와 본인 확인으로 계약서를 보고 서명
   expect(await c.sign(session, id)).toEqual({ completed: true, mail: "mocked" });
   expect(await statusOf(id)).toBe("completed");
   expect(c.sent.map((m) => m.to)).toEqual([c.email("exec"), PERSON.email]);
+  expect(c.sent.map((m) => m.attachments?.[0].name)).toEqual(
+    Array(2).fill(expect.stringMatching(/^EC-\d{8}-[A-Z2-9]{8}\.pdf$/)),
+  );
   // 완료 메일의 새 링크가 생겨도 지금 화면은 이어지고, 앞 링크는 못 쓴다.
   const { copy, number } = await c.external.download(session, id);
   expect(Buffer.from(copy.subarray(0, 5)).toString()).toBe("%PDF-");

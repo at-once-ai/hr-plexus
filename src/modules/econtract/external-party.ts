@@ -31,6 +31,14 @@ const phoneOf = (value: unknown) => {
     : fail("휴대폰: 010으로 시작하는 번호를 입력하세요.");
 };
 
+export function parseEmail(value: unknown) {
+  const email = line(value, "이메일", 254);
+  // 눈에 보이지 않는 글자나 비슷한 글자로 다른 주소처럼 보이지 않게 영문 주소만 받는다.
+  return /^[\w%+'-]+(\.[\w%+'-]+)*@([a-z\d]([a-z\d-]*[a-z\d])?\.)+[a-z\d-]{2,}$/i.test(email)
+    ? email
+    : fail("이메일: name@example.com처럼 입력하세요.");
+}
+
 export function parseExternal(input: unknown): External {
   const v = (input && typeof input === "object" && !Array.isArray(input) ? input : {}) as Record<
     string,
@@ -38,12 +46,11 @@ export function parseExternal(input: unknown): External {
   >;
   if (v.type !== "person" && v.type !== "company")
     return fail("상대방이 개인인지 법인인지 고르세요.");
-  const contact = () => {
-    const email = line(v.email, "이메일", 254);
-    if (!/^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/.test(email))
-      return fail("이메일: name@example.com처럼 입력하세요.");
-    return { name: line(v.name, "서명할 사람 이름", 80), email, phone: phoneOf(v.phone) };
-  };
+  const contact = () => ({
+    name: line(v.name, "서명할 사람 이름", 80),
+    email: parseEmail(v.email),
+    phone: phoneOf(v.phone),
+  });
   if (v.type === "person") return { type: "person", ...contact() };
   const company = line(v.company, "상호", 100);
   const bizNo = digits(v.bizNo);

@@ -14,6 +14,8 @@ export type SignatureRecord = {
   browser: string;
   // 외부인은 비밀번호 대신 메일 링크로 들어온다.
   checks: { password: boolean; phone: "mock"; secondFactor: boolean; link?: true };
+  // 직원이 서명할 때 정한, 서명본을 받을 메일(D3). 없으면 로그인 메일로 보낸다.
+  deliverTo?: string;
   // 공통 본문과 변동 내용 표를 보고 한 번에 서명한 묶음(X16)
   batch?: string;
 };

@@ -75,6 +75,7 @@ export function SignForm({
   signable,
   batch,
   external = false,
+  email = "",
 }: {
   id: string;
   revision: number;
@@ -88,6 +89,8 @@ export function SignForm({
   batch?: { digest: string; count: number };
   // 회사 계정이 없는 외부인의 화면. 비밀번호 대신 본인 확인을 다시 한다.
   external?: boolean;
+  // 서명본을 받을 메일. 직원은 바꿀 수 있고, 외부인은 회사가 적은 주소다.
+  email?: string;
 }) {
   const router = useRouter();
   // 결과는 누른 단추 옆에 보여 준다.
@@ -121,6 +124,11 @@ export function SignForm({
   const [strokes, setStrokes] = useState<number[][]>([]);
   const [typed, setTyped] = useState("");
   const [phone, setPhone] = useState(false);
+  const chooses = party === "employee" && !external && !batch;
+  const [mail, setMail] = useState(email);
+  const [mailAgain, setMailAgain] = useState("");
+  const mailChanged = mail.trim() !== email;
+  const mailWrong = mailAgain.trim() !== "" && mail.trim() !== mailAgain.trim();
   const [reason, setReason] = useState("");
   // 화면을 열어 둔 채 10분이 지나면 번호 칸을 다시 보여 준다.
   const [recent, setRecent] = useState(recentFor !== null);
@@ -133,6 +141,8 @@ export function SignForm({
   const waiting = [
     !agreed && "내용 확인과 동의",
     !signed && (how === "typed" ? "이름 입력" : "서명 그리기"),
+    chooses && !mail.trim() && "서명본을 받을 메일",
+    chooses && mailChanged && mail.trim() !== mailAgain.trim() && "바꾼 메일 한 번 더 입력",
     !phone && !external && "시험용 휴대폰 인증",
   ].filter(Boolean);
   return (
@@ -173,6 +183,7 @@ export function SignForm({
                     password: String(data.get("password") ?? ""),
                     phoneCheck: phone ? "mock" : null,
                     code: party === "company" && !recent ? String(data.get("code") ?? "") : null,
+                    ...(chooses && { deliverTo: mail.trim() }),
                   });
                 } catch (error) {
                   // 번호는 한 번만 쓸 수 있어 비우고 다시 받는다.
@@ -248,6 +259,53 @@ export function SignForm({
                 />
                 <p className="hint">계약서에 적힌 이름과 똑같이 입력하세요.</p>
               </div>
+            )}
+            {chooses && (
+              <>
+                <div className="field">
+                  <label htmlFor="deliver-to">서명본 PDF를 받을 메일</label>
+                  <input
+                    id="deliver-to"
+                    type="email"
+                    value={mail}
+                    maxLength={254}
+                    autoComplete="email"
+                    aria-describedby="deliver-note"
+                    required
+                    onChange={(event) => setMail(event.target.value)}
+                  />
+                  <p id="deliver-note" className="hint">
+                    모두 서명하면 임금이 적힌 계약서가 이 주소로 갑니다. 퇴사한 뒤에도 보려면 개인
+                    메일을 적으세요. 이 계약에만 쓰며 계약 담당자가 볼 수 있습니다.
+                  </p>
+                </div>
+                {mailChanged && (
+                  <div className="field">
+                    <label htmlFor="deliver-again">바꾼 메일 한 번 더 입력</label>
+                    <input
+                      id="deliver-again"
+                      aria-describedby="deliver-again-note"
+                      aria-invalid={mailWrong}
+                      type="email"
+                      value={mailAgain}
+                      maxLength={254}
+                      autoComplete="off"
+                      required
+                      onChange={(event) => setMailAgain(event.target.value)}
+                    />
+                    <p id="deliver-again-note" className="hint">
+                      {mailWrong && <strong>위에 적은 메일과 다릅니다. </strong>}잘못 적으면 다른
+                      사람이 계약서를 받습니다.
+                    </p>
+                  </div>
+                )}
+              </>
+            )}
+            {external && email && (
+              <p>
+                모두 서명하면 서명본 PDF를 <strong>{email}</strong>로 보냅니다. 주소가 다르면
+                서명하지 말고 계약을 보낸 회사에 알려 주세요.
+              </p>
             )}
             {external && (
               <>

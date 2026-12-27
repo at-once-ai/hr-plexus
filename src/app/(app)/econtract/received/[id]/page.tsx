@@ -63,7 +63,9 @@ export default async function ReceivedContractPage({
 
       {data.status === "completed" && (
         <p className="alert success">
-          <strong>두 사람이 모두 서명했습니다.</strong> 완료된 계약은 바꿀 수 없습니다.
+          <strong>두 사람이 모두 서명했습니다.</strong> 완료된 계약은 바꿀 수 없습니다. 서명본 PDF를
+          두 사람의 메일로 보냅니다(지금은 시험용이라 실제로 보내지 않습니다). 메일이 오지 않거나
+          링크만 오면 여기서 내려받아 보관하세요.
         </p>
       )}
       {data.document && (
@@ -171,6 +173,7 @@ export default async function ReceivedContractPage({
           revision={data.revision}
           party={party}
           name={data.name}
+          email={shell.session.email}
           recentFor={data.recent ? data.recent.getTime() - Date.now() : null}
           signable={identity && data.signersOk && !needsSetup}
         />
