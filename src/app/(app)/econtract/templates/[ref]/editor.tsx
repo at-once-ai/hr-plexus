@@ -2,7 +2,14 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { type Content, KINDS, type Kind, parseContent } from "@/modules/econtract/client";
+import {
+  areaOf,
+  BASE,
+  type Content,
+  KINDS,
+  type Kind,
+  parseContent,
+} from "@/modules/econtract/client";
 import { useLeaveWarning, useTask } from "../../../client-task";
 import { contractApi } from "../../api";
 import { BodyEditor, toBody, toContent } from "../../body-editor";
@@ -16,6 +23,7 @@ export function TemplateEditor({
   template: { id: string | null; kind: Kind; revision: number; name: string; content: Content };
 }) {
   const router = useRouter();
+  const base = BASE[areaOf(template.kind)];
   const { busy: running, run, notice } = useTask();
   const [done, setDone] = useState(false);
   const busy = running || done;
@@ -54,7 +62,7 @@ export function TemplateEditor({
       );
       setDirty(false);
       setDone(true);
-      router.push(`/econtract/templates/${id}?saved=${revision}`);
+      router.push(`${base}/templates/${id}?saved=${revision}`);
     });
   return (
     <>
@@ -74,10 +82,7 @@ export function TemplateEditor({
               : "앱이 제공하는 기본 서식입니다. 고쳐서 저장하면 우리 회사 서식이 따로 생깁니다."}
           </p>
         </div>
-        <a
-          className="btn secondary"
-          href={`/econtract/new?template=${template.id ?? template.kind}`}
-        >
+        <a className="btn secondary" href={`${base}/new?template=${template.id ?? template.kind}`}>
           이 서식으로 계약 쓰기
         </a>
       </div>
@@ -138,7 +143,7 @@ export function TemplateEditor({
                     });
                     setDirty(false);
                     setDone(true);
-                    router.push("/econtract/templates");
+                    router.push(`${base}/templates`);
                   });
                 }}
               >

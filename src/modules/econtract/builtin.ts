@@ -154,6 +154,53 @@ const outsideFields = (hint: string): Field[] => [
   field("특약", { type: "long", required: false, hint: "따로 합의한 내용이 있을 때만 적으세요." }),
 ];
 
+// 용역계약서는 HR 계약과 업무 계약이 같은 기본 본문에서 시작한다.
+const OUTSOURCING: Content = {
+  clauses: [
+    {
+      topic: null,
+      title: "계약의 목적",
+      text: "{회사명}(이하 “회사”)는 {상대방}(이하 “상대방”)에게 아래 용역을 맡기고, 상대방은 이를 성실하게 수행하기로 한다.",
+    },
+    {
+      topic: "scope",
+      title: "용역 범위",
+      text: "① 용역 내용: {용역 내용}\n② 결과물과 제출 시기: {결과물과 제출 시기}\n③ 범위를 바꾸려면 내용, 대금, 기간을 서면으로 합의한다.",
+    },
+    outside.term,
+    outside.fee("용역 대금"),
+    {
+      topic: "inspection",
+      title: "검사",
+      text: "① 회사는 {검수 기간} 안에 용역 결과가 계약과 맞는지 검사해 서면으로 알린다. 그 안에 알리지 않으면 합격한 것으로 본다.\n② 계약과 다른 부분은 상대방이 추가 대금 없이 보완하고 다시 검사받는다.",
+    },
+    {
+      topic: "subcontract",
+      title: "재위탁",
+      text: "① 재위탁: {재위탁 조건}\n② 재위탁하더라도 상대방은 회사에 대한 책임을 진다.",
+    },
+    {
+      topic: null,
+      title: "결과물의 권리",
+      text: "용역 결과물의 권리는 회사가 대금을 모두 지급한 때에 회사에 넘어간다. 상대방이 전부터 가지고 있던 자료와 기술의 권리는 상대방에게 있다.",
+    },
+    { ...outside.secrecy, topic: "secrecy" },
+    { ...outside.damages, topic: "damages" },
+    outside.termination,
+    outside.special,
+    outside.other,
+    outside.parties,
+  ],
+  fields: [
+    field("용역 내용", { type: "long" }),
+    field("결과물과 제출 시기", { type: "long" }),
+    field("재위탁 조건", { value: "회사의 서면 동의를 받은 경우에만 할 수 있음" }),
+    ...outsideFields(
+      "예: 검사 합격 후 청구서를 받은 날부터 30일 안에 입금. 하도급법 대상이면 지급 기한이 법으로 정해져 있으니 전문가에게 확인하세요.",
+    ),
+  ],
+};
+
 export const BUILTIN: Record<Kind, Content> = {
   freelance: {
     clauses: [
@@ -209,49 +256,115 @@ export const BUILTIN: Record<Kind, Content> = {
       ...outsideFields("예: 결과물을 확인한 날부터 14일 안에 상대방 명의의 계좌로 입금"),
     ],
   },
-  service: {
+  service: OUTSOURCING,
+  "business-outsourcing": OUTSOURCING,
+  "business-service": {
     clauses: [
       {
         topic: null,
         title: "계약의 목적",
-        text: "{회사명}(이하 “회사”)는 {상대방}(이하 “상대방”)에게 아래 용역을 맡기고, 상대방은 이를 성실하게 수행하기로 한다.",
+        text: "{회사명}(이하 “회사”)와 {상대방}(이하 “상대방”)은 {서비스 이름}(이하 “서비스”)을 제공하고 이용하는 조건을 다음과 같이 정한다. 서비스를 제공하는 쪽은 {제공하는 쪽}이며 이하 “제공자”라 하고, 다른 한쪽을 “이용자”라 한다.",
       },
       {
-        topic: "scope",
-        title: "용역 범위",
-        text: "① 용역 내용: {용역 내용}\n② 결과물과 제출 시기: {결과물과 제출 시기}\n③ 범위를 바꾸려면 내용, 대금, 기간을 서면으로 합의한다.",
+        topic: "offering",
+        title: "서비스 내용",
+        text: "① 제공 내용: {서비스 내용}\n② 이용 범위: {이용 범위}\n③ 내용이나 범위를 바꾸려면 대금과 기간을 함께 서면으로 합의한다.",
       },
       outside.term,
-      outside.fee("용역 대금"),
       {
-        topic: "inspection",
-        title: "검사",
-        text: "① 회사는 {검수 기간} 안에 용역 결과가 계약과 맞는지 검사해 서면으로 알린다. 그 안에 알리지 않으면 합격한 것으로 본다.\n② 계약과 다른 부분은 상대방이 추가 대금 없이 보완하고 다시 검사받는다.",
+        topic: "fee",
+        title: "이용 대금",
+        text: "① 이용 대금: {계약 대금}({부가가치세})\n② 지급 조건과 방법: {대금 지급 조건}\n③ 이용자가 대금을 늦게 내면 제공자는 {시정 기간} 전에 알린 뒤 서비스를 멈출 수 있다.",
       },
       {
-        topic: "subcontract",
-        title: "재위탁",
-        text: "① 재위탁: {재위탁 조건}\n② 재위탁하더라도 상대방은 회사에 대한 책임을 진다.",
+        topic: "support",
+        title: "장애와 지원",
+        text: "① 제공자는 서비스를 안정적으로 제공하고, 미리 정한 점검은 이용자에게 먼저 알린다.\n② 장애 대응과 지원: {장애 대응과 지원}\n③ 제공자의 잘못으로 서비스를 이용하지 못한 기간의 대금은 받지 않거나 돌려준다.",
       },
       {
-        topic: null,
-        title: "결과물의 권리",
-        text: "용역 결과물의 권리는 회사가 대금을 모두 지급한 때에 회사에 넘어간다. 상대방이 전부터 가지고 있던 자료와 기술의 권리는 상대방에게 있다.",
+        topic: "data",
+        title: "자료와 개인정보",
+        text: "① 이용자가 서비스에 넣은 자료의 권리는 이용자에게 있으며, 제공자는 서비스를 제공하는 데 필요한 범위에서만 쓴다.\n② 개인정보 처리 여부: {개인정보 처리 여부}\n③ 개인정보 처리를 맡기는 경우에는 관계 법령에 따른 위탁 계약을 따로 맺는다.",
       },
-      { ...outside.secrecy, topic: "secrecy" },
-      { ...outside.damages, topic: "damages" },
-      outside.termination,
+      outside.secrecy,
+      outside.damages,
+      {
+        ...outside.termination,
+        text: "① 회사나 상대방이 계약을 어기면 {시정 기간} 안에 고칠 것을 서면으로 요구하고, 그 안에 고치지 않으면 계약을 해지할 수 있다.\n② 계약이 끝나면 쓰지 않은 기간의 대금을 정산하고, 제공자는 이용자가 자료를 옮길 수 있도록 {자료 이전 기간} 동안 돕는다.",
+      },
       outside.special,
       outside.other,
       outside.parties,
     ],
     fields: [
-      field("용역 내용", { type: "long" }),
-      field("결과물과 제출 시기", { type: "long" }),
-      field("재위탁 조건", { value: "회사의 서면 동의를 받은 경우에만 할 수 있음" }),
-      ...outsideFields(
-        "예: 검사 합격 후 청구서를 받은 날부터 30일 안에 입금. 하도급법 대상이면 지급 기한이 법으로 정해져 있으니 전문가에게 확인하세요.",
+      field("서비스 이름"),
+      field("제공하는 쪽", { type: "choice", options: ["회사", "상대방"] }),
+      field("서비스 내용", { type: "long" }),
+      field("이용 범위", { hint: "예: 사용자 50명, 동시 접속 20명" }),
+      field("장애 대응과 지원", {
+        type: "long",
+        hint: "예: 평일 09시~18시 접수, 4시간 안에 첫 답변",
+      }),
+      field("개인정보 처리 여부", {
+        type: "choice",
+        options: ["제공자가 개인정보를 처리하지 않음", "제공자에게 개인정보 처리를 맡김"],
+      }),
+      field("자료 이전 기간", { value: "30일" }),
+      ...outsideFields("예: 매월 말일까지 청구하고 다음 달 25일까지 입금").filter(
+        (f) => f.name !== "검수 기간",
       ),
+    ],
+  },
+  "business-nda": {
+    clauses: [
+      {
+        topic: null,
+        title: "계약의 목적",
+        text: "{회사명}(이하 “회사”)와 {상대방}(이하 “상대방”)은 {협의 목적}(이하 “목적”)을 위해 주고받는 비밀정보를 지키기로 한다.",
+      },
+      {
+        topic: "confidential",
+        title: "비밀정보의 범위와 목적",
+        text: "① 비밀정보는 문서, 파일, 말 등 형태와 관계없이 한쪽이 목적을 위해 알려 준 기술·영업 정보를 말한다. 특히 다음을 포함한다: {비밀정보 예시}\n② 이미 공개된 정보, 받기 전부터 알고 있던 정보, 스스로 개발한 정보, 권리가 있는 다른 사람에게서 정당하게 받은 정보는 제외한다.",
+      },
+      {
+        topic: "duty",
+        title: "비밀 유지 의무",
+        text: "① 회사와 상대방은 상대의 비밀정보를 목적에만 쓰고, 목적에 필요한 임직원과 자문인에게만 알리며, 그들도 같은 의무를 지키게 한다.\n② 법령이나 법원의 명령에 따라 알려야 하면 가능한 범위에서 상대에게 먼저 알린다.\n③ 비밀정보를 주는 것이 특허나 저작권 등의 권리를 넘기거나 사용을 허락하는 것은 아니다.",
+      },
+      {
+        topic: "engagement",
+        title: "계약 기간",
+        text: "① 계약 기간은 {계약 시작일}부터 {계약 종료일}까지로 한다.\n② 비밀 유지 의무는 계약이 끝난 뒤에도 {비밀 유지 기간} 동안 이어진다.",
+      },
+      {
+        topic: "returning",
+        title: "자료의 반환과 폐기",
+        text: "계약이 끝나거나 상대가 요구하면 {반환 기간} 안에 비밀정보가 담긴 자료를 돌려주거나 없애고 그 사실을 알린다. 법령에 따라 보관해야 하는 자료는 제외한다.",
+      },
+      outside.damages,
+      outside.special,
+      outside.other,
+      outside.parties,
+    ],
+    fields: [
+      field("협의 목적", { hint: "예: 공동 사업 검토" }),
+      field("비밀정보 예시", {
+        type: "long",
+        value: "사업 계획, 가격, 고객 정보, 설계와 소스 코드",
+      }),
+      field("반환 기간", { value: "10일" }),
+      start,
+      field("계약 종료일", { type: "date", after: "계약 시작일" }),
+      field("비밀 유지 기간", { value: "2년" }),
+      field("회사 주소"),
+      field("회사 대표자"),
+      field("상대방 주소"),
+      field("특약", {
+        type: "long",
+        required: false,
+        hint: "따로 합의한 내용이 있을 때만 적으세요.",
+      }),
     ],
   },
   employment: {

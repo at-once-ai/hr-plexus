@@ -1,7 +1,15 @@
 import { listEmployeesForAccounts, listUsers, todayOf } from "@/modules/auth";
 import { flattenOrgChart, orgChartAsOf, orgPath } from "@/modules/core-hr";
+import { contractAccess } from "@/modules/econtract";
+import { ACCESS_LEVELS } from "@/modules/econtract/client";
+import { isSubscribed } from "@/modules/subscription";
 import { loadShell, ROLE_NAMES } from "../../../shell";
-import { accountAction, assignRoleAction, removeRoleAction } from "../../actions";
+import {
+  accountAction,
+  assignRoleAction,
+  businessAccessAction,
+  removeRoleAction,
+} from "../../actions";
 import { adminView, NOT_ADMIN } from "../../admin";
 import { ActionForm } from "../../forms";
 import { accountStatus } from "../status";
@@ -30,7 +38,10 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
       id: o.id,
       label: (orgPath(chart, o.id) ?? [o.name]).join(" > "),
     }));
-    return { user, employee, orgs };
+    const business = (await isSubscribed(tx, "econtract"))
+      ? await contractAccess.of(tx, user.id)
+      : null;
+    return { user, employee, orgs, business };
   });
   if (!data) {
     return (
@@ -155,6 +166,63 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
           </fieldset>
         </ActionForm>
       </section>
+
+      {data.business && (
+        <section className="panel" aria-labelledby="business-title">
+          <h2 id="business-title">업무 계약 권한</h2>
+          <p>
+            지금:{" "}
+            <strong>
+              {data.business.level ? ACCESS_LEVELS[data.business.level] : "권한 없음"}
+            </strong>
+          </p>
+          <p className="muted">
+            거래처와의 계약을 쓰는 권한입니다. 작성자는 자기가 쓴 계약만, 관리자는 업무 계약 전체를
+            봅니다. HR 계약은 이 권한으로 볼 수 없습니다. 권한을 거두면 바로 볼 수 없고, 진행 중인
+            계약은 관리자가 이어서 관리합니다.
+          </p>
+          <p className="muted">
+            업무 계약 관리자가 한 명도 없으면 이어받을 사람이 없습니다. 거두기 전에 먼저 지정하세요.
+          </p>
+          {/* 거둔 뒤에도 결과 안내가 남도록 양식 하나로 주고 거둔다. */}
+          <ActionForm action={businessAccessAction} submit="권한 저장">
+            {hidden}
+            <fieldset>
+              <legend>권한</legend>
+              {Object.entries(ACCESS_LEVELS).map(([level, label]) => (
+                <label key={level} className="choice">
+                  <input
+                    type="radio"
+                    name="level"
+                    value={level}
+                    required
+                    disabled={!data.business?.mayGrant || Boolean(user.disabledAt)}
+                  />{" "}
+                  {label}
+                </label>
+              ))}
+              <label className="choice">
+                <input type="radio" name="level" value="none" required /> 권한 없음(거두기)
+              </label>
+            </fieldset>
+            {user.disabledAt ? (
+              <p className="muted">사용 중지된 계정에는 줄 수 없습니다. 거두는 것만 됩니다.</p>
+            ) : !data.business.mayGrant ? (
+              <p className="muted">
+                시스템 관리자가 두 명 이상이면 자기에게 줄 수 없습니다. 다른 시스템 관리자에게
+                요청하세요.
+              </p>
+            ) : (
+              user.id === me && (
+                <p className="alert warning">
+                  시스템 관리자가 한 명뿐이라 자기에게 줄 수 있습니다. 자기에게 준 기록이 감사
+                  로그에 남습니다.
+                </p>
+              )
+            )}
+          </ActionForm>
+        </section>
+      )}
 
       <h2>계정 관리</h2>
       <div className="actions">

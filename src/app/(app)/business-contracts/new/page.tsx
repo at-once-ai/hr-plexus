@@ -1,0 +1,9 @@
+import type { ComponentProps } from "react";
+import { NewContractView } from "../../econtract/pages/new";
+import { PRIVATE_META } from "../../econtract/view";
+
+export const metadata = { title: "새 계약 쓰기 · 업무 계약 · HR 플랫폼", ...PRIVATE_META };
+
+export default function Page(props: Omit<ComponentProps<typeof NewContractView>, "area">) {
+  return <NewContractView {...props} area="business" />;
+}

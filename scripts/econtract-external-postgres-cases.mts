@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
+import { contractAccess, contractViews } from "@/modules/econtract";
+import { BUILTIN, BUILTIN_REVISION } from "@/modules/econtract/builtin";
+import { defaults } from "@/modules/econtract/content";
 import { contractDrafts, contractSignatures } from "@/modules/econtract/schema";
 import { setupExternal, tokenOf } from "@/test/external-fixture";
 
@@ -81,4 +84,49 @@ export async function econtractExternalPostgresCases(db: Db) {
   console.log(
     "전자계약 PG20 외부인 이중서명·서명/취소·동시추측 잠금·재발송 경합과 운영사 열람 거부 통과",
   );
+
+  // 업무 계약: 권한을 주는 일과 거두는 일이 겹쳐도 감사와 결과가 맞고, HR과 서로 보이지 않는다.
+  await c.as("admin", (tx) => contractAccess.grant(tx, c.users.lead1, "author"));
+  const { fields } = BUILTIN["business-nda"];
+  const values = Object.fromEntries(
+    fields.map((f) => [f.name, f.value || (f.type === "date" ? "2026-12-31" : "합성")]),
+  );
+  const business = await c.requestedBy("lead1", {
+    template: { id: null, kind: "business-nda", revision: BUILTIN_REVISION },
+    content: {
+      values: {
+        ...defaults(BUILTIN["business-nda"]).values,
+        ...values,
+        "회사 서명자 직함": "대표",
+      },
+      confirmed: false,
+    },
+  });
+  for (const user of ["hrAll", "hrSales", "admin", "exec"] as const) {
+    await assert.rejects(c.as(user, (tx) => c.drafts.get(tx, business)));
+    assert.deepEqual(
+      (await c.as(user, (tx) => contractViews.list(tx, { area: "business" }))).rows,
+      [],
+    );
+  }
+  await assert.rejects(c.as("lead1", (tx) => c.drafts.get(tx, resent)));
+  await Promise.allSettled([
+    c.as("admin", (tx) => contractAccess.revoke(tx, c.users.lead1)),
+    c.as("admin", (tx) => contractAccess.grant(tx, c.users.lead1, "manager")),
+    c.as("admin", (tx) => contractAccess.revoke(tx, c.users.lead1)),
+  ]);
+  const { rows } = await db.execute(
+    sql`select action from audit_logs where not (action like '%grant' and detail->>'before' is not null) and target_id = ${c.users.lead1}::uuid
+      and action like 'econtract.business.%' order by at desc, id`,
+  );
+  const level = await c.as("lead1", (tx) => contractAccess.mine(tx));
+  const count = (kind: string) => rows.filter((r) => String(r.action).endsWith(kind)).length;
+  assert.equal(count("grant") - count("revoke"), level ? 1 : 0);
+  await assert.rejects(
+    c.as("lead1", (tx) =>
+      tx.execute(sql`insert into econtract_business_access (user_id, level, granted_by)
+        values (${c.users.lead1}::uuid, 'manager', ${c.users.lead1}::uuid)`),
+    ),
+  );
+  console.log("전자계약 PG21 업무 계약 구역 분리·권한 주기/거두기 경합·직접SQL 거부 통과");
 }

@@ -34,7 +34,7 @@ export default async function ReceivedPage({
       </div>
       {params.declined && (
         <p className="alert success" role="status">
-          서명을 거절했습니다. 적은 사유는 HR 담당자가 확인합니다.
+          서명을 거절했습니다. 적은 사유는 계약 담당자가 확인합니다.
         </p>
       )}
       {data.batches.length > 0 && (

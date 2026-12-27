@@ -1,12 +1,14 @@
-import { isExternalKind, KINDS, type Kind } from "@/modules/econtract/client";
+import { type Area, areaOf, isExternalKind, KINDS, type Kind } from "@/modules/econtract/client";
 
 // 회사 서식을 먼저, 앱이 제공하는 기본 서식을 다음에 보여 준다.
 export function TemplateList({
+  area = "hr",
   rows,
   href,
   action,
   internal = false,
 }: {
+  area?: Area;
   rows: { id: string; kind: Kind; name: string; revision: number }[];
   href: (ref: string) => string;
   action: string;
@@ -14,7 +16,9 @@ export function TemplateList({
   internal?: boolean;
 }) {
   const shown = rows.filter((row) => !internal || !isExternalKind(row.kind));
-  const kinds = (Object.keys(KINDS) as Kind[]).filter((kind) => !internal || !isExternalKind(kind));
+  const kinds = (Object.keys(KINDS) as Kind[]).filter(
+    (kind) => areaOf(kind) === area && (!internal || !isExternalKind(kind)),
+  );
   const card = (ref: string, name: string, note: string) => (
     <li key={ref}>
       <a href={href(ref)}>
@@ -40,12 +44,13 @@ export function TemplateList({
           card(
             kind,
             KINDS[kind],
-            isExternalKind(kind) ? "앱에서 제공 · 외부인과 계약" : "앱에서 제공",
+            area === "hr" && isExternalKind(kind) ? "앱에서 제공 · 외부인과 계약" : "앱에서 제공",
           ),
         )}
       </ul>
       <p className="hint">
-        기본 서식은 시험용 초안입니다. 실제로 쓰기 전에 노무사나 변호사의 확인이 필요합니다.
+        기본 서식은 시험용 초안입니다. 실제로 쓰기 전에{" "}
+        {area === "business" ? "변호사" : "노무사나 변호사"}의 확인이 필요합니다.
       </p>
     </>
   );

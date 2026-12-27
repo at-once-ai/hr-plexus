@@ -6,7 +6,7 @@ import { lockTimeline } from "@/db/timeline-lock";
 import { recordAudit } from "@/modules/auth";
 import { requireSubscribed } from "@/modules/subscription";
 import { BUILTIN, BUILTIN_REVISION } from "./builtin";
-import { type Content, isKind, KINDS, type Kind, parseContent } from "./content";
+import { type Area, areaOf, type Content, isKind, KINDS, type Kind, parseContent } from "./content";
 import { seal, unseal } from "./crypto";
 import { contractTemplates, contractTemplateVersions } from "./schema";
 import { ContractError, expectedRevision, nextRevision, UUID } from "./terms";
@@ -23,16 +23,22 @@ const conflict = () =>
     "서식이 그사이 바뀌었거나 사용이 중지됐습니다. 화면을 새로고침해 확인하세요.",
   );
 
-async function context(tx: Tx, manage: boolean) {
+// 구역마다 쓰는 사람과 고치는 사람이 다르다. HR은 전사 HR, 업무 계약은 관리자가 고친다(V5·Z4).
+async function context(tx: Tx, area: Area, edit: boolean) {
   await requireSubscribed(tx, "econtract");
   const result = await tx.execute(
     sql`select app_tenant_id() as tenant, app_user_id() as actor,
-      app_econtract_actor() and app_has_role('hr') as hr, app_econtract_template_manager() as manager`,
+      app_econtract_template_access(${area}, false) as use, app_econtract_template_access(${area}, true) as edit`,
   );
-  const row = result.rows[0] as { tenant: string; actor: string; hr: boolean; manager: boolean };
-  if (!row.hr) throw unavailable();
-  if (manage && !row.manager)
-    throw new ContractError("NOT_FOUND", "서식은 전사 범위 HR 담당자만 고칠 수 있습니다.");
+  const row = result.rows[0] as { tenant: string; actor: string; use: boolean; edit: boolean };
+  if (!row.use) throw unavailable();
+  if (edit && !row.edit)
+    throw new ContractError(
+      "NOT_FOUND",
+      area === "business"
+        ? "서식은 업무 계약 관리자만 고칠 수 있습니다."
+        : "서식은 전사 범위 HR 담당자만 고칠 수 있습니다.",
+    );
   return row;
 }
 const address = (tenant: string, id: string, revision: number) => ({
@@ -45,8 +51,8 @@ export class ContractTemplates {
   constructor(private readonly keys: () => RecordKeys = econtractKeys) {}
 
   // 새 계약에 쓸 수 있는 회사 서식
-  async list(tx: Tx) {
-    await context(tx, false);
+  async list(tx: Tx, area: Area = "hr") {
+    await context(tx, area, false);
     const rows = await tx
       .select({
         id: contractTemplates.id,
@@ -62,15 +68,15 @@ export class ContractTemplates {
           eq(contractTemplateVersions.revision, contractTemplates.revision),
         ),
       )
-      .where(eq(contractTemplates.status, "active"))
+      .where(and(eq(contractTemplates.status, "active"), eq(contractTemplates.area, area)))
       .orderBy(asc(contractTemplateVersions.name), asc(contractTemplates.id));
     return rows.filter((row): row is typeof row & { kind: Kind } => isKind(row.kind));
   }
 
   // ref는 기본 서식의 종류 또는 회사 서식의 ID다.
   async read(tx: Tx, ref: string): Promise<Template> {
-    const c = await context(tx, false);
-    if (isKind(ref))
+    if (isKind(ref)) {
+      await context(tx, areaOf(ref), false);
       return {
         id: null,
         kind: ref,
@@ -78,6 +84,7 @@ export class ContractTemplates {
         name: KINDS[ref],
         content: BUILTIN[ref],
       };
+    }
     if (typeof ref !== "string" || !UUID.test(ref)) throw unavailable();
     const [row] = await tx
       .select()
@@ -91,7 +98,8 @@ export class ContractTemplates {
       )
       .where(eq(contractTemplates.id, ref));
     if (!row) throw unavailable();
-    const { id, kind, status, revision } = row.econtract_templates;
+    const { id, kind, status, revision, area } = row.econtract_templates;
+    const c = await context(tx, area, false);
     if (status !== "active") throw conflict();
     if (!isKind(kind)) throw unavailable();
     return {
@@ -128,8 +136,9 @@ export class ContractTemplates {
     },
   ) {
     await lockTimeline(tx);
-    const c = await context(tx, true);
     if (!isKind(input.kind)) throw new ContractError("INPUT", "서식의 종류를 확인하세요.");
+    const area = areaOf(input.kind);
+    const c = await context(tx, area, true);
     const name = typeof input.name === "string" ? input.name.trim() : "";
     if (!name || name.length > 60 || /[\p{Cc}{}]/u.test(name))
       throw new ContractError("INPUT", "서식 이름은 60자 이내로 입력하세요.");
@@ -137,7 +146,7 @@ export class ContractTemplates {
     let id = input.id;
     let revision = 1;
     if (id === null) {
-      if ((await this.list(tx)).length >= MAX_TEMPLATES)
+      if ((await this.list(tx, area)).length >= MAX_TEMPLATES)
         throw new ContractError(
           "CONFLICT",
           `서식은 ${MAX_TEMPLATES}개까지 쓸 수 있습니다. 쓰지 않는 서식을 중지하세요.`,
@@ -178,11 +187,11 @@ export class ContractTemplates {
 
   async stop(tx: Tx, id: string, expected: number) {
     await lockTimeline(tx);
-    await context(tx, true);
     expectedRevision(expected);
     if (typeof id !== "string" || !UUID.test(id)) throw unavailable();
     const [row] = await tx.select().from(contractTemplates).where(eq(contractTemplates.id, id));
     if (!row) throw unavailable();
+    await context(tx, row.area, true);
     if (row.status !== "active" || row.revision !== expected) throw conflict();
     await tx.transaction(async (sp) => {
       await recordAudit(sp, {

@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { requireSubscribed } from "@/modules/subscription";
 import type { ContractStatus, ContractSummary, EmployeeOption, SignerOption } from "./client";
+import type { Area } from "./content";
 import { ContractError } from "./terms";
 
 const SIZE = 20;
@@ -15,12 +16,19 @@ const pageOf = (value: number) => {
     throw new ContractError("INPUT", "쪽 번호를 확인하세요.");
   return value;
 };
-async function documents(tx: Tx, id: string | null, status: string, query: string, page: number) {
+async function documents(
+  tx: Tx,
+  area: Area | "",
+  id: string | null,
+  status: string,
+  query: string,
+  page: number,
+) {
   const result = await tx.execute(
     sql`select id, employee_name as "employeeName", emp_no as "empNo", signer_name as "signerName",
       signer_emp_no as "signerEmpNo", template, status, revision, created_on as "createdOn",
       requested_on as "requestedOn", due_on as "dueOn", overdue, parties_ok as "partiesOk"
-      from app_econtract_documents(${id}::uuid, ${status}, ${query}, ${SIZE + 1}, ${(page - 1) * SIZE})`,
+      from app_econtract_documents(${area}, ${id}::uuid, ${status}, ${query}, ${SIZE + 1}, ${(page - 1) * SIZE})`,
   );
   return result.rows as ContractSummary[];
 }
@@ -31,7 +39,7 @@ export async function companyTime(tx: Tx) {
   );
   return (result.rows[0] as { at: string }).at;
 }
-// 범위 확인은 DB 함수가 한다. HR이 아니면 빈 목록이다.
+// 범위 확인은 DB 함수가 한다. 그 구역의 권한이 없으면 빈 목록이다.
 export const contractViews = {
   // 외부인 링크의 상태. 링크를 쓸 수 있는 때가 아니거나 권한이 없으면 null
   async link(tx: Tx, id: string) {
@@ -41,14 +49,25 @@ export const contractViews = {
     const row = result.rows[0] as { locked: boolean; issuedAt: string | Date } | undefined;
     return row ? { locked: row.locked, issuedAt: new Date(row.issuedAt) } : null;
   },
-  async list(tx: Tx, input: { status?: ContractStatus; query?: string; page?: number }) {
+  async list(
+    tx: Tx,
+    input: { area?: Area; status?: ContractStatus; query?: string; page?: number },
+  ) {
     await requireSubscribed(tx, "econtract");
     const page = pageOf(input.page ?? 1);
-    const rows = await documents(tx, null, input.status ?? "", search(input.query ?? ""), page);
+    const area = input.area ?? "hr";
+    const rows = await documents(
+      tx,
+      area,
+      null,
+      input.status ?? "",
+      search(input.query ?? ""),
+      page,
+    );
     return { rows: rows.slice(0, SIZE), page, more: rows.length > SIZE };
   },
   async summary(tx: Tx, id: string): Promise<ContractSummary | null> {
-    return (await documents(tx, id, "", "", 1))[0] ?? null;
+    return (await documents(tx, "", id, "", "", 1))[0] ?? null;
   },
   async employees(tx: Tx, query: string) {
     await requireSubscribed(tx, "econtract");

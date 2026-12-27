@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
-import { NOTICE } from "@/modules/econtract/client";
+import { BASE, NOTICE } from "@/modules/econtract/client";
 import { NOT_SUBSCRIBED } from "@/modules/subscription";
 import { WorkspaceRouteTabs } from "../../workspace-ui";
 import { loadShell } from "../shell";
 
 export const dynamic = "force-dynamic";
 
+// 받은 계약과 2단계 인증은 두 구역이 함께 쓴다(Z8).
 export default async function EcontractLayout({ children }: { children: ReactNode }) {
   const shell = await loadShell();
   const blocked = !shell.modules.includes("econtract") ? NOT_SUBSCRIBED : null;
@@ -36,6 +37,7 @@ export default async function EcontractLayout({ children }: { children: ReactNod
                     { href: "/econtract/templates", label: "서식" },
                   ]
                 : []),
+              ...(!shell.hr && shell.business ? [{ href: BASE.business, label: "업무 계약" }] : []),
               { href: "/econtract/received", label: "받은 계약" },
               { href: "/econtract/security", label: "2단계 인증" },
             ]}

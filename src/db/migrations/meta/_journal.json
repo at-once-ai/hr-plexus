@@ -337,6 +337,13 @@
       "when": 1798030000000,
       "tag": "0047_econtract_external",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798040000000,
+      "tag": "0048_econtract_business",
+      "breakpoints": true
     }
   ]
 }
