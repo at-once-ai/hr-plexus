@@ -14,6 +14,7 @@ import {
   notifyBatchEmployees,
   notifyBatchSigner,
   notifyContract,
+  testLink,
 } from "@/modules/econtract";
 import { SubscriptionError } from "@/modules/subscription";
 import { currentSession, sessionToken } from "../../../session";
@@ -25,13 +26,15 @@ const fields: Record<string, readonly string[]> = {
   create: [
     "employeeId",
     "employeeUserId",
+    "external",
     "companySignerId",
     "companySignerName",
     "template",
     "content",
     "body",
   ],
-  revise: ["id", "expectedRevision", "content", "body"],
+  revise: ["id", "expectedRevision", "content", "body", "external"],
+  "test-link": ["id"],
   cancel: ["id", "expectedRevision"],
   request: ["id", "expectedRevision", "days"],
   recall: ["id", "expectedRevision", "reason"],
@@ -95,8 +98,9 @@ export async function POST(
           return contractViews.signers(tx, text("query"));
         case "create":
           return drafts.create(tx, {
-            employeeId: text("employeeId"),
-            employeeUserId: text("employeeUserId"),
+            employeeId: input.external ? null : text("employeeId"),
+            employeeUserId: input.external ? null : text("employeeUserId"),
+            external: input.external,
             companySignerId: text("companySignerId"),
             companySignerName: input.companySignerName,
             template: input.template,
@@ -110,7 +114,10 @@ export async function POST(
             number("expectedRevision"),
             input.content,
             input.body,
+            input.external,
           );
+        case "test-link":
+          return testLink(tx, text("id"));
         case "cancel":
           await drafts.cancel(tx, text("id"), number("expectedRevision"));
           return { id: text("id") };

@@ -33,6 +33,14 @@ export async function companyTime(tx: Tx) {
 }
 // 범위 확인은 DB 함수가 한다. HR이 아니면 빈 목록이다.
 export const contractViews = {
+  // 외부인 링크의 상태. 링크를 쓸 수 있는 때가 아니거나 권한이 없으면 null
+  async link(tx: Tx, id: string) {
+    const result = await tx.execute(
+      sql`select locked, issued_at as "issuedAt" from app_econtract_link_state(${id}::uuid)`,
+    );
+    const row = result.rows[0] as { locked: boolean; issuedAt: string | Date } | undefined;
+    return row ? { locked: row.locked, issuedAt: new Date(row.issuedAt) } : null;
+  },
   async list(tx: Tx, input: { status?: ContractStatus; query?: string; page?: number }) {
     await requireSubscribed(tx, "econtract");
     const page = pageOf(input.page ?? 1);

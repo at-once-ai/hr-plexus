@@ -24,29 +24,45 @@ export function accountLinkEmail(
 
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+// 링크 값은 주소의 # 뒤에 두어 서버와 프록시의 접속 기록에 남지 않게 한다.
+export const externalLinkPath = (token: string) => `/sign#token=${token}`;
+
 // 계약 안내. 링크만 넣고 이름·금액·계약 내용은 넣지 않는다(PRD 5.8 U6). 열려면 로그인해야 한다.
 export function contractLinkEmail(
   to: string,
   // batch면 id는 묶음 번호이고 회사 서명자가 한 번에 서명하는 화면으로 연결한다.
-  input: { id: string; kind: "turn" | "completed"; company: string; batch?: boolean },
+  // link가 있으면 회사 계정이 없는 상대방에게 보내는 링크 값이다.
+  input: {
+    id: string;
+    kind: "turn" | "completed";
+    company: string;
+    batch?: boolean;
+    link?: string;
+  },
 ): TransactionalEmail {
   const config = emailDeliveryConfig();
   // 계정 메일을 실제로 켜도 시험용 계약 메일은 나가지 않는다. 실제 발송은 따로 승인받아 연다(PRD 5.8).
   if (config.mode !== "mock") throw new Error("CONTRACT_EMAIL_NOT_ALLOWED");
   const link = new URL(
-    `/econtract/received/${input.batch ? "batch/" : ""}${encodeURIComponent(input.id)}`,
+    input.link
+      ? externalLinkPath(input.link)
+      : `/econtract/received/${input.batch ? "batch/" : ""}${encodeURIComponent(input.id)}`,
     config.appOrigin,
   ).href;
   const company = input.company.replace(/\p{Cc}/gu, " ").trim();
   const done = input.kind === "completed";
   const subject = `[${company}] ${done ? "계약이 완료됐습니다" : "서명할 계약이 있습니다"} (시험용)`;
-  const lead = done
-    ? "두 사람이 모두 서명했습니다. 로그인해 완료된 계약서를 확인하고 내려받으세요."
-    : input.batch
-      ? "여러 명의 계약이 한 번에 요청됐습니다. 로그인해 전원의 내용을 확인하고 서명하세요."
-      : "서명할 차례입니다. 로그인해 계약서를 확인하고 서명하거나 거절하세요.";
+  const lead = input.link
+    ? done
+      ? "두 사람이 모두 서명했습니다. 아래 링크에서 본인 확인을 하면 30일 동안 완료된 계약서를 내려받을 수 있습니다."
+      : "서명할 차례입니다. 회원가입 없이 아래 링크에서 본인 확인을 하고 계약서를 확인하세요. 이 링크를 다른 사람에게 전달하지 마세요."
+    : done
+      ? "두 사람이 모두 서명했습니다. 로그인해 완료된 계약서를 확인하고 내려받으세요."
+      : input.batch
+        ? "여러 명의 계약이 한 번에 요청됐습니다. 로그인해 전원의 내용을 확인하고 서명하세요."
+        : "서명할 차례입니다. 로그인해 계약서를 확인하고 서명하거나 거절하세요.";
   const note =
-    "시험용 안내이며 법적 효력이 없습니다. 요청한 기억이 없으면 회사 HR 담당자에게 확인하세요.";
+    "시험용 안내이며 법적 효력이 없습니다. 요청한 기억이 없으면 계약을 보낸 회사에 확인하세요.";
   const text = `${company}\n\n${lead}\n${link}\n\n${note}`;
   const html = `<!doctype html><html lang="ko"><body><main><h1>${escapeHtml(company)}</h1><p>${lead}</p><p><a href="${escapeHtml(link)}">계약서 열기</a></p><p>${note}</p></main></body></html>`;
   return { to, subject, text, html };

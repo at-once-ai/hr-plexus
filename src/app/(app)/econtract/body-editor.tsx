@@ -8,9 +8,10 @@ import {
   type Field,
   type FieldType,
   fillable,
+  type Kind,
   LIMITS,
   lockedFields,
-  SYSTEM_FIELDS,
+  systemFields,
   TOPICS,
   tokensOf,
 } from "@/modules/econtract/client";
@@ -35,14 +36,16 @@ const NEW_FIELD = { name: "", type: "text" as FieldType, required: true, options
 function InsertField({
   label,
   fields,
+  system,
   onInsert,
 }: {
   label: string;
+  system: readonly string[];
   fields: string[];
   onInsert: (field: string) => void;
 }) {
   const [field, setField] = useState(fields[0]);
-  const known = fields.includes(field) || (SYSTEM_FIELDS as readonly string[]).includes(field);
+  const known = fields.includes(field) || system.includes(field);
   const value = known ? field : fields[0];
   return (
     <>
@@ -53,7 +56,7 @@ function InsertField({
           ))}
         </optgroup>
         <optgroup label="자동으로 채워지는 칸">
-          {SYSTEM_FIELDS.map((name) => (
+          {system.map((name) => (
             <option key={name}>{name}</option>
           ))}
         </optgroup>
@@ -67,12 +70,14 @@ function InsertField({
 
 // 조항과 칸을 고치는 화면. 서식 편집과 계약별 본문 고치기가 함께 쓴다.
 export function BodyEditor({
+  kind,
   body,
   onChange,
   onFieldEdit,
   onPending,
   defaults,
 }: {
+  kind: Kind;
   body: Body;
   onChange: (next: (now: Body) => Body) => void;
   onFieldEdit?: (edit: FieldEdit) => void;
@@ -81,6 +86,7 @@ export function BodyEditor({
   // 칸의 기본값도 여기서 적는지. 계약에서는 값을 따로 채우므로 숨긴다.
   defaults: boolean;
 }) {
+  const system = systemFields(kind);
   const { rows, fields } = body;
   const content = toContent(body);
   const [form, setForm] = useState(NEW_FIELD);
@@ -157,7 +163,7 @@ export function BodyEditor({
       .split(",")
       .map((option) => option.trim())
       .filter(Boolean);
-    const taken = [...SYSTEM_FIELDS, ...fillable(content).map((f) => f.name)] as string[];
+    const taken = [...system, ...fillable(content).map((f) => f.name)] as string[];
     const error =
       !name || /[{}]/.test(name)
         ? "칸 이름을 중괄호 없이 적으세요."
@@ -251,6 +257,7 @@ export function BodyEditor({
           </div>
           <div className="actions">
             <InsertField
+              system={system}
               label={`제${index + 1}조에 넣을 칸`}
               fields={fillable(content).map((f) => f.name)}
               onInsert={(field) => insert(row, field)}

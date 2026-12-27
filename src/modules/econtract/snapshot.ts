@@ -9,6 +9,8 @@ import {
   type SystemValues,
 } from "./content";
 
+import type { External } from "./external-party";
+
 // 계약의 한 판에 저장하는 내용. 만들 때의 본문 전체를 담아 서식을 고쳐도 계약은 바뀌지 않는다.
 export type Snapshot = Filled & {
   format: 2;
@@ -18,10 +20,15 @@ export type Snapshot = Filled & {
   // 이 계약에서 본문을 고쳤을 때만 있는 원래 서식의 조항(V4)
   base?: Base;
   system: SystemValues;
+  // 외부인과의 계약일 때만 있다(W3).
+  external?: External;
   capturedOn: string;
   // PR #62 형식에서 옮긴 계약. 조항 번호 없이 항목과 값만 보여 준다.
   legacy?: true;
 };
+// 회사의 상대방으로 서명할 사람
+export const counterpartName = (snapshot: Snapshot) =>
+  snapshot.external?.name ?? snapshot.system["직원 이름"];
 // PR #62의 형식. 항목 이름과 값만 있고 본문이 없다.
 type Legacy = {
   format?: undefined;

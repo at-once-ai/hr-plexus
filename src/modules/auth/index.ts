@@ -56,7 +56,7 @@ export {
 export { AccessDeniedError, AuthError } from "./errors";
 export { validateLiveSession, withLiveSession } from "./live-session";
 export { dispatchAccountLink, requestPasswordReset, sendAccountLink } from "./mail";
-export { passwordProblem } from "./password";
+export { hashToken, newSessionToken, passwordProblem } from "./password";
 export { resetSecondFactor, SecondFactor, type SecondFactorState } from "./second-factor";
 export {
   changePassword,

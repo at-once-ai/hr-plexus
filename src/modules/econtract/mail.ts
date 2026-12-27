@@ -1,14 +1,22 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
+import {
+  econtractKeys,
+  emailDeliveryConfig,
+  identityCheckMode,
+  type RecordKeys,
+} from "@/config/env";
 import type { Tx } from "@/db/client";
 import { lockTimeline } from "@/db/timeline-lock";
-import { recordAudit, recordAudits } from "@/modules/auth";
+import { hashToken, newSessionToken, recordAudit, recordAudits } from "@/modules/auth";
 import { type EmailSender, sendEmail, type TransactionalEmail } from "@/modules/email/sender";
-import { contractLinkEmail } from "@/modules/email/templates";
+import { contractLinkEmail, externalLinkPath } from "@/modules/email/templates";
 import { requireSubscribed } from "@/modules/subscription";
 import { isWaiting } from "./client";
+import { type Envelope, unseal } from "./crypto";
 import { contractBatchDeliveries, contractDeliveries } from "./schema";
 import type { Party } from "./signature";
+import type { Snapshot } from "./snapshot";
 import { ContractError, UUID } from "./terms";
 import { contractViews } from "./views";
 
@@ -20,8 +28,29 @@ type Target = {
   party: Party;
   email: string;
   company: string;
+  // 외부인의 이메일이 든 계약 내용
+  sealed: Envelope | null;
 };
-type Attempt = Target & { attempt: string };
+type Attempt = Target & { attempt: string; link?: string };
+// 외부인에게 보낼 때마다 링크를 새로 만든다. 앞 링크는 못 쓴다(X4). 값은 여기서만 알고 저장하지 않는다.
+async function issueLink(tx: Tx, id: string) {
+  const link = newSessionToken();
+  const saved = await tx.execute(
+    sql`select app_econtract_issue_link(${id}::uuid, ${hashToken(link)}) as ok`,
+  );
+  return (saved.rows[0] as { ok: boolean }).ok ? link : null;
+}
+async function externalEmail(
+  tx: Tx,
+  id: string,
+  { sealed, revision }: Target,
+  keys: () => RecordKeys,
+) {
+  const result = await tx.execute(sql`select app_tenant_id() as tenant`);
+  const { tenant } = result.rows[0] as { tenant: string };
+  const address = { tenant, document: id, revision };
+  return unseal<Snapshot>(sealed as Envelope, address, keys()).external?.email ?? "";
+}
 const RESEND_SECONDS = 60;
 
 // HR이 다시 보내도 되는 상태인지. 여러 번 누르거나 두 사람이 함께 눌러도 한 번만 보낸다.
@@ -59,18 +88,26 @@ async function onlyFailed(tx: Tx, id: string, targets: Target[]) {
       ),
     )
     .orderBy(desc(contractDeliveries.attemptedAt));
+  // 외부인의 링크가 잠겼으면 앞 메일이 잘 갔어도 새 링크를 보내야 한다.
+  const locked = (await contractViews.link(tx, id))?.locked;
   const failed = targets.filter((t) => {
+    if (t.sealed && locked) return true;
     const last = rows.find((r) => r.party === t.party);
     return !last || last.status === "failed" || last.status === "pending";
   });
   return failed.length ? failed : targets;
 }
 // 보내기 전에 시도를 남긴다. 도중에 끊겨도 "결과 확인 안 됨"으로 보인다.
-async function reserve(tx: Tx, id: string, resend: boolean): Promise<Attempt[]> {
+async function reserve(
+  tx: Tx,
+  id: string,
+  resend: boolean,
+  keys: () => RecordKeys,
+): Promise<Attempt[]> {
   await lockTimeline(tx);
   if (resend) await requireResendable(tx, id);
   const result = await tx.execute(
-    sql`select revision, kind, party, email, company from app_econtract_mail_targets(${id}::uuid) order by party`,
+    sql`select revision, kind, party, email, company, sealed from app_econtract_mail_targets(${id}::uuid) order by party`,
   );
   const found = result.rows as Target[];
   const attempts: Attempt[] = [];
@@ -80,7 +117,14 @@ async function reserve(tx: Tx, id: string, resend: boolean): Promise<Attempt[]> 
     const saved = await tx.execute(
       sql`select app_econtract_start_delivery(${attempt}::uuid, ${id}::uuid, ${revision}::integer, ${kind}, ${party}) as ok`,
     );
-    if ((saved.rows[0] as { ok: boolean }).ok) attempts.push({ ...target, attempt });
+    if (!(saved.rows[0] as { ok: boolean }).ok) continue;
+    if (!target.sealed) attempts.push({ ...target, attempt });
+    else {
+      const link = await issueLink(tx, id);
+      const email = await externalEmail(tx, id, target, keys);
+      if (!link || !email) throw new Error("외부인 링크를 만들 수 없음");
+      attempts.push({ ...target, attempt, email, link });
+    }
   }
   return attempts;
 }
@@ -90,15 +134,19 @@ async function reserve(tx: Tx, id: string, resend: boolean): Promise<Attempt[]> 
 export async function notifyContract(
   run: Run,
   id: string,
-  { resend = false, sender = sendEmail }: { resend?: boolean; sender?: EmailSender } = {},
+  {
+    resend = false,
+    sender = sendEmail,
+    keys = econtractKeys,
+  }: { resend?: boolean; sender?: EmailSender; keys?: () => RecordKeys } = {},
 ): Promise<MailStatus | null> {
   try {
-    const attempts = await run((tx) => reserve(tx, id, resend));
+    const attempts = await run((tx) => reserve(tx, id, resend, keys));
     const results: MailStatus[] = [];
-    for (const { attempt, email, revision, kind, party, company } of attempts) {
+    for (const { attempt, email, revision, kind, party, company, link } of attempts) {
       let status: MailStatus = "failed";
       try {
-        status = await sender(contractLinkEmail(email, { id, kind, company }));
+        status = await sender(contractLinkEmail(email, { id, kind, company, link }));
       } catch {
         // 주소나 공급자 응답을 로그에 남기지 않는다. 실패로 기록해 HR 화면에 표시한다.
       }
@@ -120,6 +168,33 @@ export async function notifyContract(
     console.error("전자계약 메일 처리에 실패했습니다.");
     return "failed";
   }
+}
+
+// 시험 환경에서만 HR 화면에 링크를 보여 준다(W2). 운영이나 실제 메일 설정에서는 만들지 않는다.
+export function testLinkAvailable() {
+  try {
+    return identityCheckMode() === "mock" && emailDeliveryConfig().mode === "mock";
+  } catch {
+    return false;
+  }
+}
+export async function testLink(tx: Tx, id: string) {
+  await lockTimeline(tx);
+  await requireSubscribed(tx, "econtract");
+  if (!testLinkAvailable())
+    throw new ContractError("CONFLICT", "시험용 링크는 시험 환경에서만 만들 수 있습니다.");
+  // 관리하는 HR만 만든다. 회사 서명자나 상대방에게는 주지 않는다.
+  const summary =
+    typeof id === "string" && UUID.test(id) ? await contractViews.summary(tx, id) : null;
+  const link = summary && (await issueLink(tx, id));
+  if (!link) throw new ContractError("CONFLICT", "지금은 상대방이 열 수 있는 상태가 아닙니다.");
+  await recordAudit(tx, {
+    action: "econtract.external.testlink",
+    targetType: "econtract",
+    targetId: id,
+    detail: { revision: summary.revision },
+  });
+  return { path: externalLinkPath(link) };
 }
 
 type Options = { resend?: boolean; sender?: EmailSender };

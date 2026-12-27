@@ -1,11 +1,19 @@
 import type { ContractSigning } from "@/modules/econtract";
-import { type ContractStatus, isWaiting, PARTY_NAMES } from "@/modules/econtract/client";
+import { type ContractStatus, counterpart, isWaiting, partyName } from "@/modules/econtract/client";
 import { formatAt } from "../../shell";
 import { SignatureView } from "../signature-view";
 
 type Round = Awaited<ReturnType<ContractSigning["rounds"]>>[number];
 
-function RoundRecord({ round, timezone }: { round: Round; timezone: string }) {
+function RoundRecord({
+  round,
+  timezone,
+  external,
+}: {
+  round: Round;
+  timezone: string;
+  external: boolean;
+}) {
   return (
     <>
       <p>
@@ -17,13 +25,16 @@ function RoundRecord({ round, timezone }: { round: Round; timezone: string }) {
             <li key={s.party}>
               <p>
                 <strong>
-                  {PARTY_NAMES[s.party]} · {s.name}
+                  {partyName(s.party, external)} · {s.name}
                 </strong>
                 <span className="muted"> {formatAt(s.signedAt, timezone)}</span>
               </p>
               <SignatureView signature={s.signature} name={s.name} />
               <p className="hint">
-                비밀번호 · 시험용 휴대폰 인증{s.checks.secondFactor && " · 인증 앱"}
+                {s.checks.link
+                  ? "메일 링크 · 시험용 본인 확인(이름·휴대폰 번호 대조)"
+                  : "비밀번호 · 시험용 휴대폰 인증"}
+                {s.checks.secondFactor && " · 인증 앱"}
                 {s.batch && " · 공통 본문과 변동 내용 표로 일괄 서명"} / {s.browser} / 접속 주소{" "}
                 {s.ip ?? "확인 안 됨"}
               </p>
@@ -50,11 +61,13 @@ export function ContractRounds({
   revision,
   status,
   timezone,
+  external,
 }: {
   rounds: Round[];
   revision: number;
   status: ContractStatus;
   timezone: string;
+  external: boolean;
 }) {
   const current = rounds.find((r) => r.revision === revision);
   const past = rounds.filter((r) => r !== current);
@@ -63,10 +76,11 @@ export function ContractRounds({
       {current && (
         <section className="panel" aria-labelledby="progress-title">
           <h3 id="progress-title">서명 진행</h3>
-          <RoundRecord round={current} timezone={timezone} />
+          <RoundRecord round={current} timezone={timezone} external={external} />
           {isWaiting(status) && (
             <p>
-              지금은 <strong>{status === "requested" ? "회사 서명자" : "직원"}</strong>의
+              지금은{" "}
+              <strong>{status === "requested" ? "회사 서명자" : counterpart(external)}</strong>의
               차례입니다. 지금은 시험용 메일이라 실제로 발송되지 않으니 직접 알려 주세요.
             </p>
           )}
@@ -81,7 +95,7 @@ export function ContractRounds({
           {past.map((round) => (
             <section key={round.revision}>
               <h4>{round.revision}판</h4>
-              <RoundRecord round={round} timezone={timezone} />
+              <RoundRecord round={round} timezone={timezone} external={external} />
             </section>
           ))}
         </details>

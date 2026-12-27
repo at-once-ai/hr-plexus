@@ -7,7 +7,7 @@ import { recordAudits, todayOf } from "@/modules/auth";
 import { employeesByIds, getTenant } from "@/modules/core-hr";
 import type { BulkCheck, BulkProblem, BulkRow } from "./batch-view";
 import { bulkTemplate, readBulkSheet, type SheetRow } from "./bulk-sheet";
-import { checkFields, fillable, hasMoney, parseFilled } from "./content";
+import { checkFields, fillable, hasMoney, isExternalKind, parseFilled } from "./content";
 import { seal } from "./crypto";
 import { companySigner, contractActor, dueOn, requireSize } from "./drafts";
 import { requirePrintable } from "./pdf";
@@ -41,6 +41,7 @@ export class ContractBulk {
 
   async sheet(tx: Tx, ref: string) {
     const template = await this.templates.read(tx, ref);
+    requireInternal(template);
     return { name: template.name, file: await bulkTemplate(template.name, template.content) };
   }
 
@@ -170,6 +171,7 @@ export class ContractBulk {
       ...(await companySigner(tx, signerId, options.companySignerName)),
     };
     const template = await this.templates.resolve(tx, options.template);
+    requireInternal(template);
     const common = commonValues(template, options.common);
     const sheet = await readBulkSheet(file, template.content);
     // 인사 정보를 읽기 전부터 저장할 때까지 발령과 겹치지 않게 한다.
@@ -276,6 +278,10 @@ export class ContractBulk {
   }
 }
 
+function requireInternal({ kind }: Template) {
+  if (isExternalKind(kind))
+    throw new ContractError("INPUT", "외부인과의 계약은 일괄 등록할 수 없습니다. 한 건씩 쓰세요.");
+}
 // 모두 같은 내용. 비운 금액이 조용히 채워지지 않도록 금액 칸은 받지 않는다(B3).
 function commonValues(template: Template, input: unknown) {
   const allowed = fillable(template.content);

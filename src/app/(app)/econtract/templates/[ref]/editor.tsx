@@ -103,6 +103,7 @@ export function TemplateEditor({
             </div>
           </section>
           <BodyEditor
+            kind={template.kind}
             body={body}
             defaults
             onPending={setPending}

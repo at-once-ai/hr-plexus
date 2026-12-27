@@ -6,22 +6,28 @@ import {
   bodyChanges,
   CONFIRM,
   type Content,
+  counterpart,
   defaults,
   type EmployeeOption,
+  type External,
+  externalSystem,
   type Filled,
   fillable,
   hasMoney,
+  isExternalKind,
   type Kind,
   missingFields,
   type Original,
   packBase,
   parseContent,
+  parseExternal,
   personLabel,
   type SignerOption,
 } from "@/modules/econtract/client";
 import { useLeaveWarning, useTask } from "../client-task";
 import { contractApi } from "./api";
 import { BodyEditor, toBody, toContent } from "./body-editor";
+import { BLANK_EXTERNAL, type ExternalDraft, ExternalForm } from "./external-form";
 import { fieldId } from "./field-id";
 import { FieldInput } from "./field-input";
 import { ContractPaper } from "./paper";
@@ -54,6 +60,7 @@ export function ContractEditor({
     filled: Filled;
     employee: string;
     signer: string;
+    external?: External;
     legacy?: true;
   };
 }) {
@@ -80,6 +87,24 @@ export function ContractEditor({
   const [employee, setEmployee] = useState<EmployeeOption | null>(null);
   const [signer, setSigner] = useState<SignerOption | null>(null);
   const [signerName, setSignerName] = useState("");
+  // 외부인과의 계약이면 직원 대신 상대방 정보를 적는다. 임원임용은 둘 중에 고른다.
+  const [external, setExternal] = useState<ExternalDraft | null>(
+    saved
+      ? saved.external
+        ? { ...BLANK_EXTERNAL, ...saved.external }
+        : null
+      : isExternalKind(template.kind)
+        ? BLANK_EXTERNAL
+        : null,
+  );
+  let outside: External | null = null;
+  let externalProblem = "";
+  if (external)
+    try {
+      outside = parseExternal(external);
+    } catch (error) {
+      externalProblem = error instanceof Error ? error.message : "상대방 정보를 확인하세요.";
+    }
   const [dirty, setDirty] = useState(false);
   useLeaveWarning(dirty);
   // 빠진 항목 링크로 들어오면 그 칸에서 시작한다.
@@ -97,23 +122,29 @@ export function ContractEditor({
       bodyProblem = error instanceof Error ? error.message : "본문을 확인하세요.";
     }
   const changes = bodyChanges(content, packBase(original, content));
-  const same = Boolean(signer && employee?.userId === signer.userId);
+  const same = Boolean(!external && signer && employee?.userId === signer.userId);
   const problem = pending
     ? "적던 칸을 적용하거나 지우세요. 그대로 두면 사라집니다."
     : bodyProblem
       ? `본문을 확인하세요: ${bodyProblem}`
-      : saved
-        ? ""
-        : same
-          ? "직원과 회사 서명자는 서로 다른 사람이어야 합니다."
-          : !employee?.userId || !signer
-            ? "계약할 직원과 회사 서명자를 먼저 고르세요."
-            : !signer.name && !signerName.trim()
-              ? "회사 서명자의 이름을 적으세요."
-              : "";
+      : externalProblem
+        ? `상대방 정보를 확인하세요. ${externalProblem}`
+        : saved
+          ? ""
+          : same
+            ? "직원과 회사 서명자는 서로 다른 사람이어야 합니다."
+            : (!external && !employee?.userId) || !signer
+              ? external
+                ? "회사 서명자를 먼저 고르세요."
+                : "계약할 직원과 회사 서명자를 먼저 고르세요."
+              : !signer.name && !signerName.trim()
+                ? "회사 서명자의 이름을 적으세요."
+                : "";
   const shown = {
     ...system,
-    ...(employee && { "직원 이름": employee.name, 사번: employee.empNo }),
+    ...(!external && employee && { "직원 이름": employee.name, 사번: employee.empNo }),
+    ...(outside &&
+      externalSystem(template.kind, outside, system.회사명, system["회사 서명자"] ?? "")),
     ...(signer && { "회사 서명자": signer.name ?? signerName }),
     ...filled.values,
   };
@@ -127,10 +158,12 @@ export function ContractEditor({
               expectedRevision: saved.revision,
               content: filled,
               body: edited ? content : null,
+              external: outside,
             }
           : {
-              employeeId: employee?.id,
-              employeeUserId: employee?.userId,
+              employeeId: external ? null : employee?.id,
+              employeeUserId: external ? null : employee?.userId,
+              external: outside,
               companySignerId: signer?.userId,
               companySignerName: signer?.name ? null : signerName,
               template: { id: template.id, kind: template.kind, revision: template.revision },
@@ -156,40 +189,82 @@ export function ContractEditor({
           {saved ? "계약 보기" : "다른 서식 고르기"}
         </a>
       </div>
+      {isExternalKind(template.kind) && (
+        <p className="alert">
+          앱은 이 계약이 법에 맞는지 판단하지 않습니다. 계약서를 이렇게 써도 실제로 근로자처럼
+          일하면 근로자로 볼 수 있습니다. 용역 위탁이 하도급법 대상이면 작업을 시작하기 전에 서면을
+          줘야 합니다. 전문가에게 확인하세요.
+        </p>
+      )}
+      {!saved && template.kind === "executive" && (
+        <fieldset className="panel">
+          <legend>계약 상대</legend>
+          {[false, true].map((outsider) => (
+            <label key={String(outsider)} className="contract-person">
+              <input
+                type="radio"
+                name="side"
+                checked={Boolean(external) === outsider}
+                onChange={() => {
+                  setDirty(true);
+                  setExternal(outsider ? BLANK_EXTERNAL : null);
+                }}
+              />
+              {outsider ? "회사 계정이 없는 외부인" : "회사 계정이 있는 직원"}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {external && (
+        <ExternalForm
+          personOnly={!isExternalKind(template.kind)}
+          value={external}
+          onChange={(next) => {
+            setDirty(true);
+            setExternal(next);
+          }}
+        />
+      )}
       {saved ? (
         <section className="panel">
           <h3>서명자</h3>
           <p>
-            회사 서명자 {saved.signer} → 직원 {saved.employee}
+            회사 서명자 {saved.signer} → {counterpart(Boolean(external))} {saved.employee}
           </p>
-          <p className="hint">서명자를 바꾸려면 이 초안을 취소하고 새로 작성하세요.</p>
+          <p className="hint">
+            {external
+              ? "회사 서명자를 바꾸려면 새로 작성하세요. 상대방 정보는 아래에서 고칠 수 있습니다."
+              : "서명자를 바꾸려면 이 초안을 취소하고 새로 작성하세요."}
+          </p>
         </section>
       ) : (
         <div className="contract-people">
-          <PersonPicker<EmployeeOption & { label: string; disabled?: string }>
-            title="계약할 직원"
-            hint="내 권한 범위의 재직·휴직자를 검색합니다. 비워 두고 검색하면 사번 순으로 나옵니다."
-            inputLabel="이름·사번"
-            minLength={0}
-            load={async (query) => {
-              const found = await contractApi<{ rows: EmployeeOption[]; more: boolean }>(
-                "employees",
-                { query },
-              );
-              return {
-                more: found.more,
-                rows: found.rows.map((row) => ({
-                  ...row,
-                  label: personLabel(row.name, row.empNo),
-                  disabled: row.userId ? undefined : "쓸 수 있는 계정이 없어 고를 수 없음",
-                })),
-              };
-            }}
-            onSelect={(row) => {
-              setDirty(true);
-              setEmployee(row);
-            }}
-          />
+          {!external && (
+            <PersonPicker<EmployeeOption & { label: string; disabled?: string }>
+              title="계약할 직원"
+              hint="내 권한 범위의 재직·휴직자를 검색합니다. 비워 두고 검색하면 사번 순으로 나옵니다."
+              inputLabel="이름·사번"
+              minLength={0}
+              load={async (query) => {
+                const found = await contractApi<{ rows: EmployeeOption[]; more: boolean }>(
+                  "employees",
+                  { query },
+                );
+                return {
+                  more: found.more,
+                  rows: found.rows.map((row) => ({
+                    ...row,
+                    label: personLabel(row.name, row.empNo),
+                    disabled: row.userId ? undefined : "쓸 수 있는 계정이 없어 고를 수 없음",
+                  })),
+                };
+              }}
+              onSelect={(row) => {
+                setDirty(true);
+                setEmployee(row);
+              }}
+            />
+          )}
           <SignerPicker
             signer={signer}
             name={signerName}
@@ -244,6 +319,7 @@ export function ContractEditor({
                 표시됩니다. 앱은 고친 문구가 법에 맞는지 검토하지 않습니다.
               </p>
               <BodyEditor
+                kind={template.kind}
                 body={body}
                 defaults={false}
                 onChange={(next) => {
@@ -405,7 +481,9 @@ export function ContractEditor({
             values={shown}
             numbered={!saved?.legacy}
           />
-          {!saved && <p className="hint">소속과 입사일은 저장할 때 인사 정보에서 채워집니다.</p>}
+          {!saved && !external && (
+            <p className="hint">소속과 입사일은 저장할 때 인사 정보에서 채워집니다.</p>
+          )}
         </section>
       </div>
     </>

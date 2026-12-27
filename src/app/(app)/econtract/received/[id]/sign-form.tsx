@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { drawnEnough, PAD, type Party, REASON_MAX, strokePath } from "@/modules/econtract/client";
+import { signApi } from "../../../../sign/api";
+import { IdentityFields } from "../../../../sign/identity";
 import { PasswordField } from "../../../../ui-feedback";
 import { useTask } from "../../../client-task";
 import { contractApi } from "../../api";
@@ -71,6 +73,7 @@ export function SignForm({
   recentFor,
   signable,
   batch,
+  external = false,
 }: {
   id: string;
   revision: number;
@@ -82,6 +85,8 @@ export function SignForm({
   signable: boolean;
   // 여러 계약에 한 번에 서명할 때만 있다. id는 묶음 번호이고 거절은 계약마다 따로 한다.
   batch?: { digest: string; count: number };
+  // 회사 계정이 없는 외부인의 화면. 비밀번호 대신 본인 확인을 다시 한다.
+  external?: boolean;
 }) {
   const router = useRouter();
   // 결과는 누른 단추 옆에 보여 준다.
@@ -124,7 +129,7 @@ export function SignForm({
   const waiting = [
     !agreed && "내용 확인과 동의",
     !signed && (how === "typed" ? "이름 입력" : "서명 그리기"),
-    !phone && "시험용 휴대폰 인증",
+    !phone && !external && "시험용 휴대폰 인증",
   ].filter(Boolean);
   return (
     <>
@@ -133,12 +138,27 @@ export function SignForm({
         <section className="panel" aria-labelledby="sign-title">
           <h3 id="sign-title">서명</h3>
           <form
+            method="post"
             className="form"
             onSubmit={(event) => {
               event.preventDefault();
               const form = event.currentTarget;
               const data = new FormData(form);
               void signing.run(async () => {
+                if (external) {
+                  await signApi("sign", {
+                    id,
+                    expectedRevision: revision,
+                    consent: agreed,
+                    signature:
+                      how === "typed" ? { type: "typed", name: typed } : { type: "drawn", strokes },
+                    name: String(data.get("name") ?? ""),
+                    phone: String(data.get("phone") ?? ""),
+                  });
+                  setDone(true);
+                  router.refresh();
+                  return;
+                }
                 try {
                   await contractApi(batch ? "sign-batch" : "sign", {
                     id,
@@ -224,17 +244,25 @@ export function SignForm({
                 <p className="hint">계약서에 적힌 이름과 똑같이 입력하세요.</p>
               </div>
             )}
-            <div className="field">
-              <label htmlFor="sign-password">비밀번호 다시 입력</label>
-              <PasswordField
-                id="sign-password"
-                label="비밀번호"
-                name="password"
-                autoComplete="current-password"
-                maxLength={72}
-                required
-              />
-            </div>
+            {external && (
+              <>
+                <p>서명하기 전에 본인 확인을 한 번 더 합니다.</p>
+                <IdentityFields id="sign" />
+              </>
+            )}
+            {!external && (
+              <div className="field">
+                <label htmlFor="sign-password">비밀번호 다시 입력</label>
+                <PasswordField
+                  id="sign-password"
+                  label="비밀번호"
+                  name="password"
+                  autoComplete="current-password"
+                  maxLength={72}
+                  required
+                />
+              </div>
+            )}
             {party === "company" &&
               (recent ? (
                 <p className="hint">
@@ -243,22 +271,24 @@ export function SignForm({
               ) : (
                 <CodeField id="sign-code" label="인증 앱의 새 6자리 번호" />
               ))}
-            <div>
-              <button
-                type="button"
-                className="secondary"
-                aria-describedby="phone-state"
-                onClick={() => setPhone(true)}
-              >
-                휴대폰으로 인증하기 (시험용)
-              </button>
-              <p id="phone-state" role="status">
-                {phone ? "시험용 휴대폰 인증을 마쳤습니다." : ""}
-              </p>
-              <p className="hint">
-                실제 본인인증을 하지 않고 순서만 확인합니다. 문자를 보내지 않으며 비용도 없습니다.
-              </p>
-            </div>
+            {!external && (
+              <div>
+                <button
+                  type="button"
+                  className="secondary"
+                  aria-describedby="phone-state"
+                  onClick={() => setPhone(true)}
+                >
+                  휴대폰으로 인증하기 (시험용)
+                </button>
+                <p id="phone-state" role="status">
+                  {phone ? "시험용 휴대폰 인증을 마쳤습니다." : ""}
+                </p>
+                <p className="hint">
+                  실제 본인인증을 하지 않고 순서만 확인합니다. 문자를 보내지 않으며 비용도 없습니다.
+                </p>
+              </div>
+            )}
             {waiting.length > 0 && <p id="sign-note">남은 일: {waiting.join(", ")}</p>}
             <button
               type="submit"
@@ -269,8 +299,8 @@ export function SignForm({
             </button>
             {signing.notice}
             <p className="hint">
-              서명한 시각, 계정, 접속 주소와 브라우저 종류를 암호화해 기록하며 HR 담당자가 확인할 수
-              있습니다.
+              서명한 시각, {external ? "이름" : "계정"}, 접속 주소와 브라우저 종류를 암호화해
+              기록하며 HR 담당자가 확인할 수 있습니다.
             </p>
           </form>
         </section>
@@ -280,13 +310,15 @@ export function SignForm({
           <summary>서명하지 않고 거절하기</summary>
           <p>거절하면 이 요청은 끝나며 되돌릴 수 없습니다. 사유는 HR 담당자만 봅니다.</p>
           <form
+            method="post"
             className="form"
             onSubmit={(event) => {
               event.preventDefault();
               void declining.run(async () => {
-                await contractApi("decline", { id, expectedRevision: revision, reason });
+                if (external) await signApi("decline", { id, expectedRevision: revision, reason });
+                else await contractApi("decline", { id, expectedRevision: revision, reason });
                 setDone(true);
-                router.push("/econtract/received?declined=1");
+                router.push(external ? "/sign?done=declined" : "/econtract/received?declined=1");
               });
             }}
           >

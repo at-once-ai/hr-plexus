@@ -1,6 +1,6 @@
 import { SecondFactor } from "@/modules/auth";
 import { ContractDrafts } from "@/modules/econtract";
-import { isEditable, personLabel, unpackBase } from "@/modules/econtract/client";
+import { externalListName, isEditable, personLabel, unpackBase } from "@/modules/econtract/client";
 import { loadShell } from "../../../shell";
 import { ContractEditor } from "../../editor";
 import { SecondFactorGate } from "../../second-factor";
@@ -40,7 +40,10 @@ export default async function EditContractPage({ params }: { params: Promise<{ i
         id: data.id,
         revision: data.currentRevision,
         filled: { values: snapshot.values, confirmed: snapshot.confirmed },
-        employee: personLabel(snapshot.system["직원 이름"], snapshot.system.사번),
+        employee: snapshot.external
+          ? externalListName(snapshot.external)
+          : personLabel(snapshot.system["직원 이름"], snapshot.system.사번),
+        external: snapshot.external,
         signer,
         legacy: snapshot.legacy,
       }}

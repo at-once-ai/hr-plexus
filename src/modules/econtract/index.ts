@@ -3,7 +3,15 @@ export { type BatchRow, contractBatchViews } from "./batches";
 export { type BulkOptions, ContractBulk } from "./bulk";
 export { ContractDocuments, type DocumentInfo } from "./documents";
 export { ContractDrafts } from "./drafts";
-export { type MailStatus, notifyBatchEmployees, notifyBatchSigner, notifyContract } from "./mail";
+export { ContractExternal } from "./external";
+export {
+  type MailStatus,
+  notifyBatchEmployees,
+  notifyBatchSigner,
+  notifyContract,
+  testLink,
+  testLinkAvailable,
+} from "./mail";
 export { type Client, ContractSigning, clientOf, identityAvailable } from "./signing";
 export { ContractTemplates, type Template } from "./templates";
 export { ContractError } from "./terms";

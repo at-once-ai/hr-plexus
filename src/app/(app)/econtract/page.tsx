@@ -36,7 +36,9 @@ export default async function ContractsPage({
       <div className="workspace-section-head">
         <div>
           <h2>계약 목록</h2>
-          <p className="muted">현재 권한 범위 안의 직원 계약만 보입니다.</p>
+          <p className="muted">
+            현재 권한 범위 안의 직원 계약과, 전사 HR이거나 내가 쓴 외부인 계약이 보입니다.
+          </p>
         </div>
         <div className="workspace-actions">
           <a className="btn secondary" href="/econtract/bulk">
@@ -49,7 +51,7 @@ export default async function ContractsPage({
       </div>
       <form className="filters" method="get">
         <label>
-          직원 이름·사번
+          상대방 이름·사번
           <input type="search" name="q" defaultValue={query} maxLength={100} />
         </label>
         <label>
@@ -75,7 +77,7 @@ export default async function ContractsPage({
           <caption>최근에 만든 순서 · {data.page}쪽</caption>
           <thead>
             <tr>
-              <th scope="col">직원</th>
+              <th scope="col">계약 상대</th>
               <th scope="col">종류</th>
               <th scope="col">상태</th>
               <th scope="col">회사 서명자</th>
@@ -94,9 +96,8 @@ export default async function ContractsPage({
             {data.rows.map((row) => (
               <tr key={row.id}>
                 <td className="nowrap">
-                  <a href={`/econtract/${row.id}`}>
-                    {row.employeeName} ({row.empNo})
-                  </a>
+                  <a href={`/econtract/${row.id}`}>{personLabel(row.employeeName, row.empNo)}</a>
+                  {!row.empNo && <span className="badge">외부</span>}
                 </td>
                 <td className="nowrap">{templateLabel(row.template)}</td>
                 <td>

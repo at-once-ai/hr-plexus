@@ -135,6 +135,7 @@ export function SecondFactorGate({
       <h3 id="factor-title">2단계 인증</h3>
       <p>{purpose} 인증 앱의 번호를 입력하세요. 한 번 하면 이번 로그인 동안 다시 묻지 않습니다.</p>
       <form
+        method="post"
         className="form"
         onSubmit={(event) => {
           const code = value(event, "code");
@@ -200,6 +201,7 @@ export function SecondFactorSettings({
           복구코드가 없으면 휴대폰을 잃어버렸을 때 회사의 시스템 관리자가 초기화해 줘야 합니다.
         </p>
         <form
+          method="post"
           className="form"
           onSubmit={(event) => {
             event.preventDefault();
@@ -259,6 +261,7 @@ export function SecondFactorSettings({
           QR 코드와 키를 다른 사람에게 보내거나 사진으로 남기지 마세요. 10분 안에 마치세요.
         </p>
         <form
+          method="post"
           className="form"
           onSubmit={(event) => {
             const code = value(event, "code");
@@ -311,6 +314,7 @@ export function SecondFactorSettings({
         <section className="panel" aria-labelledby="setup-title">
           <h3 id="setup-title">아직 등록하지 않았습니다</h3>
           <form
+            method="post"
             className="form"
             onSubmit={(event) => {
               const password = value(event, "password");
@@ -375,6 +379,7 @@ export function SecondFactorSettings({
           시스템 관리자에게 초기화를 요청하세요.
         </p>
         <form
+          method="post"
           className="form"
           onSubmit={(event) => {
             const code = value(event, "code");

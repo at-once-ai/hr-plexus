@@ -5,6 +5,7 @@ import type { Party } from "./signature";
 export * from "./batch-view";
 export * from "./body";
 export * from "./content";
+export * from "./external-party";
 export * from "./signature";
 export { NOTICE, REQUEST_DAYS } from "./terms";
 
@@ -34,10 +35,17 @@ export const templateLabel = (stored: string) => {
   const kind = stored.replace(/-v\d$/, "");
   return isKind(kind) ? KINDS[kind] : "계약서";
 };
+// 계약 상대를 부르는 말
+export const counterpart = (external: boolean) => (external ? "상대방" : "직원");
+export const statusName = (status: ContractStatus, external = false) =>
+  external && status === "company_signed" ? "상대방 서명 대기" : STATUS_NAMES[status];
+export const partyName = (party: Party, external = false) =>
+  party === "company" ? "회사" : counterpart(external);
 export type ContractSummary = {
   id: string;
   employeeName: string;
-  empNo: string;
+  // 외부인과의 계약이면 비어 있다.
+  empNo: string | null;
   signerName: string | null;
   signerEmpNo: string | null;
   template: string;
@@ -63,6 +71,8 @@ export type ReceivedContract = {
   // 지금 내가 서명할 차례인지
   turn: boolean;
   signersOk: boolean;
+  // 상대방이 회사 계정이 없는 외부인인지
+  external: boolean;
 };
 export type EmployeeOption = { id: string; name: string; empNo: string; userId: string | null };
 // 사원과 연결되지 않은 계정은 이름과 사번이 없다.

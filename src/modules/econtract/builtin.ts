@@ -97,7 +97,163 @@ const common = [
   field("특약", { type: "long", required: false, hint: "따로 합의한 내용이 있을 때만 적으세요." }),
 ];
 
+// 외부인과 맺는 계약의 공통 조항과 칸
+const outside = {
+  parties: {
+    topic: null,
+    title: "당사자 표시",
+    text: "회사: {회사명}\n주소: {회사 주소}\n대표자: {회사 대표자}\n서명자: {회사 서명자 직함} {회사 서명자}\n\n상대방: {상대방}({상대방 구분})\n주소: {상대방 주소}\n서명자: {상대방 서명자}",
+  },
+  term: {
+    topic: "engagement",
+    title: "계약 기간",
+    text: "계약 기간은 {계약 시작일}부터 {계약 종료일}까지로 하며, 회사와 상대방이 서면으로 합의하면 바꿀 수 있다.",
+  },
+  fee: (name: string): Clause => ({
+    topic: "fee",
+    title: "대금과 지급",
+    text: `① ${name}: {계약 대금}({부가가치세})\n② 지급 조건과 방법: {대금 지급 조건}\n③ 회사는 관계 법령에 따라 원천징수할 세금이 있으면 빼고 지급하고 그 내역을 알린다.`,
+  }),
+  secrecy: {
+    topic: null,
+    title: "비밀 유지",
+    text: "회사와 상대방은 이 계약으로 알게 된 상대의 영업비밀과 개인정보를 계약의 목적 외에 쓰거나 다른 사람에게 알리지 않는다. 이 의무는 계약이 끝난 뒤에도 {비밀 유지 기간} 동안 이어진다. 다만 법령에 따라 알려야 하는 경우는 제외한다.",
+  },
+  damages: {
+    topic: null,
+    title: "손해배상",
+    text: "회사나 상대방이 고의나 과실로 이 계약을 어겨 상대에게 손해를 끼치면 그 손해를 배상한다. 천재지변처럼 책임질 수 없는 사유로 생긴 손해는 제외한다.",
+  },
+  termination: {
+    topic: "termination",
+    title: "해지",
+    text: "① 회사나 상대방이 계약을 어기면 {시정 기간} 안에 고칠 것을 서면으로 요구하고, 그 안에 고치지 않으면 계약을 해지할 수 있다.\n② 계약이 중간에 끝나면 그때까지 완료해 회사가 확인한 업무의 대금을 정산한다.",
+  },
+  other: {
+    topic: null,
+    title: "그 밖의 사항",
+    text: "이 계약에서 정하지 않은 내용은 민법 등 관계 법령에 따르고, 다툼이 생기면 먼저 협의하여 해결한다.",
+  },
+  special: { topic: null, title: "특약", text: "{특약}" },
+} satisfies Record<string, Clause | ((name: string) => Clause)>;
+const outsideFields = (hint: string): Field[] => [
+  start,
+  field("계약 종료일", { type: "date", after: "계약 시작일" }),
+  field("계약 대금", { type: "money" }),
+  field("부가가치세", {
+    type: "choice",
+    options: ["부가가치세 별도", "부가가치세 포함", "해당 없음"],
+  }),
+  field("대금 지급 조건", { type: "long", hint }),
+  field("검수 기간", { value: "결과물을 받은 날부터 7일" }),
+  field("비밀 유지 기간", { value: "2년" }),
+  field("시정 기간", { value: "14일" }),
+  field("회사 주소"),
+  field("회사 대표자"),
+  field("상대방 주소"),
+  field("특약", { type: "long", required: false, hint: "따로 합의한 내용이 있을 때만 적으세요." }),
+];
+
 export const BUILTIN: Record<Kind, Content> = {
+  freelance: {
+    clauses: [
+      {
+        topic: null,
+        title: "계약의 목적",
+        text: "{회사명}(이하 “회사”)는 {상대방}(이하 “상대방”)에게 아래 업무를 맡기고, 상대방은 독립된 사업자로서 이를 완성하기로 한다.",
+      },
+      {
+        topic: "work",
+        title: "위탁 업무",
+        text: "① 업무 내용: {위탁 업무}\n② 상대방은 업무의 방법, 시간, 장소를 스스로 정한다. 회사는 결과물에 필요한 사항만 요청한다.\n③ 상대방은 이 계약에 지장이 없는 범위에서 다른 회사의 일을 할 수 있다.",
+      },
+      {
+        topic: "delivery",
+        title: "결과물과 납기",
+        text: "① 결과물: {결과물}\n② 납기: {납기}\n③ 회사가 필요한 자료를 늦게 주면 그 기간만큼 납기를 늦춘다.",
+      },
+      outside.term,
+      outside.fee("위탁 대금"),
+      {
+        topic: "inspection",
+        title: "검수와 수정",
+        text: "① 회사는 {검수 기간} 안에 결과물이 계약과 맞는지 확인해 알린다. 그 안에 알리지 않으면 확인한 것으로 본다.\n② 계약과 다른 부분은 상대방이 추가 대금 없이 고친다. 무상 수정 횟수: {무상 수정 횟수}\n③ 처음 정한 범위를 넘는 추가 작업은 대금과 납기를 따로 합의한다.",
+      },
+      {
+        topic: "rights",
+        title: "결과물의 권리",
+        text: "① 결과물의 저작재산권 등 권리: {권리 귀속}\n② 상대방은 결과물이 다른 사람의 권리를 침해하지 않도록 한다.\n③ 상대방이 전부터 가지고 있던 자료의 권리는 상대방에게 있으며, 회사는 결과물을 쓰는 데 필요한 범위에서 쓸 수 있다.",
+      },
+      outside.secrecy,
+      outside.damages,
+      outside.termination,
+      outside.special,
+      {
+        ...outside.other,
+        text: "이 계약에서 정하지 않은 내용은 민법, 저작권법 등 관계 법령에 따르고, 다툼이 생기면 먼저 협의하여 해결한다. 상대방이 실제로 근로자에 해당하면 근로기준법 등 관계 법령을 우선한다.",
+      },
+      outside.parties,
+    ],
+    fields: [
+      field("위탁 업무", {
+        type: "long",
+        hint: "출퇴근 시간을 정하거나 지휘·감독하면 근로자로 볼 수 있습니다. 전문가에게 확인하세요.",
+      }),
+      field("결과물", { type: "long" }),
+      field("납기", { hint: "예: 2027-03-31, 또는 단계별 날짜" }),
+      field("무상 수정 횟수", { value: "2회" }),
+      field("권리 귀속", {
+        type: "choice",
+        options: ["대금을 모두 지급하면 회사에 넘어감", "상대방에게 있고 회사는 사용할 수 있음"],
+      }),
+      ...outsideFields("예: 결과물을 확인한 날부터 14일 안에 상대방 명의의 계좌로 입금"),
+    ],
+  },
+  service: {
+    clauses: [
+      {
+        topic: null,
+        title: "계약의 목적",
+        text: "{회사명}(이하 “회사”)는 {상대방}(이하 “상대방”)에게 아래 용역을 맡기고, 상대방은 이를 성실하게 수행하기로 한다.",
+      },
+      {
+        topic: "scope",
+        title: "용역 범위",
+        text: "① 용역 내용: {용역 내용}\n② 결과물과 제출 시기: {결과물과 제출 시기}\n③ 범위를 바꾸려면 내용, 대금, 기간을 서면으로 합의한다.",
+      },
+      outside.term,
+      outside.fee("용역 대금"),
+      {
+        topic: "inspection",
+        title: "검사",
+        text: "① 회사는 {검수 기간} 안에 용역 결과가 계약과 맞는지 검사해 서면으로 알린다. 그 안에 알리지 않으면 합격한 것으로 본다.\n② 계약과 다른 부분은 상대방이 추가 대금 없이 보완하고 다시 검사받는다.",
+      },
+      {
+        topic: "subcontract",
+        title: "재위탁",
+        text: "① 재위탁: {재위탁 조건}\n② 재위탁하더라도 상대방은 회사에 대한 책임을 진다.",
+      },
+      {
+        topic: null,
+        title: "결과물의 권리",
+        text: "용역 결과물의 권리는 회사가 대금을 모두 지급한 때에 회사에 넘어간다. 상대방이 전부터 가지고 있던 자료와 기술의 권리는 상대방에게 있다.",
+      },
+      { ...outside.secrecy, topic: "secrecy" },
+      { ...outside.damages, topic: "damages" },
+      outside.termination,
+      outside.special,
+      outside.other,
+      outside.parties,
+    ],
+    fields: [
+      field("용역 내용", { type: "long" }),
+      field("결과물과 제출 시기", { type: "long" }),
+      field("재위탁 조건", { value: "회사의 서면 동의를 받은 경우에만 할 수 있음" }),
+      ...outsideFields(
+        "예: 검사 합격 후 청구서를 받은 날부터 30일 안에 입금. 하도급법 대상이면 지급 기한이 법으로 정해져 있으니 전문가에게 확인하세요.",
+      ),
+    ],
+  },
   employment: {
     clauses: work({
       topic: "period",

@@ -189,6 +189,7 @@ export function BulkForm({ template }: { template: TemplateInfo }) {
       </div>
 
       <form
+        method="post"
         className="panel form"
         aria-labelledby="step-3"
         onSubmit={(event) => {
@@ -336,6 +337,7 @@ export function BulkForm({ template }: { template: TemplateInfo }) {
             </section>
           </div>
           <form
+            method="post"
             className="panel form"
             onSubmit={(event) => {
               event.preventDefault();

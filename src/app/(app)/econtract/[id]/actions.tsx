@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { REASON_MAX, REQUEST_DAYS } from "@/modules/econtract/client";
+import { counterpart, REASON_MAX, REQUEST_DAYS } from "@/modules/econtract/client";
 import { useTask } from "../../client-task";
 import { contractApi } from "../api";
 
@@ -69,6 +69,7 @@ export function DraftActions({
   signer,
   today,
   dropped,
+  external,
 }: {
   id: string;
   revision: number;
@@ -81,6 +82,7 @@ export function DraftActions({
   today: string;
   // 필수 조항에서 빼거나 이름을 바꾼 칸. 빠진 항목 점검에 나오지 않아 따로 확인받는다.
   dropped: string[];
+  external: boolean;
 }) {
   const router = useRouter();
   const { busy: running, run, notice } = useTask();
@@ -108,8 +110,8 @@ export function DraftActions({
         <section className="panel" aria-labelledby="request-title">
           <h3 id="request-title">서명 요청</h3>
           <p>
-            {signer}(회사) → {employee}(직원) 순서로 서명합니다. 요청하면 내용·서명자·기한이
-            고정됩니다.
+            {signer}(회사) → {employee}({counterpart(external)}) 순서로 서명합니다. 요청하면
+            내용·서명자·기한이 고정됩니다.
           </p>
           <p className="muted">
             완료 전까지는 사유를 적고 취소할 수 있습니다. 안내 메일은 시험용이라 실제로 발송되지
