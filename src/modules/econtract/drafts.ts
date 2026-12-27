@@ -12,17 +12,20 @@ import {
   allowsExternal,
   isExternalKind,
   type Kind,
-  missingFields,
   parseContent,
   parseFilled,
+  SIGNER_TITLE,
+  UPLOAD_KIND,
 } from "./content";
 import { seal, unseal } from "./crypto";
 import { type External, externalListName, externalSystem, parseExternal } from "./external-party";
 import { requirePrintable } from "./pdf";
 import { contractDrafts, contractRequests, contractRevisions } from "./schema";
-import { readSnapshot, type Snapshot } from "./snapshot";
+import { missingOf, readSnapshot, type Snapshot } from "./snapshot";
 import { ContractTemplates } from "./templates";
 import { ContractError, expectedRevision, NOTICE, nextRevision, REQUEST_DAYS, UUID } from "./terms";
+import { parseMarks, parseTitle } from "./upload";
+import { type Converted, loadPage, storePages } from "./upload-pages";
 import { contractViews } from "./views";
 
 const unavailable = () =>
@@ -68,6 +71,28 @@ export async function companySigner(tx: Tx, id: string, input: unknown) {
   if (!typed || typed.length > 80 || /\p{Cc}/u.test(typed))
     throw new ContractError("INPUT", "회사 서명자의 이름을 80자 이내로 입력하세요.");
   return { name: typed, typed };
+}
+export const pageView = (id: string, revision: number, page: number) => ({
+  action: "econtract.page.view",
+  targetType: "econtract",
+  targetId: id,
+  detail: { revision, page },
+});
+const uploadOf = (file: Converted) => ({
+  id: randomUUID(),
+  fileHash: file.fileHash,
+  pages: file.pages.map(({ width, height, hash }) => ({ width, height, hash })),
+  marks: [],
+  omitted: file.omitted,
+});
+const titleOf = (title: unknown, confirmed: boolean) => ({
+  values: { [SIGNER_TITLE]: title },
+  confirmed,
+});
+// PDF 올리기는 업무 계약에만 있다(X10). DB도 같은 조건으로 막는다.
+export async function requireBusiness(tx: Tx) {
+  const result = await tx.execute(sql`select app_econtract_business() as ok`);
+  if (!(result.rows[0] as { ok: boolean }).ok) throw unavailable();
 }
 function requireSide(kind: Kind, external?: External) {
   // 임원임용계약서 본문에는 법인의 상호와 사업자 정보를 넣을 자리가 없다.
@@ -176,16 +201,84 @@ export class ContractDrafts {
       ...filled,
     };
     requireSize(snapshot);
+    return this.insert(tx, c, {
+      employeeId,
+      employeeUserId,
+      companySignerId: input.companySignerId,
+      signerName: signer.typed,
+      snapshot,
+    });
+  }
+
+  // 올린 PDF로 계약을 만든다(P1~P8). 그림으로 바꾸는 일은 부르는 쪽이 트랜잭션 밖에서 끝낸다.
+  async createUpload(
+    tx: Tx,
+    input: {
+      title: unknown;
+      signerTitle: unknown;
+      external: unknown;
+      companySignerId: string;
+      companySignerName?: unknown;
+    },
+    file: Converted,
+  ) {
+    await lockTimeline(tx);
+    const c = await contractActor(tx);
+    await requireBusiness(tx);
+    const external = parseExternal(input.external);
+    await parties(tx, null, null, input.companySignerId);
+    const signer = await companySigner(tx, input.companySignerId, input.companySignerName);
+    const company = (await getTenant(tx)).name;
+    const content = { clauses: [], fields: [] };
+    const snapshot: Snapshot = {
+      format: 2,
+      kind: UPLOAD_KIND,
+      template: { id: null, name: parseTitle(input.title), revision: 1 },
+      content,
+      system: externalSystem(UPLOAD_KIND, external, company, signer.name),
+      external,
+      upload: uploadOf(file),
+      capturedOn: await todayOf(tx),
+      ...parseFilled(content, titleOf(input.signerTitle, false)),
+    };
+    requireSize(snapshot);
+    return this.insert(
+      tx,
+      c,
+      {
+        employeeId: null,
+        employeeUserId: null,
+        companySignerId: input.companySignerId,
+        signerName: signer.typed,
+        snapshot,
+      },
+      file,
+    );
+  }
+
+  private async insert(
+    tx: Tx,
+    c: { tenant: string; actor: string },
+    draft: {
+      employeeId: string | null;
+      employeeUserId: string | null;
+      companySignerId: string;
+      signerName: string | null;
+      snapshot: Snapshot;
+    },
+    file?: Converted,
+  ) {
+    const { snapshot } = draft;
     const id = randomUUID();
     const sealed = seal(snapshot, { tenant: c.tenant, document: id, revision: 1 }, this.keys());
     await tx.transaction(async (sp) => {
       await sp.insert(contractDrafts).values({
         id,
-        employeeId,
-        employeeUserId,
-        companySignerId: input.companySignerId,
-        companySignerName: signer.typed,
-        template: `${template.kind}-v2`,
+        employeeId: draft.employeeId,
+        employeeUserId: draft.employeeUserId,
+        companySignerId: draft.companySignerId,
+        companySignerName: draft.signerName,
+        template: `${snapshot.kind}-v2`,
         revision: 1,
         createdBy: c.actor,
       });
@@ -193,7 +286,7 @@ export class ContractDrafts {
         documentId: id,
         revision: 1,
         sealed,
-        externalName: outside && externalListName(outside),
+        externalName: snapshot.external && externalListName(snapshot.external),
         createdBy: c.actor,
       });
       await recordAudit(sp, {
@@ -202,8 +295,26 @@ export class ContractDrafts {
         targetId: id,
         detail: { revision: 1 },
       });
+      await this.addPages(sp, c, id, snapshot, file);
     });
     return { id, revision: 1 };
+  }
+
+  private async addPages(
+    sp: Tx,
+    c: { tenant: string; actor: string },
+    document: string,
+    snapshot: Snapshot,
+    file?: Converted,
+  ) {
+    if (!file || !snapshot.upload) return;
+    const target = { tenant: c.tenant, document, upload: snapshot.upload.id, actor: c.actor };
+    await storePages(
+      sp,
+      this.keys(),
+      target,
+      file.pages.map((p) => p.image),
+    );
   }
 
   private async snapshot(tx: Tx, tenant: string, id: string, revision: number) {
@@ -242,7 +353,7 @@ export class ContractDrafts {
       notice: NOTICE,
       snapshot,
       summary,
-      missing: missingFields(snapshot.content, snapshot),
+      missing: missingOf(snapshot),
     };
   }
 
@@ -254,18 +365,9 @@ export class ContractDrafts {
     bodyInput?: unknown,
     externalInput?: unknown,
   ) {
-    await lockTimeline(tx);
-    const c = await contractActor(tx);
-    const row = await document(tx, id);
-    expectedRevision(expected);
-    // 초안이거나 요청이 끝난 계약(거절·요청 취소·만료)이면 새 판을 만든다.
-    const status = (await contractViews.summary(tx, row.id))?.status;
-    if (!status) throw unavailable();
-    if (!isEditable(status) || row.revision !== expected) throw conflict();
-    const revision = nextRevision(expected);
-    await parties(tx, row.employeeId, row.employeeUserId, row.companySignerId);
-    // 인사 정보는 만들 때의 것을 그대로 둔다. 본문은 고친 것을 보냈을 때만 바꾼다.
-    const previous = await this.snapshot(tx, c.tenant, row.id, expected);
+    const { c, row, revision, previous } = await this.reopen(tx, id, expected);
+    if (previous.upload)
+      throw new ContractError("INPUT", "올린 PDF 계약은 서명 칸을 놓는 화면에서 고치세요.");
     if (bodyInput && previous.legacy)
       throw new ContractError(
         "INPUT",
@@ -288,28 +390,103 @@ export class ContractDrafts {
       }),
       ...parseFilled(body.content, input),
     };
+    return this.append(tx, c, row.id, revision, next);
+  }
+
+  // 서명 칸, 계약 이름, 상대방을 고치거나 파일을 바꾼다. 내용은 고칠 수 없다(P7).
+  async reviseUpload(
+    tx: Tx,
+    id: string,
+    expected: number,
+    input: {
+      title: unknown;
+      signerTitle: unknown;
+      external: unknown;
+      marks?: unknown;
+      confirmed?: unknown;
+    },
+    file?: Converted,
+  ) {
+    const { c, row, revision, previous } = await this.reopen(tx, id, expected);
+    if (!previous.upload) throw unavailable();
+    // 파일을 바꾸면 놓은 칸과 확인은 무효다.
+    const upload = file
+      ? uploadOf(file)
+      : { ...previous.upload, marks: parseMarks(input.marks, previous.upload.pages.length) };
+    const external = parseExternal(input.external);
+    const { 회사명, "회사 서명자": signer } = previous.system;
+    const next: Snapshot = {
+      ...previous,
+      template: { ...previous.template, name: parseTitle(input.title) },
+      external,
+      system: externalSystem(UPLOAD_KIND, external, 회사명, signer),
+      upload,
+      ...parseFilled(
+        previous.content,
+        titleOf(input.signerTitle, !file && input.confirmed === true),
+      ),
+    };
+    return this.append(tx, c, row.id, revision, next, file);
+  }
+
+  // 고칠 수 있는 계약인지 확인하고 지금 내용을 돌려준다.
+  private async reopen(tx: Tx, id: string, expected: number) {
+    await lockTimeline(tx);
+    const c = await contractActor(tx);
+    const row = await document(tx, id);
+    expectedRevision(expected);
+    // 초안이거나 요청이 끝난 계약(거절·요청 취소·만료)이면 새 판을 만든다.
+    const status = (await contractViews.summary(tx, row.id))?.status;
+    if (!status) throw unavailable();
+    if (!isEditable(status) || row.revision !== expected) throw conflict();
+    const revision = nextRevision(expected);
+    await parties(tx, row.employeeId, row.employeeUserId, row.companySignerId);
+    // 인사 정보는 만들 때의 것을 그대로 둔다. 본문은 고친 것을 보냈을 때만 바꾼다.
+    const previous = await this.snapshot(tx, c.tenant, row.id, expected);
+    return { c, row, revision, previous };
+  }
+
+  private async append(
+    tx: Tx,
+    c: { tenant: string; actor: string },
+    id: string,
+    revision: number,
+    next: Snapshot,
+    file?: Converted,
+  ) {
     requireSize(next);
-    const sealed = seal(next, { tenant: c.tenant, document: row.id, revision }, this.keys());
+    const sealed = seal(next, { tenant: c.tenant, document: id, revision }, this.keys());
     await tx.transaction(async (sp) => {
+      await this.addPages(sp, c, id, next, file);
       await sp.insert(contractRevisions).values({
-        documentId: row.id,
+        documentId: id,
         revision,
         sealed,
-        externalName: outside && externalListName(outside),
+        externalName: next.external && externalListName(next.external),
         createdBy: c.actor,
       });
       await recordAudit(sp, {
         action: "econtract.revise",
         targetType: "econtract",
-        targetId: row.id,
+        targetId: id,
         detail: { revision },
       });
       await sp
         .update(contractDrafts)
         .set({ revision, status: "draft" })
-        .where(eq(contractDrafts.id, row.id));
+        .where(eq(contractDrafts.id, id));
     });
-    return { id: row.id, revision };
+    return { id, revision };
+  }
+
+  // 관리하는 사람이 보는 한 쪽. 열 때마다 남긴다.
+  async page(tx: Tx, id: string, page: number) {
+    const c = await contractActor(tx);
+    const row = await document(tx, id);
+    const snapshot = await this.snapshot(tx, c.tenant, row.id, row.revision);
+    const image = await loadPage(tx, this.keys(), c.tenant, row.id, snapshot.upload, page);
+    await recordView(tx, pageView(row.id, row.revision, page));
+    return image;
   }
 
   // 요청하면 내용·당사자·순서(회사 → 직원)·기한이 고정된다.
@@ -332,10 +509,13 @@ export class ContractDrafts {
         "회사 서명자의 이름이 없는 예전 초안입니다. 이 초안을 취소하고 새로 작성하세요.",
       );
     const snapshot = await this.snapshot(tx, c.tenant, row.id, expected);
-    const missing = missingFields(snapshot.content, snapshot);
+    const missing = missingOf(snapshot);
     if (missing.length)
       throw new ContractError("INPUT", `빠진 항목을 채운 뒤 요청하세요: ${missing.join(", ")}`);
     await requirePrintable(snapshot);
+    // 빠지거나 바뀐 쪽이 있으면 요청하지 않는다. 마지막 서명에서야 알게 되는 일을 막는다.
+    for (const page of snapshot.upload?.pages.keys() ?? [])
+      await loadPage(tx, this.keys(), c.tenant, row.id, snapshot.upload, page + 1);
     await tx.transaction(async (sp) => {
       await sp
         .insert(contractRequests)

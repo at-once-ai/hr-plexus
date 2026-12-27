@@ -9,6 +9,7 @@ import { PasswordField } from "../../../../ui-feedback";
 import { useTask } from "../../../client-task";
 import { contractApi } from "../../api";
 import { CodeField } from "../../second-factor";
+import { useUnseenPages } from "../../upload-paper";
 
 // 가까운 점은 버려 서명 크기를 줄인다.
 const GAP = 4;
@@ -97,6 +98,9 @@ export function SignForm({
   // 계약서 끝까지 내려와야 동의할 수 있다. 키보드로 끝을 지나쳐 이동한 경우도 포함한다.
   const end = useRef<HTMLDivElement>(null);
   const [read, setRead] = useState(false);
+  // 올린 PDF 계약서는 쪽마다 실제로 보았는지도 확인한다.
+  const unseen = useUnseenPages();
+  const ready = read && unseen?.length === 0;
   useEffect(() => {
     if (read) return;
     const look = () => {
@@ -185,7 +189,7 @@ export function SignForm({
               <input
                 type="checkbox"
                 checked={agreed}
-                disabled={!read}
+                disabled={!ready}
                 required
                 onChange={(event) => setAgreed(event.target.checked)}
               />
@@ -193,9 +197,10 @@ export function SignForm({
                 ? `공통 본문과 ${batch.count}명의 내용을 모두 확인했고 ${batch.count}건에 서명하는 데 동의합니다.`
                 : "내용을 확인했고 서명에 동의합니다."}
             </label>
-            {!read && (
+            {!ready && (
               <p className="hint">
                 {batch ? "공통 본문과 표를" : "계약서를"} 끝까지 내리면 동의할 수 있습니다.
+                {unseen && unseen.length > 0 && ` 아직 보지 않은 쪽: ${unseen.join(", ")}쪽.`}
               </p>
             )}
             <fieldset>

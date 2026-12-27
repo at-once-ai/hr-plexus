@@ -6,7 +6,16 @@ import { lockTimeline } from "@/db/timeline-lock";
 import { recordAudit } from "@/modules/auth";
 import { requireSubscribed } from "@/modules/subscription";
 import { BUILTIN, BUILTIN_REVISION } from "./builtin";
-import { type Area, areaOf, type Content, isKind, KINDS, type Kind, parseContent } from "./content";
+import {
+  type Area,
+  areaOf,
+  type Content,
+  isKind,
+  KINDS,
+  type Kind,
+  parseContent,
+  UPLOAD_KIND,
+} from "./content";
 import { seal, unseal } from "./crypto";
 import { contractTemplates, contractTemplateVersions } from "./schema";
 import { ContractError, expectedRevision, nextRevision, UUID } from "./terms";
@@ -75,6 +84,7 @@ export class ContractTemplates {
 
   // ref는 기본 서식의 종류 또는 회사 서식의 ID다.
   async read(tx: Tx, ref: string): Promise<Template> {
+    if (ref === UPLOAD_KIND) throw unavailable();
     if (isKind(ref)) {
       await context(tx, areaOf(ref), false);
       return {
@@ -136,7 +146,8 @@ export class ContractTemplates {
     },
   ) {
     await lockTimeline(tx);
-    if (!isKind(input.kind)) throw new ContractError("INPUT", "서식의 종류를 확인하세요.");
+    if (!isKind(input.kind) || input.kind === UPLOAD_KIND)
+      throw new ContractError("INPUT", "서식의 종류를 확인하세요.");
     const area = areaOf(input.kind);
     const c = await context(tx, area, true);
     const name = typeof input.name === "string" ? input.name.trim() : "";

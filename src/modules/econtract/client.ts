@@ -8,6 +8,7 @@ export * from "./content";
 export * from "./external-party";
 export * from "./signature";
 export { NOTICE, REQUEST_DAYS } from "./terms";
+export * from "./upload";
 
 export type StoredStatus =
   "draft" | "requested" | "company_signed" | "completed" | "declined" | "recalled" | "cancelled";

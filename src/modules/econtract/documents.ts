@@ -11,6 +11,7 @@ import { contractDeliveries } from "./schema";
 import { type Party, parseReason } from "./signature";
 import { readSnapshot, type Snapshot } from "./snapshot";
 import { ContractError, UUID } from "./terms";
+import { loadPage } from "./upload-pages";
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -98,6 +99,7 @@ export class ContractDocuments {
     const number = `EC-${source.completed_on}-${code}`;
     const pdf = await contractPdf({
       snapshot,
+      images: await this.images(tx, tenant, id, snapshot),
       number,
       hash,
       signatures: [
@@ -119,6 +121,13 @@ export class ContractDocuments {
         detail: { revision },
       });
     });
+  }
+
+  private async images(tx: Tx, tenant: string, id: string, snapshot: Snapshot) {
+    const images: Buffer[] = [];
+    for (const page of snapshot.upload?.pages.keys() ?? [])
+      images.push(await loadPage(tx, this.keys(), tenant, id, snapshot.upload, page + 1));
+    return images;
   }
 
   // 보관한 원본. 해시가 기록과 다르면 내주지 않는다. 앞 단계에서 완료한 계약은 처음 열 때 만든다(U7).

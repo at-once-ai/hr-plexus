@@ -6,8 +6,10 @@ import {
   endText,
   PDFDict,
   PDFDocument,
+  type PDFFont,
   PDFHexString,
   PDFName,
+  type PDFPage,
   popGraphicsState,
   pushGraphicsState,
   rgb,
@@ -21,6 +23,7 @@ import { renderClauses } from "./content";
 import { PAD, type Party, type Signature, strokePath } from "./signature";
 import type { Snapshot } from "./snapshot";
 import { ContractError } from "./terms";
+import { type MarkKind, UNIT } from "./upload";
 
 export type SignedParty = {
   party: Party;
@@ -109,18 +112,111 @@ export function maskIp(ip: string | null) {
     : `${ip.split(".").slice(0, 2).join(".")}.*.*`;
 }
 
+// 글꼴에 없는 원문자(①~⑳)는 원과 숫자로 그린다.
+const widthOf = (font: PDFFont, text: string, size: number) =>
+  Array.from(text).reduce(
+    (sum, c) => sum + (CIRCLED.test(c) ? size : font.widthOfTextAtSize(c, size)),
+    0,
+  );
+function drawLine(
+  page: PDFPage,
+  font: PDFFont,
+  line: string,
+  from: number,
+  bottom: number,
+  size: number,
+  color: typeof INK,
+) {
+  let x = from;
+  for (const part of line.split(/([①-⑳])/).filter(Boolean)) {
+    if (CIRCLED.test(part)) {
+      const digits = String(part.charCodeAt(0) - 0x2460 + 1);
+      const small = size * (digits.length > 1 ? 0.52 : 0.68);
+      const middle = bottom + size * 0.34;
+      page.drawCircle({
+        x: x + size / 2,
+        y: middle,
+        size: size * 0.44,
+        borderColor: color,
+        borderWidth: 0.6,
+      });
+      page.drawText(digits, {
+        x: x + (size - font.widthOfTextAtSize(digits, small)) / 2,
+        y: middle - small * 0.36,
+        size: small,
+        font,
+        color,
+      });
+      x += size;
+    } else {
+      page.drawText(part, { x, y: bottom, size, font, color });
+      x += font.widthOfTextAtSize(part, size);
+    }
+  }
+}
+
+const DPI = 150;
+const STRIP = { top: 34, bottom: 64 };
+// 올린 쪽 하나. 그림 위에 서명, 이름, 날짜를 정한 자리에 넣는다(P5·P9).
+async function imagePage(
+  doc: PDFDocument,
+  font: PDFFont,
+  image: Buffer,
+  number: number,
+  { upload }: Snapshot,
+  signatures: SignedParty[],
+) {
+  const picture = await doc.embedJpg(image);
+  const width = (picture.width * 72) / DPI;
+  const height = (picture.height * 72) / DPI;
+  // 좁은 쪽에서도 문서번호와 받은 사람 표시가 잘리지 않게 한다.
+  const page = doc.addPage([Math.max(width, 420), height + STRIP.top + STRIP.bottom]);
+  page.drawImage(picture, { x: 0, y: STRIP.bottom, width, height });
+  for (const mark of upload?.marks ?? []) {
+    const signed = signatures.find((s) => s.party === mark.party);
+    if (mark.page !== number || !signed) continue;
+    const box = {
+      x: (mark.x / UNIT) * width,
+      y: STRIP.bottom + height - ((mark.y + mark.h) / UNIT) * height,
+      w: (mark.w / UNIT) * width,
+      h: (mark.h / UNIT) * height,
+    };
+    if (mark.kind === "sign" && signed.signature.type === "drawn") {
+      const scale = Math.min(box.w / PAD.width, box.h / PAD.height);
+      page.drawSvgPath(strokePath(signed.signature.strokes), {
+        x: box.x,
+        y: box.y + box.h,
+        scale,
+        borderColor: INK,
+        borderWidth: 7,
+      });
+      continue;
+    }
+    const text = markText(mark.kind, signed);
+    const size = Math.min(box.h * 0.75, (box.w / Math.max(1, widthOf(font, text, 100))) * 100);
+    drawLine(page, font, text, box.x, box.y + box.h * 0.22, size, INK);
+  }
+}
+// 화면에서도 같은 값을 보여 준다.
+const markText = (kind: MarkKind, s: SignedParty) => (kind === "date" ? s.at.slice(0, 10) : s.name);
+
 export async function contractPdf(input: {
   snapshot: Snapshot;
+  // 올린 계약의 쪽 그림. 서식으로 쓴 계약이면 비어 있다.
+  images?: Buffer[];
   number: string;
   hash: string;
   signatures: SignedParty[];
 }) {
-  const { snapshot, number, hash, signatures } = input;
+  const { snapshot, images = [], number, hash, signatures } = input;
   const { bytes, characters } = await loadFont();
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
   // 나눔고딕 복합 글리프는 부분 포함 시 일부 PDF 렌더러에서 빠져 전체 글꼴을 포함한다.
   const font = await doc.embedFont(bytes, { subset: false });
+  for (const [i, image] of images.entries())
+    await imagePage(doc, font, image, i + 1, snapshot, signatures);
+  const scanned = images.length;
   let page = doc.addPage(SIZE);
   let y = TOP;
   const room = (height: number) => {
@@ -128,36 +224,9 @@ export async function contractPdf(input: {
     page = doc.addPage(SIZE);
     y = TOP;
   };
-  const charWidth = (char: string, size: number) =>
-    CIRCLED.test(char) ? size : font.widthOfTextAtSize(char, size);
-  const draw = (line: string, from: number, bottom: number, size: number, color: typeof INK) => {
-    let x = from;
-    for (const part of line.split(/([①-⑳])/).filter(Boolean)) {
-      if (CIRCLED.test(part)) {
-        const digits = String(part.charCodeAt(0) - 0x2460 + 1);
-        const small = size * (digits.length > 1 ? 0.52 : 0.68);
-        const middle = bottom + size * 0.34;
-        page.drawCircle({
-          x: x + size / 2,
-          y: middle,
-          size: size * 0.44,
-          borderColor: color,
-          borderWidth: 0.6,
-        });
-        page.drawText(digits, {
-          x: x + (size - font.widthOfTextAtSize(digits, small)) / 2,
-          y: middle - small * 0.36,
-          size: small,
-          font,
-          color,
-        });
-        x += size;
-      } else {
-        page.drawText(part, { x, y: bottom, size, font, color });
-        x += font.widthOfTextAtSize(part, size);
-      }
-    }
-  };
+  const charWidth = (char: string, size: number) => widthOf(font, char, size);
+  const draw = (line: string, from: number, bottom: number, size: number, color: typeof INK) =>
+    drawLine(page, font, line, from, bottom, size, color);
   const wrap = (text: string, width: number, size: number) =>
     lineBreaks(text).flatMap((source) => {
       const lines: string[] = [];
@@ -215,6 +284,11 @@ export async function contractPdf(input: {
   const external = Boolean(snapshot.external);
   room(40);
   y -= 6;
+  if (snapshot.upload)
+    write(
+      `올린 PDF ${scanned}쪽을 그림으로 바꿔 서명했습니다. 원본 파일의 해시(SHA-256): ${snapshot.upload.fileHash}`,
+      { size: 9, color: SOFT, gap: 8 },
+    );
   write("서명", { size: 13, gap: 4 });
   for (const s of signatures) {
     // 긴 직함이 여러 줄이어도 이름과 서명이 다른 쪽으로 갈라지지 않게 한다.
@@ -268,10 +342,13 @@ export async function contractPdf(input: {
   const pages = doc.getPages();
   for (const [i, p] of pages.entries()) {
     const small = { size: 8.5, font, color: SOFT };
-    p.drawText(TEST_MARK, { x: LEFT, y: 800, size: 11, font, color: INK });
+    // 올린 쪽은 크기가 저마다 다르다. 위아래에 덧붙인 여백에 적어 계약 내용을 가리지 않는다.
+    const { width, height } = p.getSize();
+    const top = i < scanned ? height - 20 : 800;
+    p.drawText(TEST_MARK, { x: LEFT, y: top, size: 11, font, color: INK });
     p.drawText(`문서번호 ${number}`, { x: LEFT, y: 46, ...small });
     const count = `${i + 1} / ${pages.length}쪽`;
-    const right = LEFT + WIDTH - font.widthOfTextAtSize(count, small.size);
+    const right = width - LEFT - font.widthOfTextAtSize(count, small.size);
     p.drawText(count, { x: right, y: 46, ...small });
   }
   // 이름과 금액을 PDF 정보에 넣지 않는다.

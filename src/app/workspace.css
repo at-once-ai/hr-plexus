@@ -1293,6 +1293,117 @@ html {
   gap: 14px;
   margin-bottom: 16px;
 }
+/* 올린 PDF의 쪽. 칸은 쪽 크기에 대한 비율로 놓는다. */
+.upload-paper {
+  min-width: 0;
+}
+.upload-page {
+  margin: 16px 0;
+}
+.upload-scroll {
+  overflow-x: auto;
+}
+.upload-canvas {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  background: #fff;
+}
+.upload-paper.large .upload-canvas {
+  width: max(100%, 860px);
+}
+.upload-page img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.upload-page > figcaption {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+.upload-sheet {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+}
+/* 쪽 그림은 테마와 관계없이 흰 종이라 칸의 색도 고정한다. */
+.upload-mark {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 2px dashed #4b5563;
+  border-radius: 4px;
+  /* 서명할 사람이 보는 칸은 뒤의 내용을 가리지 않도록 배경을 두지 않는다. */
+  background: none;
+  color: #1f2937;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.upload-mark.mine {
+  border: 2px solid #8a4b00;
+  color: #5c3200;
+}
+.upload-paper.plain .upload-mark {
+  visibility: hidden;
+}
+.upload-mark.editable {
+  background: rgb(75 85 99 / 12%);
+  cursor: move;
+  touch-action: none;
+}
+.upload-mark.editable.company {
+  border-color: #1d4ed8;
+  background: rgb(29 78 216 / 14%);
+  color: #1e3a8a;
+}
+.upload-mark.editable:focus-visible {
+  outline: 3px solid #111827;
+  outline-offset: 2px;
+}
+.upload-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  background: linear-gradient(135deg, transparent 50%, currentcolor 50%);
+  cursor: nwse-resize;
+  touch-action: none;
+}
+.upload-signed {
+  position: absolute;
+}
+.upload-signed > path {
+  fill: none;
+  stroke: #141414;
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.upload-signed > text {
+  fill: #141414;
+}
+.mark-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+.mark-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
 .workspace-actions {
   display: flex;
   flex-wrap: wrap;

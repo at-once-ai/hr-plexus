@@ -15,7 +15,7 @@ import type { AccessLevel, Area } from "./content";
 import type { Envelope } from "./crypto";
 import type { Party } from "./signature";
 
-// 고객사 포함 외래키·불변 이력·RLS는0036·0041~0048에서 정의한다.
+// 고객사 포함 외래키·불변 이력·RLS는0036·0041~0049에서 정의한다.
 export const contractDrafts = pgTable("econtract_drafts", {
   id: uuid("id").primaryKey(),
   tenantId: tenantId(),
@@ -121,6 +121,20 @@ export const contractDeliveries = pgTable("econtract_deliveries", {
   attemptedBy: uuid("attempted_by"),
   attemptedAt: timestamp("attempted_at", { withTimezone: true }).notNull().defaultNow(),
 });
+// 올린 PDF의 쪽 그림. 넣기만 하고, 읽기는 DB 함수로만 한다.
+export const contractUploadPages = pgTable(
+  "econtract_upload_pages",
+  {
+    tenantId: tenantId(),
+    documentId: uuid("document_id").notNull(),
+    uploadId: uuid("upload_id").notNull(),
+    page: integer("page").notNull(),
+    sealed: jsonb("sealed").$type<Envelope>().notNull(),
+    createdBy: uuid("created_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.uploadId, t.page] })],
+);
 // 업무 계약 권한. 행이 없으면 권한이 없다.
 export const contractBusinessAccess = pgTable(
   "econtract_business_access",

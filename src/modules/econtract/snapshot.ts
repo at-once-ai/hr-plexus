@@ -6,10 +6,12 @@ import {
   type Filled,
   fillable,
   type Kind,
+  missingFields,
   type SystemValues,
 } from "./content";
 
 import type { External } from "./external-party";
+import { missingMarks, PAGES_CHECK, type Upload } from "./upload";
 
 // 계약의 한 판에 저장하는 내용. 만들 때의 본문 전체를 담아 서식을 고쳐도 계약은 바뀌지 않는다.
 export type Snapshot = Filled & {
@@ -22,6 +24,8 @@ export type Snapshot = Filled & {
   system: SystemValues;
   // 외부인과의 계약일 때만 있다(W3).
   external?: External;
+  // 올린 PDF로 맺는 계약일 때만 있다. 본문(content)은 비어 있다.
+  upload?: Upload;
   capturedOn: string;
   // PR #62 형식에서 옮긴 계약. 조항 번호 없이 항목과 값만 보여 준다.
   legacy?: true;
@@ -29,6 +33,13 @@ export type Snapshot = Filled & {
 // 회사의 상대방으로 서명할 사람
 export const counterpartName = (snapshot: Snapshot) =>
   snapshot.external?.name ?? snapshot.system["직원 이름"];
+// 요청하기 전에 채워야 할 것. 올린 계약은 서명 칸과 쪽 확인을 본다.
+export const missingOf = (snapshot: Snapshot) => [
+  ...missingFields(snapshot.content, snapshot),
+  ...(snapshot.upload
+    ? [...missingMarks(snapshot.upload.marks), ...(snapshot.confirmed ? [] : [PAGES_CHECK])]
+    : []),
+];
 // PR #62의 형식. 항목 이름과 값만 있고 본문이 없다.
 type Legacy = {
   format?: undefined;

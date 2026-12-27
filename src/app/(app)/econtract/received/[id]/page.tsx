@@ -13,6 +13,7 @@ import { ContractPaper } from "../../paper";
 import { SecondFactorGate } from "../../second-factor";
 import { SignatureView } from "../../signature-view";
 import { ReceivedBadge } from "../../status";
+import { UploadPaper } from "../../upload-paper";
 import { contractView, PRIVATE_META } from "../../view";
 import { SignForm } from "./sign-form";
 
@@ -110,15 +111,32 @@ export default async function ReceivedContractPage({
           )}
         </p>
       )}
-      <ContractPaper
-        changes={changes}
-        title={template.name}
-        content={content}
-        values={{ ...system, ...values }}
-        marks={false}
-        numbered={!snapshot.legacy}
-        viewer={`${shell.session.email} · ${data.at}`}
-      />
+      {snapshot.upload ? (
+        <UploadPaper
+          title={template.name}
+          pages={snapshot.upload.pages}
+          src={`/api/econtract/page?view=received&id=${data.id}`}
+          marks={snapshot.upload.marks}
+          signed={data.signatures.map((s) => ({
+            party: s.party,
+            name: s.name,
+            signature: s.signature,
+            on: formatAt(s.signedAt, shell.timezone).slice(0, 10),
+          }))}
+          mine={turn ? party : undefined}
+          viewer={`${shell.session.email} · ${data.at}`}
+        />
+      ) : (
+        <ContractPaper
+          changes={changes}
+          title={template.name}
+          content={content}
+          values={{ ...system, ...values }}
+          marks={false}
+          numbered={!snapshot.legacy}
+          viewer={`${shell.session.email} · ${data.at}`}
+        />
+      )}
 
       {data.signatures.length > 0 && (
         <section className="panel" aria-labelledby="signed-title">

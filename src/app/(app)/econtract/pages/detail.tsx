@@ -33,6 +33,7 @@ import { fieldId } from "../field-id";
 import { ContractPaper } from "../paper";
 import { SecondFactorGate } from "../second-factor";
 import { StatusBadge } from "../status";
+import { UploadPaper } from "../upload-paper";
 import { contractView } from "../view";
 
 export async function ContractView({
@@ -80,6 +81,7 @@ export async function ContractView({
   const signable = summary.partiesOk && Boolean(signer);
   const title = values["회사 서명자 직함"];
   const changes = bodyChanges(content, snapshot.base);
+  const current = data.rounds.find((r) => r.revision === data.currentRevision);
   return (
     <>
       <div className="workspace-section-head">
@@ -148,7 +150,15 @@ export async function ContractView({
           <ul className="contract-missing">
             {missing.map((name) => (
               <li key={name}>
-                <a href={`${base}/${data.id}/edit#${fieldId(content, name)}`}>{name}</a>
+                <a
+                  href={
+                    snapshot.upload
+                      ? `${base}/${data.id}/edit`
+                      : `${base}/${data.id}/edit#${fieldId(content, name)}`
+                  }
+                >
+                  {name}
+                </a>
               </li>
             ))}
           </ul>
@@ -229,15 +239,37 @@ export async function ContractView({
           )}
         </p>
       )}
-      <ContractPaper
-        changes={changes}
-        title={template.name}
-        content={content}
-        values={{ ...system, ...values }}
-        marks={data.status === "draft"}
-        numbered={!snapshot.legacy}
-        viewer={`${shell.session.email} · ${data.at}`}
-      />
+      {snapshot.upload ? (
+        <UploadPaper
+          title={template.name}
+          pages={snapshot.upload.pages}
+          src={`/api/econtract/page?id=${data.id}`}
+          marks={snapshot.upload.marks}
+          signed={(current?.signatures ?? []).map((s) => ({
+            party: s.party,
+            name: s.name,
+            signature: s.signature,
+            on: formatAt(s.signedAt, shell.timezone).slice(0, 10),
+          }))}
+          viewer={`${shell.session.email} · ${data.at}`}
+        />
+      ) : (
+        <ContractPaper
+          changes={changes}
+          title={template.name}
+          content={content}
+          values={{ ...system, ...values }}
+          marks={data.status === "draft"}
+          numbered={!snapshot.legacy}
+          viewer={`${shell.session.email} · ${data.at}`}
+        />
+      )}
+      {snapshot.upload && (
+        <p className="hint contract-hash">
+          올린 원본의 해시(SHA-256): {snapshot.upload.fileHash}. 원본은 보관하지 않습니다. 앱은 올린
+          계약서의 금액, 기간, 빠진 조항을 확인하지 않습니다.
+        </p>
+      )}
 
       {data.factor !== "ready" && (isEditable(data.status) || isWaiting(data.status)) && (
         <SecondFactorGate state={data.factor} purpose="계약을 고치거나 요청·취소하려면" />

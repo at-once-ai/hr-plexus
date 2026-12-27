@@ -1,4 +1,11 @@
-import { type Area, areaOf, isExternalKind, KINDS, type Kind } from "@/modules/econtract/client";
+import {
+  type Area,
+  areaOf,
+  isExternalKind,
+  KINDS,
+  type Kind,
+  TEMPLATE_KINDS,
+} from "@/modules/econtract/client";
 
 // 회사 서식을 먼저, 앱이 제공하는 기본 서식을 다음에 보여 준다.
 export function TemplateList({
@@ -16,7 +23,7 @@ export function TemplateList({
   internal?: boolean;
 }) {
   const shown = rows.filter((row) => !internal || !isExternalKind(row.kind));
-  const kinds = (Object.keys(KINDS) as Kind[]).filter(
+  const kinds = TEMPLATE_KINDS.filter(
     (kind) => areaOf(kind) === area && (!internal || !isExternalKind(kind)),
   );
   const card = (ref: string, name: string, note: string) => (
