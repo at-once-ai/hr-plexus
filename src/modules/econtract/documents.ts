@@ -90,6 +90,7 @@ export class ContractDocuments {
         browser: record.browser,
         ip: record.ip,
         secondFactor: record.checks.secondFactor,
+        batch: Boolean(record.batch),
       };
     };
     const code = Array.from(randomBytes(8), (byte) => ALPHABET[byte % 32]).join("");

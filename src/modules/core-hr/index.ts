@@ -73,6 +73,7 @@ export {
   employeeAsOf,
   employeeHistory,
   employeesAsOf,
+  employeesByIds,
   findEmployeeByEmpNo,
   flattenOrgChart,
   hasCoreHrData,

@@ -199,6 +199,8 @@ describe("차. 가이드", () => {
     const source = readdirSync(dir)
       .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
       .map((f) => readFileSync(`${dir}/${f}`, "utf8"))
+      // 파일을 여는 단계의 문구는 다른 업무와 함께 쓰는 곳에 있다.
+      .concat(readFileSync("src/lib/workbook.ts", "utf8"))
       .join("\n");
     // 프로그램 오류(사용자에게 보이지 않음)는 뺀다
     const internal = new Set(["알 수 없는 코드 종류"]);

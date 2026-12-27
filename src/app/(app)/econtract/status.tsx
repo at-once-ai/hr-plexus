@@ -6,7 +6,7 @@ import {
   STATUS_NAMES,
 } from "@/modules/econtract/client";
 
-const TONES: Record<ContractStatus, string> = {
+export const TONES: Record<ContractStatus, string> = {
   draft: "",
   requested: "info",
   company_signed: "info",

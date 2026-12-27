@@ -38,9 +38,14 @@ export default async function ContractsPage({
           <h2>계약 목록</h2>
           <p className="muted">현재 권한 범위 안의 직원 계약만 보입니다.</p>
         </div>
-        <a className="btn" href="/econtract/new">
-          새 계약 쓰기
-        </a>
+        <div className="workspace-actions">
+          <a className="btn secondary" href="/econtract/bulk">
+            여러 명 한 번에 등록
+          </a>
+          <a className="btn" href="/econtract/new">
+            새 계약 쓰기
+          </a>
+        </div>
       </div>
       <form className="filters" method="get">
         <label>

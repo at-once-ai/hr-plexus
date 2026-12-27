@@ -23,8 +23,9 @@ function RoundRecord({ round, timezone }: { round: Round; timezone: string }) {
               </p>
               <SignatureView signature={s.signature} name={s.name} />
               <p className="hint">
-                비밀번호 · 시험용 휴대폰 인증{s.checks.secondFactor && " · 인증 앱"} / {s.browser} /
-                접속 주소 {s.ip ?? "확인 안 됨"}
+                비밀번호 · 시험용 휴대폰 인증{s.checks.secondFactor && " · 인증 앱"}
+                {s.batch && " · 공통 본문과 변동 내용 표로 일괄 서명"} / {s.browser} / 접속 주소{" "}
+                {s.ip ?? "확인 안 됨"}
               </p>
               <p className="hint contract-hash">내용 해시 {s.hash}</p>
             </li>

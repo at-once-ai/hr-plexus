@@ -53,7 +53,8 @@ export default async function ReceivedContractPage({
         >
           <ReceivedBadge contract={data} />{" "}
           <span className="muted">
-            {system.회사명} · {system["직원 이름"]} · {data.revision}판
+            {system.회사명} · {system["직원 이름"]} · {data.revision}판 · 회사 서명자{" "}
+            {values["회사 서명자 직함"]} {system["회사 서명자"]}
           </span>
         </ContractHeading>
         <a href="/econtract/received">받은 계약</a>

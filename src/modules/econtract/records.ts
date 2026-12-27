@@ -13,6 +13,8 @@ export type SignatureRecord = {
   ip: string | null;
   browser: string;
   checks: { password: true; phone: "mock"; secondFactor: boolean };
+  // 공통 본문과 변동 내용 표를 보고 한 번에 서명한 묶음(X16)
+  batch?: string;
 };
 export const hashOf = (id: string, revision: number, snapshot: unknown) =>
   createHash("sha256")

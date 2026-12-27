@@ -26,6 +26,7 @@ import { fieldId } from "./field-id";
 import { FieldInput } from "./field-input";
 import { ContractPaper } from "./paper";
 import { PersonPicker } from "./person-picker";
+import { SignerPicker } from "./signer-picker";
 
 type TemplateInfo = {
   id: string | null;
@@ -189,46 +190,15 @@ export function ContractEditor({
               setEmployee(row);
             }}
           />
-          <PersonPicker<SignerOption & { id: string; label: string }>
-            title="회사 서명자"
-            hint="회사를 대표해 먼저 서명할 사람입니다. 사원으로 등록되지 않은 대표 등은 로그인 이메일을 전부 입력해 찾으세요."
-            inputLabel="이름·사번 또는 이메일 전체"
-            minLength={2}
-            load={async (query) => {
-              const found = await contractApi<{ rows: SignerOption[]; more: boolean }>("signers", {
-                query,
-              });
-              return {
-                more: found.more,
-                rows: found.rows.map((row) => ({
-                  ...row,
-                  id: row.userId,
-                  label:
-                    personLabel(row.name, row.empNo) ||
-                    `사원으로 등록되지 않은 계정 (${query.trim()})`,
-                })),
-              };
-            }}
+          <SignerPicker
+            signer={signer}
+            name={signerName}
             onSelect={(row) => {
               setDirty(true);
               setSigner(row);
-              // 앞서 고른 사람의 이름이 남지 않게 한다.
-              if (row.userId !== signer?.userId) setSignerName("");
             }}
-          >
-            {signer && !signer.name && (
-              <div className="field">
-                <label htmlFor="signer-name">회사 서명자 이름</label>
-                <input
-                  id="signer-name"
-                  value={signerName}
-                  maxLength={80}
-                  autoComplete="off"
-                  onChange={(event) => setSignerName(event.target.value)}
-                />
-              </div>
-            )}
-          </PersonPicker>
+            onName={setSignerName}
+          />
         </div>
       )}
       <div className="contract-split">

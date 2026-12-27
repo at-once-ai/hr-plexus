@@ -2,6 +2,7 @@
 import { isKind, KINDS } from "./content";
 import type { Party } from "./signature";
 
+export * from "./batch-view";
 export * from "./body";
 export * from "./content";
 export * from "./signature";

@@ -70,6 +70,7 @@ export function SignForm({
   name,
   recentFor,
   signable,
+  batch,
 }: {
   id: string;
   revision: number;
@@ -79,6 +80,8 @@ export function SignForm({
   recentFor: number | null;
   // 거절은 서명할 수 없는 상태에서도 할 수 있다.
   signable: boolean;
+  // 여러 계약에 한 번에 서명할 때만 있다. id는 묶음 번호이고 거절은 계약마다 따로 한다.
+  batch?: { digest: string; count: number };
 }) {
   const router = useRouter();
   // 결과는 누른 단추 옆에 보여 준다.
@@ -137,9 +140,9 @@ export function SignForm({
               const data = new FormData(form);
               void signing.run(async () => {
                 try {
-                  await contractApi("sign", {
+                  await contractApi(batch ? "sign-batch" : "sign", {
                     id,
-                    expectedRevision: revision,
+                    ...(batch ? { digest: batch.digest } : { expectedRevision: revision }),
                     consent: agreed,
                     signature:
                       how === "typed" ? { type: "typed", name: typed } : { type: "drawn", strokes },
@@ -166,9 +169,15 @@ export function SignForm({
                 required
                 onChange={(event) => setAgreed(event.target.checked)}
               />
-              내용을 확인했고 서명에 동의합니다.
+              {batch
+                ? `공통 본문과 ${batch.count}명의 내용을 모두 확인했고 ${batch.count}건에 서명하는 데 동의합니다.`
+                : "내용을 확인했고 서명에 동의합니다."}
             </label>
-            {!read && <p className="hint">계약서를 끝까지 내리면 동의할 수 있습니다.</p>}
+            {!read && (
+              <p className="hint">
+                {batch ? "공통 본문과 표를" : "계약서를"} 끝까지 내리면 동의할 수 있습니다.
+              </p>
+            )}
             <fieldset>
               <legend>서명 방법</legend>
               <label className="contract-person">
@@ -256,7 +265,7 @@ export function SignForm({
               disabled={busy || waiting.length > 0}
               aria-describedby={waiting.length ? "sign-note" : undefined}
             >
-              서명하기
+              {batch ? `${batch.count}건 모두 서명하기` : "서명하기"}
             </button>
             {signing.notice}
             <p className="hint">
@@ -266,37 +275,39 @@ export function SignForm({
           </form>
         </section>
       )}
-      <details className="workspace-help">
-        <summary>서명하지 않고 거절하기</summary>
-        <p>거절하면 이 요청은 끝나며 되돌릴 수 없습니다. 사유는 HR 담당자만 봅니다.</p>
-        <form
-          className="form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void declining.run(async () => {
-              await contractApi("decline", { id, expectedRevision: revision, reason });
-              setDone(true);
-              router.push("/econtract/received?declined=1");
-            });
-          }}
-        >
-          <div className="field">
-            <label htmlFor="decline-reason">거절 사유 (필수, {REASON_MAX}자까지)</label>
-            <textarea
-              id="decline-reason"
-              value={reason}
-              maxLength={REASON_MAX}
-              rows={3}
-              required
-              onChange={(event) => setReason(event.target.value)}
-            />
-          </div>
-          <button type="submit" className="danger" disabled={busy || !reason.trim()}>
-            거절하기
-          </button>
-          {declining.notice}
-        </form>
-      </details>
+      {!batch && (
+        <details className="workspace-help">
+          <summary>서명하지 않고 거절하기</summary>
+          <p>거절하면 이 요청은 끝나며 되돌릴 수 없습니다. 사유는 HR 담당자만 봅니다.</p>
+          <form
+            className="form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void declining.run(async () => {
+                await contractApi("decline", { id, expectedRevision: revision, reason });
+                setDone(true);
+                router.push("/econtract/received?declined=1");
+              });
+            }}
+          >
+            <div className="field">
+              <label htmlFor="decline-reason">거절 사유 (필수, {REASON_MAX}자까지)</label>
+              <textarea
+                id="decline-reason"
+                value={reason}
+                maxLength={REASON_MAX}
+                rows={3}
+                required
+                onChange={(event) => setReason(event.target.value)}
+              />
+            </div>
+            <button type="submit" className="danger" disabled={busy || !reason.trim()}>
+              거절하기
+            </button>
+            {declining.notice}
+          </form>
+        </details>
+      )}
     </>
   );
 }

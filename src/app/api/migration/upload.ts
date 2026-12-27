@@ -11,13 +11,18 @@ export type HistoryUpload = { file: Uint8Array; consent: boolean };
 export type UploadError = { error: string; status: number };
 
 // 크기·형식을 확인하고 파일과 양식 값을 읽는다
-async function readForm(request: Request): Promise<{ file: File; form: FormData } | UploadError> {
+// 전자계약 일괄 등록도 크기만 달리해 쓴다.
+export async function readForm(
+  request: Request,
+  maxBytes = MAX_FILE_BYTES,
+): Promise<{ file: File; form: FormData } | UploadError> {
   const length = Number(request.headers.get("content-length"));
   if (!request.headers.get("content-length") || !Number.isFinite(length)) {
     return { error: "요청 크기를 알 수 없습니다. 다시 올려 주세요.", status: 411 };
   }
-  if (length > MAX_FILE_BYTES + FORM_OVERHEAD) {
-    return { error: "크기 제한: 파일은 10MB까지 올릴 수 있습니다.", status: 413 };
+  const tooBig = `크기 제한: 파일은 ${maxBytes / 1024 / 1024}MB까지 올릴 수 있습니다.`;
+  if (length > maxBytes + FORM_OVERHEAD) {
+    return { error: tooBig, status: 413 };
   }
   if (!request.headers.get("content-type")?.startsWith("multipart/form-data")) {
     return { error: "파일을 고르세요.", status: 400 };
@@ -32,8 +37,8 @@ async function readForm(request: Request): Promise<{ file: File; form: FormData 
   if (!(file instanceof File) || file.size === 0) {
     return { error: "파일을 고르세요.", status: 400 };
   }
-  if (file.size > MAX_FILE_BYTES) {
-    return { error: "크기 제한: 파일은 10MB까지 올릴 수 있습니다.", status: 413 };
+  if (file.size > maxBytes) {
+    return { error: tooBig, status: 413 };
   }
   return { file, form };
 }

@@ -31,6 +31,7 @@ export {
   type AuditSearch,
   listAuditLogs,
   recordAudit,
+  recordAudits,
   recordView,
   searchAuditLogs,
 } from "./audit";

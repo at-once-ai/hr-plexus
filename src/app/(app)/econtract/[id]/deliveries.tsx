@@ -5,32 +5,30 @@ import { useState } from "react";
 import { PARTY_NAMES, type Party } from "@/modules/econtract/client";
 import { useTask } from "../../client-task";
 import { contractApi } from "../api";
+import { type MailResult, MAIL_RESULTS as RESULTS } from "../mail-results";
 
 type Delivery = {
   id: string;
   kind: "turn" | "completed";
   party: Party;
-  status: "pending" | "mocked" | "sent" | "failed";
+  status: MailResult;
   at: string;
 };
 const KINDS = { turn: "서명 차례 안내", completed: "완료 안내" };
-const RESULTS = {
-  pending: "결과 확인 안 됨",
-  mocked: "시험용 처리(실제 발송 안 함)",
-  sent: "발송 접수",
-  failed: "실패",
-};
 
 // 메일이 접수돼도 받은 사람이 읽었다는 뜻은 아니다.
 export function Deliveries({
   id,
   rows,
   sendable,
+  batchId,
 }: {
   id: string;
   rows: Delivery[];
   // 지금 메일을 받을 사람이 있는 상태인지
   sendable: boolean;
+  // 일괄 등록한 계약이면 회사 서명자 안내는 묶음 화면에 있다.
+  batchId: string | null;
 }) {
   const router = useRouter();
   const { busy, run, notice } = useTask();
@@ -38,6 +36,12 @@ export function Deliveries({
   return (
     <section className="panel" aria-labelledby="mail-title">
       <h3 id="mail-title">안내 메일</h3>
+      {batchId && (
+        <p>
+          일괄 등록한 계약입니다. 회사 서명자에게는 묶음으로 한 번 안내합니다.{" "}
+          <a href={`/econtract/batch/${batchId}`}>묶음 보기</a>
+        </p>
+      )}
       {rows.length === 0 ? (
         <p className="muted">보낸 기록이 없습니다.</p>
       ) : (

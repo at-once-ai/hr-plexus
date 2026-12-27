@@ -5,6 +5,8 @@ const stubs = vi.hoisted(() => ({
   live: vi.fn(),
   factor: vi.fn(),
   notify: vi.fn(),
+  employees: vi.fn(),
+  signer: vi.fn(),
   act: vi.fn(),
 }));
 vi.mock("@/db/client", () => ({ getDb: () => ({}) }));
@@ -36,6 +38,8 @@ vi.mock("@/modules/econtract", async (importOriginal) => {
       sign = record("sign");
       decline = record("decline");
       recall = record("recall");
+      signBatch = record("signBatch");
+      recallBatch = record("recallBatch");
     },
     ContractTemplates: class {
       save = record("save");
@@ -45,6 +49,9 @@ vi.mock("@/modules/econtract", async (importOriginal) => {
       verify = record("verify");
     },
     notifyContract: stubs.notify,
+    notifyBatchEmployees: stubs.employees,
+    notifyBatchSigner: stubs.signer,
+    contractBatchViews: { get: record("batch") },
     contractViews: { employees: record("employees"), signers: record("signers") },
   };
 });
@@ -74,6 +81,36 @@ beforeEach(() => {
   stubs.live.mockImplementation(async (_db, _token, fn) => fn({}, { userId: "synthetic" }));
   stubs.act.mockResolvedValue({ id: "합성" });
   stubs.notify.mockResolvedValue("mocked");
+  stubs.employees.mockResolvedValue({ sent: 2, failed: 0 });
+  stubs.signer.mockResolvedValue("mocked");
+});
+
+test("묶음 서명은 직원에게, 묶음 재전송은 고른 쪽에만 알리고 취소는 알리지 않는다", async () => {
+  const { expectedRevision: _, ...sign } = SIGN;
+  const input = { ...sign, digest: "d" };
+  expect((await call("sign-batch", input)).status).toBe(200);
+  expect(stubs.act).toHaveBeenLastCalledWith("signBatch", { userId: "synthetic" }, input, {
+    ip: null,
+    browser: expect.any(String),
+  });
+  expect([stubs.employees.mock.calls.length, stubs.notify.mock.calls.length]).toEqual([1, 0]);
+  expect((await call("resend-batch", { id: "x", party: "company" })).status).toBe(200);
+  expect(stubs.signer).toHaveBeenCalledWith(expect.any(Function), "x", { resend: true });
+  expect((await call("resend-batch", { id: "x", party: "employee" })).status).toBe(200);
+  expect(stubs.employees).toHaveBeenCalledTimes(2);
+  expect((await call("resend-batch", { id: "x", party: "other" })).status).toBe(400);
+  expect((await call("recall-batch", { id: "x", reason: "합성" })).status).toBe(200);
+  expect(stubs.act).toHaveBeenLastCalledWith("recallBatch", "x", "합성");
+  // 인증이 틀리면 알리지 않는다. 취소와 재전송에는 2단계 인증이 필요하다.
+  stubs.act.mockResolvedValueOnce(new AuthError("WRONG_PASSWORD", "합성 실패"));
+  expect((await call("sign-batch", input)).status).toBe(400);
+  stubs.factor.mockRejectedValueOnce(new AuthError("SECOND_FACTOR_REQUIRED", "합성"));
+  expect((await call("recall-batch", { id: "x", reason: "합성" })).status).toBe(400);
+  stubs.factor.mockRejectedValueOnce(new AuthError("SECOND_FACTOR_REQUIRED", "합성"));
+  expect((await call("resend-batch", { id: "x", party: "employee" })).status).toBe(400);
+  expect(stubs.employees).toHaveBeenCalledTimes(2);
+  expect(stubs.signer).toHaveBeenCalledTimes(1);
+  stubs.factor.mockReset();
 });
 
 test("정해진 항목만 업무로 넘기고 응답을 저장하지 않게 한다", async () => {

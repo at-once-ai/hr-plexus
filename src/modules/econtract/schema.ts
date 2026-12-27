@@ -13,7 +13,7 @@ import type { StoredStatus } from "./client";
 import type { Envelope } from "./crypto";
 import type { Party } from "./signature";
 
-// 고객사 포함 외래키·불변 이력·RLS는0036·0041~0043에서 정의한다.
+// 고객사 포함 외래키·불변 이력·RLS는0036·0041~0046에서 정의한다.
 export const contractDrafts = pgTable("econtract_drafts", {
   id: uuid("id").primaryKey(),
   tenantId: tenantId(),
@@ -22,6 +22,8 @@ export const contractDrafts = pgTable("econtract_drafts", {
   companySignerId: uuid("company_signer_id").notNull(),
   // 사원과 연결되지 않은 서명자일 때만 있다.
   companySignerName: text("company_signer_name"),
+  // 일괄 등록으로 만든 계약의 묶음
+  batchId: uuid("batch_id"),
   template: text("template").notNull(),
   status: text("status").$type<StoredStatus>().notNull().default("draft"),
   revision: integer("revision").notNull(),
@@ -104,6 +106,27 @@ export const contractDeliveries = pgTable("econtract_deliveries", {
   revision: integer("revision").notNull(),
   kind: text("kind").$type<"turn" | "completed">().notNull(),
   party: text("party").$type<Party>().notNull(),
+  status: text("status").$type<"pending" | "mocked" | "sent" | "failed">().notNull(),
+  attemptedBy: uuid("attempted_by").notNull(),
+  attemptedAt: timestamp("attempted_at", { withTimezone: true }).notNull().defaultNow(),
+});
+// 일괄 등록 한 번. 계약과 같은 트랜잭션에서만 만들어진다.
+export const contractBatches = pgTable("econtract_batches", {
+  id: uuid("id").primaryKey(),
+  tenantId: tenantId(),
+  template: text("template").notNull(),
+  companySignerId: uuid("company_signer_id").notNull(),
+  size: integer("size").notNull(),
+  dueOn: date("due_on").notNull(),
+  createdBy: uuid("created_by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  writeTransactionId: text("write_transaction_id"),
+});
+// 회사 서명자에게 묶음마다 한 통 보내는 안내
+export const contractBatchDeliveries = pgTable("econtract_batch_deliveries", {
+  id: uuid("id").primaryKey(),
+  tenantId: tenantId(),
+  batchId: uuid("batch_id").notNull(),
   status: text("status").$type<"pending" | "mocked" | "sent" | "failed">().notNull(),
   attemptedBy: uuid("attempted_by").notNull(),
   attemptedAt: timestamp("attempted_at", { withTimezone: true }).notNull().defaultNow(),

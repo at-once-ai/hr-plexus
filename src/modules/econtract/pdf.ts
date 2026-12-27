@@ -30,6 +30,8 @@ export type SignedParty = {
   browser: string;
   ip: string | null;
   secondFactor: boolean;
+  // 공통 본문과 변동 내용 표를 보고 여러 계약에 한 번에 서명했는지
+  batch?: boolean;
 };
 const TEST_MARK = "시험용 · 법적 효력 없음";
 const SIZE: [number, number] = [595.28, 841.89];
@@ -240,6 +242,7 @@ export async function contractPdf(input: {
     for (const row of [
       `서명 시각: ${s.at} (회사 시간)`,
       `확인 방법: ${checks.join(", ")}`,
+      ...(s.batch ? ["서명 방식: 공통 본문과 변동 내용 표를 확인하고 일괄 서명"] : []),
       `브라우저: ${s.browser}`,
       `접속 주소: ${maskIp(s.ip)}`,
     ])

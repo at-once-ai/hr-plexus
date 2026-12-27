@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import { desc, eq, sql } from "drizzle-orm";
 import { EnvError, econtractKeys, identityCheckMode, type RecordKeys } from "@/config/env";
@@ -7,17 +8,18 @@ import {
   type AuthError,
   confirmPassword,
   recordAudit,
+  recordAudits,
   recordView,
   SecondFactor,
   type Session,
 } from "@/modules/auth";
 import { requireSubscribed } from "@/modules/subscription";
-import type { ReceivedContract } from "./client";
+import type { ContractStatus, ReceivedContract } from "./client";
 import { type Envelope, seal, unseal } from "./crypto";
 import { ContractDocuments } from "./documents";
 import { closureAddress, hashOf, type SignatureRecord, signatureAddress } from "./records";
 import { contractClosures, contractRequests, contractSignatures } from "./schema";
-import { type Party, parseReason, parseSignature } from "./signature";
+import { type Party, parseReason, parseSignature, type Signature } from "./signature";
 import { readSnapshot, type Snapshot } from "./snapshot";
 import { ContractError, expectedRevision, NOTICE, UUID } from "./terms";
 
@@ -70,6 +72,29 @@ async function tenantOf(tx: Tx) {
   const result = await tx.execute(sql`select app_tenant_id() as tenant`);
   return (result.rows[0] as { tenant: string }).tenant;
 }
+type SignInput = {
+  consent: unknown;
+  signature: unknown;
+  password: string;
+  phoneCheck: unknown;
+  code: unknown;
+};
+export type WaitingBatch = {
+  id: string;
+  template: string;
+  requestedOn: string;
+  dueOn: string;
+  waiting: number;
+};
+type BatchDocument = {
+  id: string;
+  size: number;
+  requestedOn: string;
+  dueOn: string;
+  status: ContractStatus;
+  signersOk: boolean;
+  sealed: Envelope;
+};
 async function received(tx: Tx, id: string | null, page: number) {
   const result = await tx.execute(
     sql`select id, employee_name as "employeeName", template, status, revision, party,
@@ -78,6 +103,26 @@ async function received(tx: Tx, id: string | null, page: number) {
   );
   return result.rows as ReceivedContract[];
 }
+
+const signed = (
+  party: Party,
+  name: string,
+  signature: Signature,
+  client: Client,
+): Omit<SignatureRecord, "hash"> => ({
+  format: 1,
+  party,
+  name,
+  signature,
+  ...client,
+  checks: { password: true, phone: "mock", secondFactor: party === "company" },
+});
+const signAudit = (id: string, revision: number, party: Party, batch?: string) => ({
+  action: "econtract.sign",
+  targetType: "econtract",
+  targetId: id,
+  detail: { revision, party, ...(batch && { batch }) },
+});
 
 // 받은 계약의 열람·서명·거절과 HR의 요청 취소. 누가 무엇을 할 수 있는지는 DB 함수가 다시 확인한다.
 export class ContractSigning {
@@ -165,12 +210,7 @@ export class ContractSigning {
     input: {
       id: string;
       expectedRevision: number;
-      consent: unknown;
-      signature: unknown;
-      password: string;
-      phoneCheck: unknown;
-      code: unknown;
-    },
+    } & SignInput,
     client: Client,
   ): Promise<AuthError | { id: string; completed: boolean }> {
     await lockTimeline(tx);
@@ -183,15 +223,35 @@ export class ContractSigning {
         "CONFLICT",
         "회사 서명자나 직원의 계정을 쓸 수 없어 서명할 수 없습니다. HR 담당자에게 알려 주세요.",
       );
-    if (input.consent !== true)
-      throw new ContractError("INPUT", "내용을 확인하고 서명에 동의해 주세요.");
-    const signature = parseSignature(input.signature, name);
     // 앞사람이 서명한 내용과 다르면 서명을 받지 않는다.
     if (signatures.some((s) => s.record.hash !== hash))
       throw new ContractError(
         "CONFLICT",
         "앞서 서명한 내용과 달라 서명할 수 없습니다. HR 담당자에게 알려 주세요.",
       );
+    const signature = await this.confirm(tx, session, party, name, input);
+    if (!("type" in signature)) return signature;
+    const record = signed(party, name, signature, client);
+    await tx.transaction(async (sp) => {
+      await this.store(sp, tenant, id, revision, { ...record, hash });
+      await recordAudit(sp, signAudit(id, revision, party));
+    });
+    // 마지막 서명과 함께 완료 PDF를 만든다. 만들지 못하면 서명도 되돌아간다(S10).
+    if (party === "employee") await new ContractDocuments(this.keys).create(tx, id);
+    return { id, completed: party === "employee" };
+  }
+
+  // 동의·서명·본인 확인. 인증이 틀리면 AuthError를 돌려주고, 맞으면 서명을 돌려준다.
+  private async confirm(
+    tx: Tx,
+    session: Session,
+    party: Party,
+    name: string,
+    input: SignInput,
+  ): Promise<AuthError | Signature> {
+    if (input.consent !== true)
+      throw new ContractError("INPUT", "내용을 확인하고 서명에 동의해 주세요.");
+    const signature = parseSignature(input.signature, name);
     if (!identityAvailable())
       throw new ContractError("CONFLICT", "휴대폰 본인인증을 쓸 수 없어 서명할 수 없습니다.");
     if (input.phoneCheck !== "mock")
@@ -203,35 +263,168 @@ export class ContractSigning {
         "INPUT",
         "인증 앱의 번호를 입력하세요. 이번 로그인에서 번호를 넣은 지 10분 안일 때만 생략할 수 있습니다.",
       );
-    const refused =
+    return (
       (await confirmPassword(tx, session, input.password)) ??
-      (party === "company" && code ? await this.secondFactor.verify(tx, session, code) : null);
-    if (refused) return refused;
-    const record: SignatureRecord = {
-      format: 1,
-      party,
-      name,
-      signature,
-      hash,
-      ...client,
-      checks: { password: true, phone: "mock", secondFactor: party === "company" },
-    };
+      (party === "company" && code ? await this.secondFactor.verify(tx, session, code) : null) ??
+      signature
+    );
+  }
+
+  // 계약 하나의 서명을 저장한다. 차례와 서명자는 DB 함수가 다시 확인한다.
+  private async store(
+    sp: Tx,
+    tenant: string,
+    id: string,
+    revision: number,
+    record: SignatureRecord,
+  ) {
+    const { party } = record;
     const sealed = seal(record, signatureAddress(tenant, id, party, revision), this.keys());
-    await tx.transaction(async (sp) => {
-      const result = await sp.execute(
-        sql`select app_econtract_sign(${id}::uuid, ${revision}::integer, ${party}, ${JSON.stringify(sealed)}::jsonb) as ok`,
+    const result = await sp.execute(
+      sql`select app_econtract_sign(${id}::uuid, ${revision}::integer, ${party}, ${JSON.stringify(sealed)}::jsonb) as ok`,
+    );
+    if (!(result.rows[0] as { ok: boolean }).ok) throw conflict();
+  }
+
+  // 회사 서명을 기다리는 일괄 등록 묶음
+  async batches(tx: Tx) {
+    await tenantOf(tx);
+    const result = await tx.execute(
+      sql`select id, template, requested_on as "requestedOn", due_on as "dueOn", waiting from app_econtract_batches_waiting()`,
+    );
+    return result.rows as WaitingBatch[];
+  }
+
+  // 회사 서명자가 받은 묶음. 본문이 모두 같은지 여기서 확인한다.
+  private async openBatch(tx: Tx, id: string) {
+    const tenant = await tenantOf(tx);
+    const result =
+      typeof id === "string" && UUID.test(id)
+        ? await tx.execute(
+            sql`select id, size, requested_on as "requestedOn", due_on as "dueOn", status, signers_ok as "signersOk", sealed
+              from app_econtract_batch_received(${id}::uuid)`,
+          )
+        : { rows: [] };
+    const rows = result.rows as BatchDocument[];
+    if (!rows.length) throw unavailable();
+    const items = rows.map(({ sealed, ...row }) => {
+      const stored = unseal<Snapshot>(
+        sealed,
+        { tenant, document: row.id, revision: 1 },
+        this.keys(),
       );
-      if (!(result.rows[0] as { ok: boolean }).ok) throw conflict();
+      return { ...row, snapshot: readSnapshot(stored), hash: hashOf(row.id, 1, stored) };
+    });
+    // 공통 본문은 한 번만 보여 주므로 하나라도 다르면 묶어서 서명할 수 없다.
+    const common = ({ snapshot: s }: (typeof items)[number]) =>
+      JSON.stringify([
+        s.kind,
+        s.template,
+        s.content,
+        s.base,
+        s.system.회사명,
+        s.system["회사 서명자"],
+      ]);
+    if (items.some((item) => common(item) !== common(items[0])))
+      throw new ContractError(
+        "CONFLICT",
+        "계약마다 본문이 달라 한 번에 서명할 수 없습니다. 하나씩 열어 서명하세요.",
+      );
+    const batch = id.toLowerCase();
+    const waiting = items.filter((item) => item.status === "requested" && item.signersOk);
+    const digest = createHash("sha256")
+      .update(JSON.stringify([batch, waiting.map((item) => [item.id, item.hash])]))
+      .digest("hex");
+    return { tenant, batch, items, waiting, digest };
+  }
+
+  async batch(tx: Tx, id: string) {
+    const { batch, items, waiting, digest } = await this.openBatch(tx, id);
+    const [{ snapshot, size, requestedOn, dueOn }] = items;
+    await recordView(tx, {
+      action: "econtract.batch.view",
+      targetType: "econtract_batch",
+      targetId: batch,
+      detail: { count: items.length },
+    });
+    return {
+      id: batch,
+      size,
+      requestedOn,
+      dueOn,
+      template: snapshot.template,
+      content: snapshot.content,
+      name: snapshot.system["회사 서명자"],
+      digest,
+      waiting: waiting.length,
+      rows: items.map(({ id: document, status, signersOk, snapshot: { system, values } }) => ({
+        id: document,
+        status,
+        signersOk,
+        system,
+        values,
+      })),
+    };
+  }
+
+  // 화면에서 본 목록 그대로일 때만 모두 서명한다. 하나라도 저장하지 못하면 전부 되돌린다(X16).
+  async signBatch(
+    tx: Tx,
+    session: Session,
+    input: { id: string; digest: unknown } & SignInput,
+    client: Client,
+  ): Promise<AuthError | { id: string; signed: number }> {
+    await lockTimeline(tx);
+    const { tenant, batch, waiting, digest } = await this.openBatch(tx, input.id);
+    if (!waiting.length) throw conflict();
+    if (input.digest !== digest)
+      throw new ContractError(
+        "CONFLICT",
+        "화면을 연 뒤 서명할 계약이 바뀌었습니다. 새로고침해 전원의 내용을 다시 확인하세요.",
+      );
+    const name = waiting[0].snapshot.system["회사 서명자"];
+    const signature = await this.confirm(tx, session, "company", name, input);
+    if (!("type" in signature)) return signature;
+    const record = signed("company", name, signature, client);
+    await tx.transaction(async (sp) => {
+      for (const item of waiting)
+        await this.store(sp, tenant, item.id, 1, { ...record, hash: item.hash, batch });
+      await recordAudits(sp, [
+        {
+          action: "econtract.batch.sign",
+          targetType: "econtract_batch",
+          targetId: batch,
+          detail: { count: waiting.length },
+        },
+        ...waiting.map((item) => signAudit(item.id, 1, "company", batch)),
+      ]);
+    });
+    return { id: batch, signed: waiting.length };
+  }
+
+  // HR이 묶음에서 아직 끝나지 않은 요청을 사유 하나로 모두 취소한다(B9).
+  async recallBatch(tx: Tx, id: string, reason: unknown) {
+    await lockTimeline(tx);
+    const tenant = await tenantOf(tx);
+    const text = parseReason(reason);
+    if (typeof id !== "string" || !UUID.test(id)) throw unavailable();
+    const found = await tx.execute(
+      sql`select id from app_econtract_batch_rows(${id}::uuid)
+        where revision = 1 and status in ('requested', 'company_signed')`,
+    );
+    const rows = found.rows as { id: string }[];
+    if (!rows.length)
+      throw new ContractError("CONFLICT", "취소할 요청이 없습니다. 화면을 새로고침해 확인하세요.");
+    await tx.transaction(async (sp) => {
+      for (const row of rows) await this.close(sp, tenant, row.id, 1, "recall", text);
       await recordAudit(sp, {
-        action: "econtract.sign",
-        targetType: "econtract",
+        action: "econtract.batch.recall",
+        targetType: "econtract_batch",
         targetId: id,
-        detail: { revision, party },
+        detail: { count: rows.length },
       });
     });
-    // 마지막 서명과 함께 완료 PDF를 만든다. 만들지 못하면 서명도 되돌아간다(S10).
-    if (party === "employee") await new ContractDocuments(this.keys).create(tx, id);
-    return { id, completed: party === "employee" };
+    return { id: id.toLowerCase(), recalled: rows.length };
   }
 
   async decline(tx: Tx, id: string, expected: number, reason: unknown) {

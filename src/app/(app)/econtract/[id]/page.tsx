@@ -134,6 +134,7 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
         data.status === "completed") && (
         <Deliveries
           id={data.id}
+          batchId={data.batchId}
           rows={data.history.deliveries.map((d) => ({ ...d, at: formatAt(d.at, shell.timezone) }))}
           sendable={
             data.factor === "ready" &&

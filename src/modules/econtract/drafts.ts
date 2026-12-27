@@ -25,7 +25,7 @@ const conflict = () =>
     "계약이 그사이 바뀌었거나 이미 처리됐습니다. 화면을 새로고침해 확인하세요.",
   );
 
-async function context(tx: Tx) {
+export async function contractActor(tx: Tx) {
   await requireSubscribed(tx, "econtract");
   const result = await tx.execute(
     sql`select app_tenant_id() as tenant, app_user_id() as actor, app_econtract_actor() as ok`,
@@ -45,9 +45,11 @@ async function parties(tx: Tx, employee: string, employeeUser: string, companySi
   if (!(result.rows[0] as { ok: boolean }).ok) throw unavailable();
 }
 // 사원이면 등록된 이름을 쓰고, 사원과 연결되지 않은 계정만 입력한 이름을 받는다.
-async function companySigner(tx: Tx, id: string, input: unknown) {
+export async function companySigner(tx: Tx, id: string, input: unknown) {
   const result = await tx.execute(sql`select name from app_econtract_signer(${id}::uuid)`);
-  const linked = (result.rows[0] as { name: string | null } | undefined)?.name;
+  const found = result.rows[0] as { name: string | null } | undefined;
+  if (!found) throw unavailable();
+  const linked = found.name;
   if (linked) return { name: linked, typed: null };
   const typed = typeof input === "string" ? input.trim() : "";
   if (!typed || typed.length > 80 || /\p{Cc}/u.test(typed))
@@ -59,10 +61,22 @@ function editedBody(kind: Kind, original: Original, input: unknown) {
   const content = parseContent(kind, input);
   return { content, base: packBase(original, content) };
 }
-const requireSize = (snapshot: Snapshot) => {
+export const requireSize = (snapshot: Snapshot) => {
   if (Buffer.byteLength(JSON.stringify(snapshot)) > 62_000)
     throw new ContractError("INPUT", "고친 본문과 내용이 너무 깁니다. 문구를 줄이세요.");
 };
+// 오늘부터 센 서명 기한
+export async function dueOn(tx: Tx, days: number) {
+  if (!Number.isSafeInteger(days) || days < REQUEST_DAYS.min || days > REQUEST_DAYS.max)
+    throw new ContractError(
+      "INPUT",
+      `서명 기한은 ${REQUEST_DAYS.min}~${REQUEST_DAYS.max}일에서 고르세요.`,
+    );
+  const due = await tx.execute(
+    sql`select to_char(app_today() + ${days}::integer, 'YYYY-MM-DD') as due`,
+  );
+  return (due.rows[0] as { due: string }).due;
+}
 async function document(tx: Tx, id: string) {
   if (typeof id !== "string" || !UUID.test(id)) throw unavailable();
   const [row] = await tx.select().from(contractDrafts).where(eq(contractDrafts.id, id));
@@ -91,7 +105,7 @@ export class ContractDrafts {
     },
   ) {
     await lockTimeline(tx);
-    const c = await context(tx);
+    const c = await contractActor(tx);
     if (!input || typeof input !== "object" || Array.isArray(input))
       throw new ContractError("INPUT", "계약 입력을 확인하세요.");
     await parties(tx, input.employeeId, input.employeeUserId, input.companySignerId);
@@ -159,7 +173,7 @@ export class ContractDrafts {
   }
 
   async get(tx: Tx, id: string, revision?: number) {
-    const c = await context(tx);
+    const c = await contractActor(tx);
     const row = await document(tx, id);
     const number = revision ?? row.revision;
     expectedRevision(number);
@@ -175,6 +189,7 @@ export class ContractDrafts {
     });
     return {
       id: row.id,
+      batchId: row.batchId,
       status: summary.status,
       revision: number,
       currentRevision: row.revision,
@@ -188,7 +203,7 @@ export class ContractDrafts {
 
   async revise(tx: Tx, id: string, expected: number, input: unknown, bodyInput?: unknown) {
     await lockTimeline(tx);
-    const c = await context(tx);
+    const c = await contractActor(tx);
     const row = await document(tx, id);
     expectedRevision(expected);
     // 초안이거나 요청이 끝난 계약(거절·요청 취소·만료)이면 새 판을 만든다.
@@ -231,15 +246,11 @@ export class ContractDrafts {
   // 요청하면 내용·당사자·순서(회사 → 직원)·기한이 고정된다.
   async request(tx: Tx, id: string, expected: number, days: number) {
     await lockTimeline(tx);
-    const c = await context(tx);
+    const c = await contractActor(tx);
     const row = await document(tx, id);
     expectedRevision(expected);
     if (row.status !== "draft" || row.revision !== expected) throw conflict();
-    if (!Number.isSafeInteger(days) || days < REQUEST_DAYS.min || days > REQUEST_DAYS.max)
-      throw new ContractError(
-        "INPUT",
-        `서명 기한은 ${REQUEST_DAYS.min}~${REQUEST_DAYS.max}일에서 고르세요.`,
-      );
+    const due = await dueOn(tx, days);
     const summary = await contractViews.summary(tx, row.id);
     if (!summary?.partiesOk)
       throw new ContractError(
@@ -256,31 +267,27 @@ export class ContractDrafts {
     if (missing.length)
       throw new ContractError("INPUT", `빠진 항목을 채운 뒤 요청하세요: ${missing.join(", ")}`);
     await requirePrintable(snapshot);
-    const due = await tx.execute(
-      sql`select to_char(app_today() + ${days}::integer, 'YYYY-MM-DD') as due`,
-    );
-    const dueOn = (due.rows[0] as { due: string }).due;
     await tx.transaction(async (sp) => {
       await sp
         .insert(contractRequests)
-        .values({ documentId: row.id, revision: expected, dueOn, createdBy: c.actor });
+        .values({ documentId: row.id, revision: expected, dueOn: due, createdBy: c.actor });
       await recordAudit(sp, {
         action: "econtract.request",
         targetType: "econtract",
         targetId: row.id,
-        detail: { revision: expected, dueOn },
+        detail: { revision: expected, dueOn: due },
       });
       await sp
         .update(contractDrafts)
         .set({ status: "requested" })
         .where(eq(contractDrafts.id, row.id));
     });
-    return { id: row.id, dueOn };
+    return { id: row.id, dueOn: due };
   }
 
   async cancel(tx: Tx, id: string, expected: number) {
     await lockTimeline(tx);
-    await context(tx);
+    await contractActor(tx);
     const row = await document(tx, id);
     expectedRevision(expected);
     if (row.status !== "draft" || row.revision !== expected) throw conflict();
