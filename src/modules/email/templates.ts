@@ -27,19 +27,24 @@ const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.char
 // 계약 안내. 링크만 넣고 이름·금액·계약 내용은 넣지 않는다(PRD 5.8 U6). 열려면 로그인해야 한다.
 export function contractLinkEmail(
   to: string,
-  input: { id: string; kind: "turn" | "completed"; company: string },
+  // batch면 id는 묶음 번호이고 회사 서명자가 한 번에 서명하는 화면으로 연결한다.
+  input: { id: string; kind: "turn" | "completed"; company: string; batch?: boolean },
 ): TransactionalEmail {
   const config = emailDeliveryConfig();
   // 계정 메일을 실제로 켜도 시험용 계약 메일은 나가지 않는다. 실제 발송은 따로 승인받아 연다(PRD 5.8).
   if (config.mode !== "mock") throw new Error("CONTRACT_EMAIL_NOT_ALLOWED");
-  const link = new URL(`/econtract/received/${encodeURIComponent(input.id)}`, config.appOrigin)
-    .href;
+  const link = new URL(
+    `/econtract/received/${input.batch ? "batch/" : ""}${encodeURIComponent(input.id)}`,
+    config.appOrigin,
+  ).href;
   const company = input.company.replace(/\p{Cc}/gu, " ").trim();
   const done = input.kind === "completed";
   const subject = `[${company}] ${done ? "계약이 완료됐습니다" : "서명할 계약이 있습니다"} (시험용)`;
   const lead = done
     ? "두 사람이 모두 서명했습니다. 로그인해 완료된 계약서를 확인하고 내려받으세요."
-    : "서명할 차례입니다. 로그인해 계약서를 확인하고 서명하거나 거절하세요.";
+    : input.batch
+      ? "여러 명의 계약이 한 번에 요청됐습니다. 로그인해 전원의 내용을 확인하고 서명하세요."
+      : "서명할 차례입니다. 로그인해 계약서를 확인하고 서명하거나 거절하세요.";
   const note =
     "시험용 안내이며 법적 효력이 없습니다. 요청한 기억이 없으면 회사 HR 담당자에게 확인하세요.";
   const text = `${company}\n\n${lead}\n${link}\n\n${note}`;

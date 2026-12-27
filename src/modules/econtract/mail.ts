@@ -2,12 +2,12 @@ import { randomUUID } from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { lockTimeline } from "@/db/timeline-lock";
-import { recordAudit } from "@/modules/auth";
-import { type EmailSender, sendEmail } from "@/modules/email/sender";
+import { recordAudit, recordAudits } from "@/modules/auth";
+import { type EmailSender, sendEmail, type TransactionalEmail } from "@/modules/email/sender";
 import { contractLinkEmail } from "@/modules/email/templates";
 import { requireSubscribed } from "@/modules/subscription";
 import { isWaiting } from "./client";
-import { contractDeliveries } from "./schema";
+import { contractBatchDeliveries, contractDeliveries } from "./schema";
 import type { Party } from "./signature";
 import { ContractError, UUID } from "./terms";
 import { contractViews } from "./views";
@@ -119,5 +119,134 @@ export async function notifyContract(
     if (resend && error instanceof ContractError) throw error;
     console.error("전자계약 메일 처리에 실패했습니다.");
     return "failed";
+  }
+}
+
+type Options = { resend?: boolean; sender?: EmailSender };
+async function deliver(sender: EmailSender, message: () => TransactionalEmail) {
+  try {
+    return await sender(message());
+  } catch {
+    // 주소나 공급자 응답을 로그에 남기지 않는다. 실패로 기록해 HR 화면에 표시한다.
+    return "failed" as const;
+  }
+}
+// 묶음을 요청하면 회사 서명자에게 한 통만 보낸다(B10).
+export async function notifyBatchSigner(
+  run: Run,
+  id: string,
+  { resend = false, sender = sendEmail }: Options = {},
+): Promise<MailStatus | null> {
+  try {
+    const attempt = randomUUID();
+    const target = await run(async (tx) => {
+      await lockTimeline(tx);
+      await requireSubscribed(tx, "econtract");
+      if (typeof id !== "string" || !UUID.test(id)) return null;
+      const found = await tx.execute(
+        sql`select email, company from app_econtract_batch_mail_target(${id}::uuid)`,
+      );
+      const row = found.rows[0] as { email: string; company: string } | undefined;
+      if (!row) return null;
+      const [last] = await tx
+        .select({
+          recent: sql<boolean>`${contractBatchDeliveries.attemptedAt} > now() - make_interval(secs => ${RESEND_SECONDS})`,
+        })
+        .from(contractBatchDeliveries)
+        .where(eq(contractBatchDeliveries.batchId, id))
+        .orderBy(desc(contractBatchDeliveries.attemptedAt))
+        .limit(1);
+      if (last?.recent)
+        throw new ContractError("CONFLICT", "방금 보내려고 시도했습니다. 1분 뒤에 다시 보내세요.");
+      const saved = await tx.execute(
+        sql`select app_econtract_start_batch_delivery(${attempt}::uuid, ${id}::uuid) as ok`,
+      );
+      return (saved.rows[0] as { ok: boolean }).ok ? row : null;
+    });
+    if (!target) return null;
+    const status = await deliver(sender, () =>
+      contractLinkEmail(target.email, { id, kind: "turn", company: target.company, batch: true }),
+    );
+    await run(async (tx) => {
+      await tx.execute(
+        sql`select app_econtract_finish_batch_delivery(${attempt}::uuid, ${status})`,
+      );
+      await recordAudit(tx, {
+        action: "econtract.batch.notify",
+        targetType: "econtract_batch",
+        targetId: id,
+        detail: { status },
+      });
+    });
+    return status;
+  } catch (error) {
+    if (resend && error instanceof ContractError) throw error;
+    console.error("전자계약 묶음 메일 처리에 실패했습니다.");
+    return "failed";
+  }
+}
+
+const MAIL_CHUNK = 20;
+// 회사가 서명한 묶음의 직원에게 한 명씩 보낸다. 받지 못한 사람만 고르므로 다시 불러도 두 번 가지 않는다(X17).
+export async function notifyBatchEmployees(
+  run: Run,
+  id: string,
+  { sender = sendEmail }: Pick<Options, "sender"> = {},
+): Promise<{ sent: number; failed: number }> {
+  const done = { sent: 0, failed: 0 };
+  if (typeof id !== "string" || !UUID.test(id)) return done;
+  const tried: string[] = [];
+  try {
+    for (;;) {
+      const attempts = await run(async (tx) => {
+        await lockTimeline(tx);
+        await requireSubscribed(tx, "econtract");
+        const due = await tx.execute(
+          sql`select document_id as "documentId", revision, kind, party, email, company
+            from app_econtract_batch_mail_due(${id}::uuid,
+              array(select jsonb_array_elements_text(${JSON.stringify(tried)}::jsonb)::uuid), ${MAIL_CHUNK})`,
+        );
+        const started: (Attempt & { documentId: string })[] = [];
+        for (const target of due.rows as (Target & { documentId: string })[]) {
+          tried.push(target.documentId);
+          const attempt = randomUUID();
+          const saved = await tx.execute(
+            sql`select app_econtract_start_delivery(${attempt}::uuid, ${target.documentId}::uuid,
+              ${target.revision}::integer, ${target.kind}, ${target.party}) as ok`,
+          );
+          if ((saved.rows[0] as { ok: boolean }).ok) started.push({ ...target, attempt });
+        }
+        return { started, more: due.rows.length === MAIL_CHUNK };
+      });
+      const results: { attempt: string; id: string; revision: number; status: MailStatus }[] = [];
+      for (const { attempt, documentId, revision, kind, email, company } of attempts.started) {
+        const status = await deliver(sender, () =>
+          contractLinkEmail(email, { id: documentId, kind, company }),
+        );
+        done[status === "failed" ? "failed" : "sent"]++;
+        results.push({ attempt, id: documentId, revision, status });
+      }
+      if (results.length)
+        await run(async (tx) => {
+          for (const r of results)
+            await tx.execute(
+              sql`select app_econtract_finish_delivery(${r.attempt}::uuid, ${r.status})`,
+            );
+          await recordAudits(
+            tx,
+            results.map((r) => ({
+              action: "econtract.notify",
+              targetType: "econtract",
+              targetId: r.id,
+              detail: { revision: r.revision, kind: "turn", party: "employee", status: r.status },
+            })),
+          );
+        });
+      if (!attempts.more) return done;
+    }
+  } catch {
+    // 업무는 이미 저장됐다. 보내지 못한 사람은 HR 화면에 남아 다시 보낼 수 있다.
+    console.error("전자계약 묶음 메일 처리에 실패했습니다.");
+    return { ...done, failed: done.failed + 1 };
   }
 }

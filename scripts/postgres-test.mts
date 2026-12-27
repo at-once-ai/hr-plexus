@@ -35,6 +35,7 @@ import {
 import { setupAuthCompany, TODAY } from "@/test/auth-fixture";
 import { approved } from "@/test/core-hr-fixture";
 import { auditTransactionPostgresCases } from "./audit-transaction-postgres-cases.mjs";
+import { econtractBulkPostgresCases } from "./econtract-bulk-postgres-cases.mjs";
 import { econtractPostgresCases } from "./econtract-postgres-cases.mjs";
 import { econtractSigningPostgresCases } from "./econtract-signing-postgres-cases.mjs";
 import { functionSearchPathPostgresCases } from "./function-search-path-postgres-cases.mjs";
@@ -130,6 +131,7 @@ try {
   await orgDiagramPostgresCases(db);
   await econtractPostgresCases(db, blockedRace);
   await econtractSigningPostgresCases(db, blockedRace);
+  await econtractBulkPostgresCases(db, blockedRace);
   await helpdeskPackagePostgresCases(db, blockedRace);
   await helpdeskLinkPostgresCases(db, blockedRace);
   await helpdeskPublishPostgresCases(db, blockedRace);

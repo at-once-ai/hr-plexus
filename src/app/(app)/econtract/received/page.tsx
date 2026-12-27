@@ -16,9 +16,10 @@ export default async function ReceivedPage({
   if (!shell.modules.includes("econtract")) return null;
   const params = await searchParams;
   const page = Math.max(1, Math.min(1000, Number.parseInt(String(params.page ?? "1"), 10) || 1));
-  const { data, error } = await contractView(shell.session, (tx) =>
-    new ContractSigning().list(tx, page),
-  );
+  const { data, error } = await contractView(shell.session, async (tx) => ({
+    ...(await new ContractSigning().list(tx, page)),
+    batches: page === 1 ? await new ContractSigning().batches(tx) : [],
+  }));
   if (!data) return <p className="alert danger">{error}</p>;
   return (
     <>
@@ -35,6 +36,22 @@ export default async function ReceivedPage({
         <p className="alert success" role="status">
           서명을 거절했습니다. 적은 사유는 HR 담당자가 확인합니다.
         </p>
+      )}
+      {data.batches.length > 0 && (
+        <section className="alert" aria-labelledby="batches-title">
+          <h3 id="batches-title">한 번에 서명할 계약 묶음</h3>
+          <ul>
+            {data.batches.map((batch) => (
+              <li key={batch.id}>
+                <a href={`/econtract/received/batch/${batch.id}`}>
+                  {templateLabel(batch.template)} 묶음 확인하고 서명하기
+                </a>{" "}
+                · 서명 대기 {batch.waiting}건 · {batch.requestedOn} 요청 · 기한 {batch.dueOn}
+              </li>
+            ))}
+          </ul>
+          <p className="hint">아래 목록에서 하나씩 열어 서명하거나 거절할 수도 있습니다.</p>
+        </section>
       )}
       <section
         className="table-wrap contract-list"

@@ -18,21 +18,30 @@ export type AuditEntry = {
   detail?: Record<string, unknown>;
 };
 
-export async function recordAudit(tx: Tx, entry: AuditEntry) {
-  const detail = { ...(entry.detail ?? {}) };
+// 운영사 직원이 고객사 업무를 대신할 때 남기는 표시
+async function operatorDetail(tx: Tx): Promise<Record<string, unknown>> {
   const { rows } = await tx.execute(sql`
     select nullif(current_setting('app.operator_id', true), '') as operator_id,
       nullif(current_setting('app.operator_work_id', true), '') as work_id
   `);
   const operator = rows[0] as { operator_id: string | null; work_id: string | null };
-  if (operator.operator_id && operator.work_id) {
-    Object.assign(detail, {
-      operator: true,
-      operatorId: operator.operator_id,
-      operatorWorkId: operator.work_id,
-    });
-  }
-  await tx.insert(auditLogs).values({ ...entry, detail });
+  return operator.operator_id && operator.work_id
+    ? { operator: true, operatorId: operator.operator_id, operatorWorkId: operator.work_id }
+    : {};
+}
+
+export async function recordAudit(tx: Tx, entry: AuditEntry) {
+  const extra = await operatorDetail(tx);
+  await tx.insert(auditLogs).values({ ...entry, detail: { ...entry.detail, ...extra } });
+}
+
+// 묶음 처리처럼 여러 건을 한 번에 남긴다.
+export async function recordAudits(tx: Tx, entries: AuditEntry[]) {
+  if (!entries.length) return;
+  const extra = await operatorDetail(tx);
+  await tx
+    .insert(auditLogs)
+    .values(entries.map((entry) => ({ ...entry, detail: { ...entry.detail, ...extra } })));
 }
 
 // 다른 사람의 정보를 본 기록. 시스템 처리와 본인 정보 조회는 남기지 않는다.

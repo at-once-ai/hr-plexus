@@ -498,6 +498,30 @@ export async function employeesAsOf(tx: Tx, date: string): Promise<EmployeeState
   });
 }
 
+// 고른 사원들의 그 날짜 정보. 권한 범위 밖 사원은 RLS가 걸러 결과에 없다.
+export async function employeesByIds(tx: Tx, ids: string[], date: string) {
+  return withAsOf(tx, date, async () => {
+    const people = [...(await loadEmployeeStates(tx, date, ids)).values()].filter(isEmployed);
+    const orgs = await loadOrgStates(tx, date);
+    await recordView(tx, {
+      action: "view.employee_list",
+      asOf: date,
+      detail: { count: people.length },
+    });
+    return new Map(
+      people.map((p) => [
+        p.employeeId,
+        {
+          name: p.name,
+          empNo: p.empNo,
+          hireDate: p.hireDate,
+          org: (p.primaryOrgId && orgs.get(p.primaryOrgId)?.name) || null,
+        },
+      ]),
+    );
+  });
+}
+
 // 사원의 확정된 이력 전체(정정 대상을 찾을 때 쓴다). 범위는 오늘 기준이다.
 export async function employeeHistory(tx: Tx, employeeId: string) {
   if (!(await guardView(tx, employeeId, "view.employee_history"))) return [];

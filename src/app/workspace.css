@@ -1283,6 +1283,28 @@ html {
 .contract-templates {
   margin-top: 12px;
 }
+.workspace-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.contract-common {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.contract-form + .contract-people {
+  margin: 16px 0;
+}
+/* 200명을 내려도 단추와 미리보기가 멀어지지 않게 한다. */
+.bulk-list {
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+}
+.batch-values td.helpdesk-text {
+  min-width: 180px;
+}
 @media (max-width: 1000px) {
   .contract-preview {
     position: static;

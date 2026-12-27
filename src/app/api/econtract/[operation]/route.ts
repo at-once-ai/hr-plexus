@@ -9,7 +9,10 @@ import {
   ContractSigning,
   ContractTemplates,
   clientOf,
+  contractBatchViews,
   contractViews,
+  notifyBatchEmployees,
+  notifyBatchSigner,
   notifyContract,
 } from "@/modules/econtract";
 import { SubscriptionError } from "@/modules/subscription";
@@ -35,6 +38,9 @@ const fields: Record<string, readonly string[]> = {
   "save-template": ["id", "kind", "expectedRevision", "name", "content"],
   "stop-template": ["id", "expectedRevision"],
   sign: ["id", "expectedRevision", "consent", "signature", "password", "phoneCheck", "code"],
+  "sign-batch": ["id", "digest", "consent", "signature", "password", "phoneCheck", "code"],
+  "recall-batch": ["id", "reason"],
+  "resend-batch": ["id", "party"],
   decline: ["id", "expectedRevision", "reason"],
   resend: ["id"],
   verify: ["hash"],
@@ -42,7 +48,14 @@ const fields: Record<string, readonly string[]> = {
 // 처리한 뒤 다음 사람에게 안내 메일을 보내는 업무
 const NOTIFIES = new Set(["request", "sign", "resend"]);
 // 2단계 인증을 묻지 않는 처리(T2·T3). 회사 서명은 번호를 넣은 지 10분 안인지 따로 확인한다.
-const WITHOUT_SECOND_FACTOR = new Set(["employees", "signers", "sign", "decline", "verify"]);
+const WITHOUT_SECOND_FACTOR = new Set([
+  "employees",
+  "signers",
+  "sign",
+  "sign-batch",
+  "decline",
+  "verify",
+]);
 const inputError = (message: string) => new ContractError("INPUT", message);
 const refuse = (error: string, status: number) =>
   NextResponse.json({ error }, { status, headers: PRIVATE_HEADERS });
@@ -120,6 +133,28 @@ export async function POST(
             },
             clientOf(request.headers),
           );
+        case "sign-batch":
+          return signing.signBatch(
+            tx,
+            live,
+            {
+              id: text("id"),
+              digest: input.digest,
+              consent: input.consent,
+              signature: input.signature,
+              password: text("password"),
+              phoneCheck: input.phoneCheck,
+              code: input.code,
+            },
+            clientOf(request.headers),
+          );
+        case "recall-batch":
+          return signing.recallBatch(tx, text("id"), text("reason"));
+        case "resend-batch":
+          if (!["company", "employee"].includes(text("party")))
+            throw inputError("메일을 받을 사람을 확인하세요.");
+          // 묶음을 볼 수 있는 HR인지 먼저 확인한다.
+          return { id: (await contractBatchViews.get(tx, text("id"))).id };
         case "decline":
           return signing.decline(tx, text("id"), number("expectedRevision"), text("reason"));
         case "resend":
@@ -143,9 +178,21 @@ export async function POST(
     });
     // 틀린 횟수를 커밋한 뒤 거절한다.
     if (result instanceof AuthError) throw result;
+    const run: Parameters<typeof notifyContract>[0] = (fn) => withSession(getDb(), session, fn);
+    // 직원에게 한 명씩 보낸 결과나 회사 서명자에게 보낸 결과를 함께 돌려준다.
+    if (operation === "sign-batch" || (operation === "resend-batch" && input.party === "employee"))
+      return NextResponse.json(
+        { result: { ...(result as object), mails: await notifyBatchEmployees(run, text("id")) } },
+        { headers: PRIVATE_HEADERS },
+      );
+    if (operation === "resend-batch")
+      return NextResponse.json(
+        { result: { mail: await notifyBatchSigner(run, text("id"), { resend: true }) } },
+        { headers: PRIVATE_HEADERS },
+      );
     if (NOTIFIES.has(operation)) {
       // 메일 결과는 업무 결과와 따로 알린다. 실패해도 이미 처리된 업무는 그대로다.
-      const mail = await notifyContract((fn) => withSession(getDb(), session, fn), text("id"), {
+      const mail = await notifyContract(run, text("id"), {
         resend: operation === "resend",
       });
       return NextResponse.json(

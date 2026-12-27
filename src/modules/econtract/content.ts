@@ -253,6 +253,24 @@ export function missingFields(content: Content, filled: Filled): string[] {
     ...(hasMoney(content) && !filled.confirmed ? [CONFIRM] : []),
   ];
 }
+// 일괄 등록에서 고칠 곳을 한 번에 알려 주도록 모든 칸을 확인한다. 초안과 달리 빠진 칸도 문제로 본다.
+export function checkFields(content: Content, raw: Record<string, string>) {
+  const values: Record<string, string> = {};
+  const problems: { name: string; message: string }[] = [];
+  for (const field of fillable(content)) {
+    const { name, required, after } = field;
+    try {
+      values[name] = fieldValue(field, raw[name]);
+      if (required && !values[name]) problems.push({ name, message: "꼭 있어야 하는 내용입니다." });
+    } catch (error) {
+      if (!(error instanceof ContractError)) throw error;
+      problems.push({ name, message: error.message.replace(`${name}: `, "") });
+    }
+    if (after && raw[name] && raw[after] && raw[name] < raw[after])
+      problems.push({ name, message: `${after}보다 앞설 수 없습니다.` });
+  }
+  return { values, problems };
+}
 export const defaults = (content: Content): Filled => ({
   values: Object.fromEntries(fillable(content).map((f) => [f.name, f.value])),
   confirmed: false,
