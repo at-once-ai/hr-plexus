@@ -27,7 +27,8 @@ const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.char
 // 링크 값은 주소의 # 뒤에 두어 서버와 프록시의 접속 기록에 남지 않게 한다.
 export const externalLinkPath = (token: string) => `/sign#token=${token}`;
 
-// 계약 안내. 링크만 넣고 이름·금액·계약 내용은 넣지 않는다(PRD 5.8 U6). 열려면 로그인해야 한다.
+// 계약 안내. 제목과 본문에는 이름·금액·계약 내용을 넣지 않는다(PRD 5.8 U6). 열려면 로그인해야 한다.
+// 완료되면 서명본 PDF를 첨부한다(D1). file이 "too_large"이면 커서 첨부하지 못한 것이다(D2).
 export function contractLinkEmail(
   to: string,
   // batch면 id는 묶음 번호이고 회사 서명자가 한 번에 서명하는 화면으로 연결한다.
@@ -38,6 +39,7 @@ export function contractLinkEmail(
     company: string;
     batch?: boolean;
     link?: string;
+    file?: { name: string; content: Uint8Array } | "too_large";
   },
 ): TransactionalEmail {
   const config = emailDeliveryConfig();
@@ -52,6 +54,14 @@ export function contractLinkEmail(
   const company = input.company.replace(/\p{Cc}/gu, " ").trim();
   const done = input.kind === "completed";
   const subject = `[${company}] ${done ? "계약이 완료됐습니다" : "서명할 계약이 있습니다"} (시험용)`;
+  const file = typeof input.file === "object" ? input.file : null;
+  const attached = !done
+    ? ""
+    : file
+      ? " 서명본 PDF를 첨부했습니다. 개인정보와 계약 내용이 들어 있으니 안전하게 보관하세요."
+      : input.file === "too_large"
+        ? " 파일이 커서 첨부하지 못했습니다. 링크에서 꼭 내려받아 보관하세요."
+        : "";
   const lead = input.link
     ? done
       ? "두 사람이 모두 서명했습니다. 아래 링크에서 본인 확인을 하면 30일 동안 완료된 계약서를 내려받을 수 있습니다."
@@ -63,7 +73,13 @@ export function contractLinkEmail(
         : "서명할 차례입니다. 로그인해 계약서를 확인하고 서명하거나 거절하세요.";
   const note =
     "시험용 안내이며 법적 효력이 없습니다. 요청한 기억이 없으면 계약을 보낸 회사에 확인하세요.";
-  const text = `${company}\n\n${lead}\n${link}\n\n${note}`;
-  const html = `<!doctype html><html lang="ko"><body><main><h1>${escapeHtml(company)}</h1><p>${lead}</p><p><a href="${escapeHtml(link)}">계약서 열기</a></p><p>${note}</p></main></body></html>`;
-  return { to, subject, text, html };
+  const text = `${company}\n\n${lead}${attached}\n${link}\n\n${note}`;
+  const html = `<!doctype html><html lang="ko"><body><main><h1>${escapeHtml(company)}</h1><p>${lead}${attached}</p><p><a href="${escapeHtml(link)}">계약서 열기</a></p><p>${note}</p></main></body></html>`;
+  return {
+    to,
+    subject,
+    text,
+    html,
+    ...(file && { attachments: [{ ...file, type: "application/pdf" as const }] }),
+  };
 }

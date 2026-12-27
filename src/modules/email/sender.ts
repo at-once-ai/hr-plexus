@@ -6,6 +6,7 @@ export type TransactionalEmail = {
   subject: string;
   text: string;
   html: string;
+  attachments?: { name: string; type: "application/pdf"; content: Uint8Array }[];
 };
 
 export type EmailSender = (message: TransactionalEmail) => Promise<"sent" | "mocked">;
@@ -34,6 +35,11 @@ export const sendEmail: EmailSender = async (message) => {
             Text: { Data: message.text, Charset: "UTF-8" },
             Html: { Data: message.html, Charset: "UTF-8" },
           },
+          Attachments: message.attachments?.map(({ name, type, content }) => ({
+            FileName: name,
+            ContentType: type,
+            RawContent: content,
+          })),
         },
       },
     }),

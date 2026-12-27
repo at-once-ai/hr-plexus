@@ -18,6 +18,7 @@ import type { ContractStatus, ReceivedContract } from "./client";
 import { type Envelope, seal, unseal } from "./crypto";
 import { ContractDocuments } from "./documents";
 import { pageView } from "./drafts";
+import { parseEmail } from "./external-party";
 import { closureAddress, hashOf, type SignatureRecord, signatureAddress } from "./records";
 import { contractClosures, contractRequests, contractSignatures } from "./schema";
 import { type Party, parseReason, parseSignature, type Signature } from "./signature";
@@ -226,12 +227,18 @@ export class ContractSigning {
     input: {
       id: string;
       expectedRevision: number;
+      // 서명본을 받을 메일. 직원만 정한다(D3).
+      deliverTo?: unknown;
     } & SignInput,
     client: Client,
   ): Promise<AuthError | { id: string; completed: boolean }> {
     return this.finish(tx, input, async ({ contract: { party }, name }) => {
+      const chosen = party === "employee" && (input.deliverTo ?? null) !== null;
+      const deliverTo = chosen ? { deliverTo: parseEmail(input.deliverTo) } : {};
       const signature = await this.confirm(tx, session, party, name, input);
-      return "type" in signature ? signed(party, name, signature, client) : signature;
+      return "type" in signature
+        ? { ...signed(party, name, signature, client), ...deliverTo }
+        : signature;
     });
   }
 

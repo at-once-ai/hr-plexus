@@ -14,14 +14,17 @@ import { contractLinkEmail, externalLinkPath } from "@/modules/email/templates";
 import { requireSubscribed } from "@/modules/subscription";
 import { isWaiting } from "./client";
 import { type Envelope, unseal } from "./crypto";
-import { contractBatchDeliveries, contractDeliveries } from "./schema";
+import { ContractDocuments, sha256 } from "./documents";
+import { type SignatureRecord, signatureAddress } from "./records";
+import { contractBatchDeliveries, contractDeliveries, contractSignatures } from "./schema";
 import type { Party } from "./signature";
 import type { Snapshot } from "./snapshot";
 import { ContractError, UUID } from "./terms";
-import { contractViews } from "./views";
+import { companyTime, contractViews } from "./views";
 
 type Run = <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>;
-export type MailStatus = "mocked" | "sent" | "failed";
+// unreachable: 직원의 계정을 쓸 수 없고 따로 정한 메일도 없어 보낼 곳이 없다.
+export type MailStatus = "mocked" | "sent" | "failed" | "unreachable";
 type Target = {
   revision: number;
   kind: "turn" | "completed";
@@ -30,6 +33,8 @@ type Target = {
   company: string;
   // 외부인의 이메일이 든 계약 내용
   sealed: Envelope | null;
+  // 계정을 쓸 수 있는지
+  active: boolean;
 };
 type Attempt = Target & { attempt: string; link?: string };
 // 외부인에게 보낼 때마다 링크를 새로 만든다. 앞 링크는 못 쓴다(X4). 값은 여기서만 알고 저장하지 않는다.
@@ -40,17 +45,50 @@ async function issueLink(tx: Tx, id: string) {
   );
   return (saved.rows[0] as { ok: boolean }).ok ? link : null;
 }
+async function tenantOf(tx: Tx) {
+  const result = await tx.execute(sql`select app_tenant_id() as tenant`);
+  return (result.rows[0] as { tenant: string }).tenant;
+}
 async function externalEmail(
   tx: Tx,
   id: string,
   { sealed, revision }: Target,
   keys: () => RecordKeys,
 ) {
-  const result = await tx.execute(sql`select app_tenant_id() as tenant`);
-  const { tenant } = result.rows[0] as { tenant: string };
-  const address = { tenant, document: id, revision };
+  const address = { tenant: await tenantOf(tx), document: id, revision };
   return unseal<Snapshot>(sealed as Envelope, address, keys()).external?.email ?? "";
 }
+// 직원이 서명할 때 정한 메일(D3). 당사자는 받은 서명 함수로, HR은 표로 읽는다. 정하지 않았으면 로그인 메일이다.
+// 계정을 쓸 수 없으면 로그인 메일은 다른 사람이 넘겨받았을 수 있어 따로 정한 메일로만 보낸다.
+async function chosenEmail(
+  tx: Tx,
+  id: string,
+  { email, revision, active }: Target,
+  keys: () => RecordKeys,
+) {
+  const received = await tx.execute(
+    sql`select sealed from app_econtract_received_signatures(${id}::uuid) where party = 'employee'`,
+  );
+  const [stored] = received.rows.length
+    ? (received.rows as { sealed: Envelope }[])
+    : await tx
+        .select({ sealed: contractSignatures.sealed })
+        .from(contractSignatures)
+        .where(
+          and(
+            eq(contractSignatures.documentId, id),
+            eq(contractSignatures.revision, revision),
+            eq(contractSignatures.party, "employee"),
+          ),
+        );
+  if (!stored) throw new Error("직원의 서명을 찾을 수 없음");
+  const address = signatureAddress(await tenantOf(tx), id, "employee", revision);
+  const { deliverTo } = unseal<SignatureRecord>(stored.sealed, address, keys());
+  if (!active) return deliverTo && deliverTo !== email ? deliverTo : null;
+  return deliverTo ?? email;
+}
+// 받는 쪽 메일이 거절하지 않을 크기(D2)
+export const MAIL_FILE_MAX = 10 * 1024 * 1024;
 const RESEND_SECONDS = 60;
 
 // HR이 다시 보내도 되는 상태인지. 여러 번 누르거나 두 사람이 함께 눌러도 한 번만 보낸다.
@@ -103,22 +141,30 @@ async function reserve(
   id: string,
   resend: boolean,
   keys: () => RecordKeys,
-): Promise<Attempt[]> {
+): Promise<{ attempts: Attempt[]; unreachable: boolean }> {
   await lockTimeline(tx);
   if (resend) await requireResendable(tx, id);
   const result = await tx.execute(
-    sql`select revision, kind, party, email, company, sealed from app_econtract_mail_targets(${id}::uuid) order by party`,
+    sql`select revision, kind, party, email, company, sealed, active from app_econtract_mail_targets(${id}::uuid) order by party`,
   );
   const found = result.rows as Target[];
   const attempts: Attempt[] = [];
+  let unreachable = false;
   for (const target of resend ? await onlyFailed(tx, id, found) : found) {
+    const own = target.kind === "completed" && target.party === "employee" && !target.sealed;
+    // 주소를 풀지 못하면 빈 값으로 두어 그 사람만 실패로 남긴다.
+    const chosen = own ? await chosenEmail(tx, id, target, keys).catch(() => "") : target.email;
+    if (own && chosen === null) {
+      unreachable = true;
+      continue;
+    }
     const attempt = randomUUID();
     const { revision, kind, party } = target;
     const saved = await tx.execute(
       sql`select app_econtract_start_delivery(${attempt}::uuid, ${id}::uuid, ${revision}::integer, ${kind}, ${party}) as ok`,
     );
     if (!(saved.rows[0] as { ok: boolean }).ok) continue;
-    if (!target.sealed) attempts.push({ ...target, attempt });
+    if (!target.sealed) attempts.push({ ...target, attempt, email: chosen ?? "" });
     else {
       const link = await issueLink(tx, id);
       const email = await externalEmail(tx, id, target, keys);
@@ -126,10 +172,28 @@ async function reserve(
       attempts.push({ ...target, attempt, email, link });
     }
   }
-  return attempts;
+  return { attempts, unreachable };
 }
 
-// 지금 차례인 사람이나 완료된 두 사람에게 링크만 보낸다(U6).
+// 받는 사람을 표시한 사본을 만들고, 보내기 전에 해시를 남긴다.
+async function attach(
+  run: Run,
+  documents: ContractDocuments,
+  { attempt, email }: Attempt,
+  file: { number: string; pdf: Uint8Array; at: string },
+) {
+  const copy = await documents.copy(file.pdf, { email, at: file.at, mailed: true });
+  const fits = copy.length <= MAIL_FILE_MAX;
+  const saved = await run((tx) =>
+    tx.execute(
+      sql`select app_econtract_attach_delivery(${attempt}::uuid, ${fits ? sha256(copy) : null}) as ok`,
+    ),
+  );
+  if (!(saved.rows[0] as { ok: boolean }).ok) throw new Error("첨부 기록을 남길 수 없음");
+  return fits ? { name: `${file.number}.pdf`, content: copy } : ("too_large" as const);
+}
+
+// 지금 차례인 사람에게는 링크를, 완료되면 두 사람에게 서명본 PDF와 링크를 보낸다(U6·D1).
 // 업무를 커밋한 뒤에 부른다. 메일이 실패해도 서명은 그대로이며 HR이 다시 보낸다.
 export async function notifyContract(
   run: Run,
@@ -141,12 +205,27 @@ export async function notifyContract(
   }: { resend?: boolean; sender?: EmailSender; keys?: () => RecordKeys } = {},
 ): Promise<MailStatus | null> {
   try {
-    const attempts = await run((tx) => reserve(tx, id, resend, keys));
+    const { attempts, unreachable } = await run((tx) => reserve(tx, id, resend, keys));
+    const documents = new ContractDocuments(keys);
+    // 서명본을 읽지 못하면 링크만 보내지 않고 실패로 남겨 HR이 다시 보내게 한다.
+    const signed = attempts.some((a) => a.kind === "completed")
+      ? await run(async (tx) => ({
+          ...(await documents.original(tx, id)),
+          at: await companyTime(tx),
+        })).catch(() => null)
+      : null;
     const results: MailStatus[] = [];
-    for (const { attempt, email, revision, kind, party, company, link } of attempts) {
+    for (const target of attempts) {
+      const { attempt, email, revision, kind, party, company, link } = target;
       let status: MailStatus = "failed";
+      let file: Awaited<ReturnType<typeof attach>> | undefined;
       try {
-        status = await sender(contractLinkEmail(email, { id, kind, company, link }));
+        if (!email) throw new Error("받을 메일을 읽을 수 없음");
+        if (kind === "completed") {
+          if (!signed) throw new Error("서명본을 읽을 수 없음");
+          file = await attach(run, documents, target, signed);
+        }
+        status = await sender(contractLinkEmail(email, { id, kind, company, link, file }));
       } catch {
         // 주소나 공급자 응답을 로그에 남기지 않는다. 실패로 기록해 HR 화면에 표시한다.
       }
@@ -157,12 +236,18 @@ export async function notifyContract(
           action: "econtract.notify",
           targetType: "econtract",
           targetId: id,
-          detail: { revision, kind, party, status },
+          detail: {
+            revision,
+            kind,
+            party,
+            status,
+            ...(file && { attached: file !== "too_large" }),
+          },
         });
       });
     }
-    if (!results.length) return null;
-    return results.includes("failed") ? "failed" : results[0];
+    if (results.includes("failed")) return "failed";
+    return unreachable ? "unreachable" : (results[0] ?? null);
   } catch (error) {
     if (resend && error instanceof ContractError) throw error;
     console.error("전자계약 메일 처리에 실패했습니다.");

@@ -65,8 +65,10 @@ export default async function ExternalContractPage() {
       {data.status === "completed" && (
         <>
           <p className="alert success">
-            <strong>두 사람이 모두 서명했습니다.</strong> 완료된 계약은 바꿀 수 없습니다. 메일의
-            링크로 {DOWNLOAD_DAYS}일 동안 다시 받을 수 있으니 지금 내려받아 보관하세요.
+            <strong>두 사람이 모두 서명했습니다.</strong> 완료된 계약은 바꿀 수 없습니다. 서명본
+            PDF를 메일로 보냅니다(지금은 시험용이라 실제로 보내지 않습니다). 메일이 오지 않거나
+            링크만 올 수 있고, 메일의 링크로 {DOWNLOAD_DAYS}일 동안 다시 받을 수 있으니 지금
+            내려받아 보관하세요.
           </p>
           <ExternalDocument id={data.id} number={data.document?.number ?? null} />
         </>
@@ -131,6 +133,7 @@ export default async function ExternalContractPage() {
           party="employee"
           name={data.name}
           recentFor={null}
+          email={external?.email}
           signable={identity && data.signersOk}
           external
         />

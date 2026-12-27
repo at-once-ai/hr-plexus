@@ -351,6 +351,13 @@
       "when": 1798050000000,
       "tag": "0049_econtract_uploads",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798136400000,
+      "tag": "0050_econtract_mailed_copy",
+      "breakpoints": true
     }
   ]
 }

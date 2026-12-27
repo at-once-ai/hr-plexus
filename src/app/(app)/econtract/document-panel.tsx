@@ -78,6 +78,7 @@ type Match = {
   role: "hr" | "company" | "employee";
   copiedAt: string | null;
   copiedBy: string | null;
+  mailed: boolean;
 } | null;
 
 // 가진 PDF가 앱의 문서와 같은지 확인한다. 해시만 보내고 파일은 보내지 않는다.
@@ -117,7 +118,9 @@ export function VerifyPdf() {
           <p className="alert success">
             <strong>앱의 문서와 같습니다.</strong> 문서번호 {match.number}
             {match.copiedAt &&
-              ` · ${match.copiedAt}에${match.copiedBy ? ` ${match.copiedBy}이(가)` : ""} 내려받은 파일`}{" "}
+              (match.mailed
+                ? ` · ${match.copiedAt}에${match.copiedBy ? ` ${match.copiedBy}에게` : ""} 메일로 보내려고 만든 파일`
+                : ` · ${match.copiedAt}에${match.copiedBy ? ` ${match.copiedBy}이(가)` : ""} 내려받은 파일`)}{" "}
             <a
               href={
                 match.role === "hr" ? `/econtract/${match.id}` : `/econtract/received/${match.id}`

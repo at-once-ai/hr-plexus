@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { PDFDocument } from "pdf-lib";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import type { Tx } from "@/db/client";
@@ -14,6 +14,7 @@ import { syntheticContent } from "@/test/econtract-fixture";
 import { setupSigning } from "@/test/signing-fixture";
 import { ContractDocuments, notifyContract } from ".";
 import { BUILTIN } from "./builtin";
+import { MAIL_FILE_MAX } from "./mail";
 import { contractPdf, maskIp, requirePrintable } from "./pdf";
 import {
   contractDeliveries,
@@ -44,7 +45,8 @@ async function fresh(complete = true) {
     exec.run((tx, s) =>
       c.signing.sign(tx, s, c.input(id, { signature: DRAWN, code: code() }), c.client),
     );
-  const employee = () => member.run((tx, s) => c.signing.sign(tx, s, c.input(id), c.client));
+  const employee = (over: object = {}) =>
+    member.run((tx, s) => c.signing.sign(tx, s, c.input(id, { ...over }), c.client));
   if (complete) {
     await company();
     await employee();
@@ -227,12 +229,13 @@ it("완료 문서에 넣을 수 없는 글자는 서명 전에 요청 단계에�
   });
 });
 
-it("차례와 완료를 링크만 넣어 알리고, 실패를 남기며 HR이 다시 보낸다", async () => {
+it("차례에는 링크를, 완료되면 서명본 PDF를 보내고, 실패를 남기며 HR이 다시 보낸다", async () => {
   const c = await fresh(false);
   const sent: TransactionalEmail[] = [];
   const notify = (user: Parameters<typeof c.as>[0], fail: string | null = null, resend = false) =>
     notifyContract((fn) => c.as(user, fn), c.id, {
       resend,
+      keys: () => c.contractKeys,
       sender: async (message) => {
         if (message.to === fail) throw new Error("합성 전송 실패");
         sent.push(message);
@@ -247,7 +250,22 @@ it("차례와 완료를 링크만 넣어 알리고, 실패를 남기며 HR이 �
   expect(await notify("a1")).toBe("mocked");
   const [exec, a1] = [c.email("exec"), c.email("a1")];
   expect(sent.map((m) => m.to)).toEqual([exec, a1, exec, a1]);
-  const all = JSON.stringify(sent);
+  // 서명 차례에는 첨부하지 않고, 완료되면 받는 사람을 표시한 사본을 각각 첨부한다.
+  expect(sent.map((m) => m.attachments?.length ?? 0)).toEqual([0, 0, 1, 1]);
+  const copies = sent.slice(2).map((m) => m.attachments?.[0]);
+  const [{ number }] = await c.stored();
+  expect(copies.map((f) => [f?.name, f?.type])).toEqual(
+    Array(2).fill([`${number}.pdf`, "application/pdf"]),
+  );
+  const hashes = copies.map((f) => sha(f?.content ?? Buffer.alloc(0)));
+  expect(hashes[0]).not.toBe(hashes[1]);
+  const verify = (user: Parameters<typeof c.as>[0], hash: string) =>
+    c.as(user, (tx) => c.documents.verify(tx, hash));
+  expect(await verify("a1", hashes[1])).toMatchObject({ mailed: true, copiedBy: "계약 상대방" });
+  expect(await verify("exec", hashes[1])).toMatchObject({ mailed: true, copiedBy: null });
+  expect(await verify("hrAll", hashes[0])).toMatchObject({ mailed: true, copiedBy: "회사 서명자" });
+  expect(await verify("m2", hashes[0])).toBeNull();
+  const all = JSON.stringify(sent.map(({ attachments: _, ...text }) => text));
   for (const secret of ["나영업", "차대표", "3000000", "3,000,000", "합성 사업장"])
     expect(all).not.toContain(secret);
   expect(all).toContain(`/econtract/received/${c.id}`);
@@ -255,12 +273,12 @@ it("차례와 완료를 링크만 넣어 알리고, 실패를 남기며 HR이 �
     .select()
     .from(contractDeliveries)
     .where(eq(contractDeliveries.documentId, c.id));
-  expect(rows.map((r) => `${r.kind}:${r.party}:${r.status}`).sort()).toEqual([
-    "completed:company:mocked",
-    "completed:employee:mocked",
-    "turn:company:mocked",
-    "turn:employee:failed",
-    "turn:employee:mocked",
+  expect(rows.map((r) => `${r.kind}:${r.party}:${r.status}:${r.attachment}`).sort()).toEqual([
+    "completed:company:mocked:attached",
+    "completed:employee:mocked:attached",
+    "turn:company:mocked:null",
+    "turn:employee:failed:null",
+    "turn:employee:mocked:null",
   ]);
   // 당사자가 아니면 받을 사람도 알 수 없다.
   expect(await notify("m2")).toBeNull();
@@ -278,6 +296,182 @@ it("차례와 완료를 링크만 넣어 알리고, 실패를 남기며 HR이 �
   sent.length = 0;
   expect(await notify("hrAll", null, true)).toBe("mocked");
   expect(sent.map((m) => m.to)).toEqual([exec]);
+});
+
+it("직원이 정한 메일로 서명본을 보내고, 주소는 담당 HR에게만 보인다", async () => {
+  const c = await fresh(false);
+  await c.company();
+  for (const deliverTo of [
+    "",
+    "a@b..test",
+    "a@b.test.",
+    "a\u202e@b.test",
+    "=?utf-8?q?a?=@b.test",
+    "주소아님",
+    "a@b.test\r\nBcc: x@y.test",
+    "a@b.test,c@d.test",
+    1,
+  ])
+    await expect(c.employee({ deliverTo }), String(deliverTo)).rejects.toMatchObject({
+      code: "INPUT",
+    });
+  await c.employee({ deliverTo: " private@synthetic.test " });
+  const sent: TransactionalEmail[] = [];
+  const send = (user: Parameters<typeof c.as>[0], resend = false) =>
+    notifyContract((fn) => c.as(user, fn), c.id, {
+      resend,
+      keys: () => c.contractKeys,
+      sender: async (message) => {
+        sent.push(message);
+        return "mocked";
+      },
+    });
+  await send("a1");
+  await t.db.execute(
+    sql`update econtract_deliveries set attempted_at = attempted_at - interval '2 minutes'`,
+  );
+  await send("hrAll", true);
+  const to = [c.email("exec"), "private@synthetic.test"];
+  expect(sent.map((m) => m.to)).toEqual([...to, ...to]);
+  const [round] = await c.as("hrAll", (tx) => c.signing.rounds(tx, c.id));
+  expect(round.signatures.map((s) => s.deliverTo)).toEqual([undefined, "private@synthetic.test"]);
+  expect(JSON.stringify(await c.as("exec", (tx) => c.signing.get(tx, c.id)))).not.toContain(
+    "private@",
+  );
+  const saved = await t.db
+    .select()
+    .from(contractSignatures)
+    .where(eq(contractSignatures.documentId, c.id));
+  expect(JSON.stringify(saved)).not.toContain("private@");
+  const logs = await t.db.select().from(auditLogs).where(eq(auditLogs.targetId, c.id));
+  expect(JSON.stringify(logs)).not.toContain("private@");
+  const notice = logs.filter((l) => l.action === "econtract.notify").at(-1);
+  expect(notice?.detail).toMatchObject({ kind: "completed", attached: true });
+});
+
+it("계정이 중지된 직원은 따로 정한 메일로만 보내고, 없으면 보낼 수 없다고 알린다", async () => {
+  for (const deliverTo of ["private@synthetic.test", null, "login"]) {
+    const c = await fresh(false);
+    const login = c.email("a1");
+    await c.company();
+    await c.employee({ deliverTo: deliverTo === "login" ? login : deliverTo });
+    const sent: string[] = [];
+    const send = (user: Parameters<typeof c.as>[0], resend: boolean, fail = "") =>
+      notifyContract((fn) => c.as(user, fn), c.id, {
+        resend,
+        keys: () => c.contractKeys,
+        sender: async (message) => {
+          if (message.to === fail) throw new Error("합성 전송 실패");
+          sent.push(message.to);
+          return "mocked";
+        },
+      });
+    const personal = deliverTo === "private@synthetic.test";
+    expect(await send("a1", false, personal ? "private@synthetic.test" : login)).toBe("failed");
+    await c.as("admin", (tx) => disableUser(tx, c.users.a1));
+    await t.db.execute(
+      sql`update econtract_deliveries set attempted_at = attempted_at - interval '2 minutes'`,
+    );
+    sent.length = 0;
+    // 이미 받은 회사 서명자에게 또 보내지 않는다.
+    expect(await send("hrAll", true)).toBe(personal ? "mocked" : "unreachable");
+    expect(sent).toEqual(personal ? ["private@synthetic.test"] : []);
+  }
+});
+
+it("직원의 메일을 풀지 못하면 그 사람만 실패로 남긴다", async () => {
+  const c = await fresh();
+  const other = await fresh();
+  const [sealed] = await t.db
+    .select()
+    .from(contractSignatures)
+    .where(eq(contractSignatures.documentId, other.id));
+  await t.db
+    .update(contractSignatures)
+    .set({ sealed: sealed.sealed })
+    .where(and(eq(contractSignatures.documentId, c.id), eq(contractSignatures.party, "employee")));
+  expect(
+    await notifyContract((fn) => c.as("a1", fn), c.id, {
+      keys: () => c.contractKeys,
+      sender: async () => "mocked",
+    }),
+  ).toBe("failed");
+  const rows = await t.db
+    .select()
+    .from(contractDeliveries)
+    .where(eq(contractDeliveries.documentId, c.id));
+  expect(rows.map((r) => `${r.party}:${r.status}`).sort()).toEqual([
+    "company:mocked",
+    "employee:failed",
+  ]);
+});
+
+it("서명본을 읽지 못하면 링크만 보내지 않고 실패로 남긴다", async () => {
+  const c = await fresh();
+  await t.db.execute(
+    sql`update econtract_documents set pdf_hash = repeat('0', 64) where document_id = ${c.id}`,
+  );
+  const sender = vi.fn();
+  expect(
+    await notifyContract((fn) => c.as("a1", fn), c.id, { keys: () => c.contractKeys, sender }),
+  ).toBe("failed");
+  expect(sender).not.toHaveBeenCalled();
+  const rows = await t.db
+    .select()
+    .from(contractDeliveries)
+    .where(eq(contractDeliveries.documentId, c.id));
+  expect(rows.map((r) => [r.status, r.attachment])).toEqual([
+    ["failed", null],
+    ["failed", null],
+  ]);
+});
+
+it("큰 서명본은 첨부하지 않고 링크만 보내며, 첨부 기록은 자기 시도에만 한 번 남긴다", async () => {
+  const c = await fresh();
+  const big = vi
+    .spyOn(ContractDocuments.prototype, "copy")
+    .mockResolvedValue(Buffer.alloc(MAIL_FILE_MAX + 1));
+  const sent: TransactionalEmail[] = [];
+  const result = await notifyContract((fn) => c.as("a1", fn), c.id, {
+    keys: () => c.contractKeys,
+    sender: async (message) => {
+      sent.push(message);
+      return "mocked";
+    },
+  });
+  big.mockRestore();
+  expect(result).toBe("mocked");
+  expect(sent.map((m) => [m.attachments, m.text.includes("첨부하지 못했습니다")])).toEqual([
+    [undefined, true],
+    [undefined, true],
+  ]);
+  const rows = await t.db
+    .select()
+    .from(contractDeliveries)
+    .where(eq(contractDeliveries.documentId, c.id));
+  expect(rows.map((r) => [r.attachment, r.copyHash])).toEqual(Array(2).fill(["too_large", null]));
+  // 끝난 시도, 남의 시도, 서명 차례 안내에는 첨부 기록을 남길 수 없다.
+  const attempt = crypto.randomUUID();
+  const attach = (user: Parameters<typeof c.as>[0], id: string) =>
+    c.as(user, async (tx) => {
+      const { rows } = await tx.execute(
+        sql`select app_econtract_attach_delivery(${id}::uuid, ${"a".repeat(64)}) as ok`,
+      );
+      return rows[0].ok;
+    });
+  expect(await attach("a1", rows[0].id)).toBe(false);
+  await c.as("a1", (tx) =>
+    tx.execute(
+      sql`select app_econtract_start_delivery(${attempt}::uuid, ${c.id}::uuid, 1, 'completed', 'employee')`,
+    ),
+  );
+  for (const user of ["exec", "hrAll", "m2"] as const)
+    expect(await attach(user, attempt)).toBe(false);
+  expect(await attach("a1", attempt)).toBe(true);
+  expect(await attach("a1", attempt)).toBe(false);
+  await expect(
+    c.as("hrAll", (tx) => tx.update(contractDeliveries).set({ copyHash: null })),
+  ).rejects.toThrow();
 });
 
 it("실제 메일이 켜져 있어도 시험용 계약 메일은 만들지 않는다", () => {

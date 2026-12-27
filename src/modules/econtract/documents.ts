@@ -14,7 +14,7 @@ import { ContractError, UUID } from "./terms";
 import { loadPage } from "./upload-pages";
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+export const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const unavailable = () =>
   new ContractError("NOT_FOUND", "완료 문서를 찾을 수 없거나 볼 권한이 없습니다.");
 const broken = () =>
@@ -151,8 +151,9 @@ export class ContractDocuments {
   }
 
   // 받은 사람 표시가 들어간 사본을 만든다. 시간이 걸리므로 DB 잠금 밖에서 부른다.
-  copy(original: Uint8Array, viewer: { email: string; at: string }) {
-    return stampCopy(original, `내려받은 사람 ${viewer.email} · ${viewer.at} (회사 시간)`);
+  copy(original: Uint8Array, viewer: { email: string; at: string; mailed?: boolean }) {
+    const how = viewer.mailed ? "메일로 받은 사람" : "내려받은 사람";
+    return stampCopy(original, `${how} ${viewer.email} · ${viewer.at} (회사 시간)`);
   }
 
   // 사본을 내주기 직전에 권한을 다시 확인하고 해시와 함께 남긴다.
@@ -190,7 +191,7 @@ export class ContractDocuments {
     if (typeof hash !== "string" || !/^[0-9a-f]{64}$/.test(hash))
       throw new ContractError("INPUT", "PDF 파일을 다시 고르세요.");
     const result = await tx.execute(
-      sql`select document_id as id, number, role, copied_at as "copiedAt", copied_by as "copiedBy"
+      sql`select document_id as id, number, role, copied_at as "copiedAt", copied_by as "copiedBy", mailed
         from app_econtract_verify(${hash})`,
     );
     return (
@@ -201,6 +202,7 @@ export class ContractDocuments {
             role: DocumentInfo["role"];
             copiedAt: string | null;
             copiedBy: string | null;
+            mailed: boolean;
           }
         | undefined) ?? null
     );
@@ -237,14 +239,17 @@ export class ContractDocuments {
             ).reason
           : null,
       })),
-      deliveries: deliveries.map(({ id, revision, kind, party, status, attemptedAt }) => ({
-        id,
-        revision,
-        kind,
-        party,
-        status,
-        at: attemptedAt,
-      })),
+      deliveries: deliveries.map(
+        ({ id, revision, kind, party, status, attachment, attemptedAt }) => ({
+          id,
+          revision,
+          kind,
+          party,
+          status,
+          attachment,
+          at: attemptedAt,
+        }),
+      ),
     };
   }
 }
