@@ -35,6 +35,15 @@ const fields: Record<string, readonly string[]> = {
   ],
   revise: ["id", "expectedRevision", "content", "body", "external"],
   "test-link": ["id"],
+  "revise-upload": [
+    "id",
+    "expectedRevision",
+    "title",
+    "signerTitle",
+    "external",
+    "marks",
+    "confirmed",
+  ],
   cancel: ["id", "expectedRevision"],
   request: ["id", "expectedRevision", "days"],
   recall: ["id", "expectedRevision", "reason"],
@@ -116,6 +125,14 @@ export async function POST(
             input.body,
             input.external,
           );
+        case "revise-upload":
+          return drafts.reviseUpload(tx, text("id"), number("expectedRevision"), {
+            title: input.title,
+            signerTitle: input.signerTitle,
+            external: input.external,
+            marks: input.marks,
+            confirmed: input.confirmed,
+          });
         case "test-link":
           return testLink(tx, text("id"));
         case "cancel":

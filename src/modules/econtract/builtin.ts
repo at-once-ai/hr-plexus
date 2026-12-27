@@ -202,6 +202,8 @@ const OUTSOURCING: Content = {
 };
 
 export const BUILTIN: Record<Kind, Content> = {
+  // 올린 PDF에는 본문이 없다.
+  "business-upload": { clauses: [], fields: [] },
   freelance: {
     clauses: [
       {

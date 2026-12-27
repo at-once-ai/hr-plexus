@@ -56,6 +56,13 @@ export async function NewContractView({
         </div>
         <a href={base}>계약 목록</a>
       </div>
+      {area === "business" && (
+        <p>
+          <a className="btn secondary" href={`${base}/upload`}>
+            가지고 있는 PDF 올려서 쓰기
+          </a>
+        </p>
+      )}
       <TemplateList
         area={area}
         rows={data.list}

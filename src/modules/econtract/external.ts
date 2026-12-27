@@ -3,9 +3,11 @@ import { econtractKeys, type RecordKeys } from "@/config/env";
 import type { Db, Tx } from "@/db/client";
 import { lockTimeline } from "@/db/timeline-lock";
 import { hashToken, newSessionToken, recordAudit, withContext } from "@/modules/auth";
+import { getTenant } from "@/modules/core-hr";
 import type { EmailSender } from "@/modules/email/sender";
 import { type Envelope, unseal } from "./crypto";
 import { ContractDocuments } from "./documents";
+import { pageView } from "./drafts";
 import { IDENTITY_TRIES, LINK_MINUTES, sameIdentity } from "./external-party";
 import { notifyContract } from "./mail";
 import { type Client, ContractSigning, identityAvailable } from "./signing";
@@ -170,8 +172,22 @@ export class ContractExternal {
         ...contract,
         document: await new ContractDocuments(this.keys).info(tx, id),
         at: await companyTime(tx),
+        timezone: (await getTenant(tx)).timezone,
       };
     });
+  }
+
+  // 올린 계약서의 한 쪽. 다른 계약의 화면이면 주지 않는다.
+  page(session: unknown, shown: unknown, page: number) {
+    return this.as(
+      session,
+      async (tx, { id }) => {
+        const { image, revision } = await new ContractSigning(this.keys).page(tx, id, page);
+        await recordAudit(tx, pageView(id, revision, page));
+        return image;
+      },
+      { shown: String(shown) },
+    );
   }
 
   async sign(

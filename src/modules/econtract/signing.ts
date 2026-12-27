@@ -17,11 +17,13 @@ import { requireSubscribed } from "@/modules/subscription";
 import type { ContractStatus, ReceivedContract } from "./client";
 import { type Envelope, seal, unseal } from "./crypto";
 import { ContractDocuments } from "./documents";
+import { pageView } from "./drafts";
 import { closureAddress, hashOf, type SignatureRecord, signatureAddress } from "./records";
 import { contractClosures, contractRequests, contractSignatures } from "./schema";
 import { type Party, parseReason, parseSignature, type Signature } from "./signature";
 import { counterpartName, readSnapshot, type Snapshot } from "./snapshot";
 import { ContractError, expectedRevision, NOTICE, UUID } from "./terms";
+import { loadPage } from "./upload-pages";
 
 // 휴대폰 본인인증을 쓸 수 있는지. 지금은 시험용뿐이라 운영에서는 항상 거짓이다.
 // 설정이 틀리면 서명만 막고 열람과 거절은 그대로 둔다.
@@ -207,6 +209,14 @@ export class ContractSigning {
         signedAt,
       })),
     };
+  }
+
+  // 받은 사람이 보는 한 쪽. 외부인은 계정이 없어 기록을 부르는 쪽이 남긴다.
+  async page(tx: Tx, id: string, page: number) {
+    const { tenant, contract, snapshot } = await this.open(tx, id);
+    const image = await loadPage(tx, this.keys(), tenant, contract.id, snapshot.upload, page);
+    await recordView(tx, pageView(contract.id, contract.revision, page));
+    return { image, revision: contract.revision };
   }
 
   // 인증 실패는 AuthError로 돌려준다. 실패 횟수가 남도록 부르는 쪽이 커밋한 뒤 던진다.

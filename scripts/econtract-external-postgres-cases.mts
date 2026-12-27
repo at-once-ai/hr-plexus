@@ -5,7 +5,9 @@ import { contractAccess, contractViews } from "@/modules/econtract";
 import { BUILTIN, BUILTIN_REVISION } from "@/modules/econtract/builtin";
 import { defaults } from "@/modules/econtract/content";
 import { contractDrafts, contractSignatures } from "@/modules/econtract/schema";
-import { setupExternal, tokenOf } from "@/test/external-fixture";
+import { convertPdf } from "@/modules/econtract/upload-pages";
+import { PERSON, setupExternal, tokenOf } from "@/test/external-fixture";
+import { MARKS, syntheticPdf } from "@/test/pdf-fixture";
 
 // 외부인은 자기 연결을 열어 처리하므로 여러 연결에서 동시에 불러 결과를 확인한다.
 export async function econtractExternalPostgresCases(db: Db) {
@@ -129,4 +131,57 @@ export async function econtractExternalPostgresCases(db: Db) {
     ),
   );
   console.log("전자계약 PG21 업무 계약 구역 분리·권한 주기/거두기 경합·직접SQL 거부 통과");
+
+  // 올린 PDF: 파일 교체와 칸 저장이 겹쳐도 한 판만 남고, 요청한 뒤에는 쪽을 더할 수 없다.
+  if (!level) await c.as("admin", (tx) => contractAccess.grant(tx, c.users.lead1, "author"));
+  const file = await convertPdf(await syntheticPdf(2), { tenant: "t", user: "u" });
+  const info = { title: "합성 거래 계약", signerTitle: "대표", external: PERSON as unknown };
+  const { id: uploaded } = await c.as("lead1", (tx) =>
+    c.drafts.createUpload(tx, { ...info, companySignerId: c.users.exec }, file),
+  );
+  const marked = { ...info, marks: MARKS, confirmed: true };
+  assert.deepEqual(
+    kinds(
+      await Promise.allSettled([
+        c.as("lead1", (tx) => c.drafts.reviseUpload(tx, uploaded, 1, info, file)),
+        c.as("lead1", (tx) => c.drafts.reviseUpload(tx, uploaded, 1, marked)),
+      ]),
+    ),
+    ["fulfilled", "rejected"],
+  );
+  await c.as("lead1", (tx) => c.drafts.reviseUpload(tx, uploaded, 2, marked));
+  await c.as("lead1", (tx) => c.drafts.request(tx, uploaded, 3, 7));
+  const upload = (await c.as("lead1", (tx) => c.drafts.get(tx, uploaded))).snapshot.upload;
+  assert.ok(upload);
+  await assert.rejects(
+    c.as("lead1", (tx) =>
+      tx.execute(sql`insert into econtract_upload_pages (document_id, upload_id, page, sealed, created_by)
+        values (${uploaded}::uuid, ${upload.id}::uuid, 3, '{}'::jsonb, ${c.users.lead1}::uuid)`),
+    ),
+  );
+  for (const statement of [
+    sql`select sealed from econtract_upload_pages`,
+    sql`update econtract_upload_pages set page = 4`,
+    sql`delete from econtract_upload_pages`,
+  ])
+    await assert.rejects(c.as("lead1", (tx) => tx.execute(statement)));
+  const pageOf = sql`select sealed from app_econtract_page(${uploaded}::uuid, ${upload.id}::uuid, 1)`;
+  for (const [user, count] of [
+    ["lead1", 1],
+    ["exec", 1],
+    ["hrAll", 0],
+    ["admin", 0],
+  ] as const)
+    assert.equal((await c.as(user, (tx) => tx.execute(pageOf))).rows.length, count, user);
+  await assert.rejects(
+    db.transaction(async (tx) => {
+      await tx.execute(sql`set local role operator_archive_check_owner`);
+      await tx.execute(sql`select sealed from econtract_upload_pages`);
+    }),
+  );
+  const guest = await c.enter(await c.companySign(uploaded, 3));
+  assert.ok((await c.external.page(guest, uploaded, 2)).equals(file.pages[1].image));
+  await c.sign(guest, uploaded, { expectedRevision: 3 });
+  assert.equal(await statusOf(uploaded), "completed");
+  console.log("전자계약 PG22 PDF 올리기 교체 경합·쪽 열람 권한·직접SQL 거부·완료 통과");
 }

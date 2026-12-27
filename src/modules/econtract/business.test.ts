@@ -8,7 +8,15 @@ import { createTestDb } from "@/test/db";
 import { COMPANY, PERSON, setupExternal } from "@/test/external-fixture";
 import { ContractBulk, ContractTemplates, contractAccess, contractViews, testLink } from ".";
 import { BUILTIN, BUILTIN_REVISION } from "./builtin";
-import { areaOf, defaults, isExternalKind, KINDS, type Kind, parseContent } from "./content";
+import {
+  areaOf,
+  defaults,
+  isExternalKind,
+  KINDS,
+  type Kind,
+  parseContent,
+  UPLOAD_KIND,
+} from "./content";
 import {
   contractBusinessAccess,
   contractDrafts,
@@ -284,7 +292,9 @@ it("직접 SQL로도 구역을 속이거나 감사 없이 권한을 주거나 �
 });
 
 it("기본 초안은 서식 규칙을 지키고 업무 계약은 모두 외부인과 맺는다", () => {
-  const kinds = (Object.keys(KINDS) as Kind[]).filter((kind) => areaOf(kind) === "business");
+  const kinds = (Object.keys(KINDS) as Kind[]).filter(
+    (kind) => areaOf(kind) === "business" && kind !== UPLOAD_KIND,
+  );
   expect(kinds).toHaveLength(3);
   for (const kind of kinds) {
     expect(parseContent(kind, BUILTIN[kind])).toEqual(BUILTIN[kind]);

@@ -8,12 +8,14 @@ import {
   externalListName,
   isEditable,
   personLabel,
+  SIGNER_TITLE,
   unpackBase,
 } from "@/modules/econtract/client";
 import { loadShell } from "../../shell";
 import { mayEditTemplates, mayUse } from "../area";
 import { ContractEditor } from "../editor";
 import { SecondFactorGate } from "../second-factor";
+import { UploadEditor } from "../upload-editor";
 import { contractView } from "../view";
 
 export async function EditContractView({
@@ -46,6 +48,20 @@ export async function EditContractView({
     );
   if (data.factor !== "ready")
     return <SecondFactorGate state={data.factor} purpose="계약을 고치려면" />;
+  if (snapshot.upload && snapshot.external)
+    return (
+      <UploadEditor
+        key={data.currentRevision}
+        id={data.id}
+        revision={data.currentRevision}
+        title={snapshot.template.name}
+        signerTitle={snapshot.values[SIGNER_TITLE] ?? ""}
+        signer={signer}
+        external={snapshot.external}
+        upload={snapshot.upload}
+        confirmed={snapshot.confirmed}
+      />
+    );
   return (
     <ContractEditor
       template={{ ...snapshot.template, kind: snapshot.kind, content: snapshot.content }}

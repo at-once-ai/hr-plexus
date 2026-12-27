@@ -16,7 +16,8 @@ const unavailable = () =>
 // Node의 표준 AES-GCM을 사용한다. 서명/인증서/공인 시각 증명 기능이 아니다.
 export const seal = (value: unknown, address: Address, keys: RecordKeys) =>
   encrypt(() => Buffer.from(JSON.stringify(value)), 64000, address, keys);
-const FILE_MAX = 8 * 1024 * 1024;
+// 그림으로 된 올린 계약의 완료 문서까지 담는다(0049의 한도와 맞춘다).
+const FILE_MAX = 16 * 1024 * 1024;
 export const sealBytes = (value: Uint8Array, address: Address, keys: RecordKeys) =>
   encrypt(() => Buffer.from(value), FILE_MAX, address, keys);
 function encrypt(read: () => Buffer, max: number, address: Address, keys: RecordKeys): Envelope {

@@ -3,7 +3,7 @@ export { contractAccess } from "./access";
 export { type BatchRow, contractBatchViews } from "./batches";
 export { type BulkOptions, ContractBulk } from "./bulk";
 export { ContractDocuments, type DocumentInfo } from "./documents";
-export { ContractDrafts } from "./drafts";
+export { ContractDrafts, requireBusiness } from "./drafts";
 export { ContractExternal } from "./external";
 export {
   type MailStatus,
@@ -16,4 +16,5 @@ export {
 export { type Client, ContractSigning, clientOf, identityAvailable } from "./signing";
 export { ContractTemplates, type Template } from "./templates";
 export { ContractError } from "./terms";
+export { convertPdf } from "./upload-pages";
 export { companyTime, contractViews } from "./views";

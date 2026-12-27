@@ -71,6 +71,7 @@ export const KINDS = {
   "business-service": "서비스 이용(제공)계약서",
   "business-outsourcing": "업무 용역계약서",
   "business-nda": "비밀유지계약서",
+  "business-upload": "올린 계약서(PDF)",
 } as const;
 export type Kind = keyof typeof KINDS;
 // money와 period 조항에는 금액 칸과 날짜 칸이 꼭 있어야 한다. end는 끝나는 날이 필요한 서식이다.
@@ -122,6 +123,8 @@ const RULES: Record<Kind, Rule> = {
     period: "engagement",
     end: true,
   },
+  // 올린 PDF에는 앱이 아는 조항이 없다. 서식으로 저장하거나 고를 수 없다.
+  "business-upload": { topics: [], money: null, period: "engagement", end: true },
 };
 export const isKind = (value: unknown): value is Kind =>
   typeof value === "string" && Object.hasOwn(KINDS, value);
@@ -143,6 +146,9 @@ const EXTERNAL_FIELDS = [
   "회사 서명자",
 ] as const;
 export type SystemValues = Record<string, string>;
+// 올린 PDF로 맺는 계약. 서식 목록에는 나오지 않는다.
+export const UPLOAD_KIND = "business-upload" satisfies Kind;
+export const TEMPLATE_KINDS = (Object.keys(KINDS) as Kind[]).filter((kind) => kind !== UPLOAD_KIND);
 // 계약의 구역(X7). HR 계약과 업무 계약은 권한과 화면이 나뉜다.
 export type Area = "hr" | "business";
 // 업무 계약 권한(X8). 작성자는 자기가 쓴 계약만, 관리자는 전체를 본다.
@@ -157,8 +163,9 @@ export const isExternalKind = (kind: Kind) =>
 export const allowsExternal = (kind: Kind) => isExternalKind(kind) || kind === "executive";
 export const systemFields = (kind: Kind): readonly string[] =>
   isExternalKind(kind) ? EXTERNAL_FIELDS : SYSTEM_FIELDS;
+export const SIGNER_TITLE = "회사 서명자 직함";
 const TITLE: Field = {
-  name: "회사 서명자 직함",
+  name: SIGNER_TITLE,
   type: "text",
   required: true,
   value: "",

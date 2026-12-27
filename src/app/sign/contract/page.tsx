@@ -8,6 +8,8 @@ import { ContractHeading } from "../../(app)/econtract/[id]/heading";
 import { ContractPaper } from "../../(app)/econtract/paper";
 import { SignForm } from "../../(app)/econtract/received/[id]/sign-form";
 import { SignatureView } from "../../(app)/econtract/signature-view";
+import { UploadPaper } from "../../(app)/econtract/upload-paper";
+import { formatAt } from "../../(app)/shell";
 import { SIGN_COOKIE } from "../cookie";
 import { ExternalDocument, LeaveButton } from "./document";
 
@@ -75,13 +77,30 @@ export default async function ExternalContractPage() {
           서명하세요. 내용이 다르면 서명하지 말고 거절하거나 회사에 문의하세요.
         </p>
       )}
-      <ContractPaper
-        title={template.name}
-        content={content}
-        values={{ ...system, ...values }}
-        marks={false}
-        viewer={`${external?.email ?? data.name} · ${data.at}`}
-      />
+      {snapshot.upload ? (
+        <UploadPaper
+          title={template.name}
+          pages={snapshot.upload.pages}
+          src={`/api/sign/page?id=${data.id}`}
+          marks={snapshot.upload.marks}
+          signed={data.signatures.map((s) => ({
+            party: s.party,
+            name: s.name,
+            signature: s.signature,
+            on: formatAt(s.signedAt, data.timezone).slice(0, 10),
+          }))}
+          mine={turn ? "employee" : undefined}
+          viewer={`${external?.email ?? data.name} · ${data.at}`}
+        />
+      ) : (
+        <ContractPaper
+          title={template.name}
+          content={content}
+          values={{ ...system, ...values }}
+          marks={false}
+          viewer={`${external?.email ?? data.name} · ${data.at}`}
+        />
+      )}
       {data.signatures.length > 0 && (
         <section className="panel" aria-labelledby="signed-title">
           <h3 id="signed-title">받은 서명</h3>

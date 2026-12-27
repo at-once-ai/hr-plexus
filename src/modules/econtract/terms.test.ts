@@ -6,12 +6,11 @@ import {
   type Content,
   type Field,
   fillable,
-  KINDS,
-  type Kind,
   missingFields,
   parseContent,
   parseFilled,
   renderClauses,
+  TEMPLATE_KINDS,
 } from "./content";
 import { readSnapshot } from "./snapshot";
 import { expectedRevision, nextRevision } from "./terms";
@@ -24,7 +23,7 @@ const read = (content: Content, values: Record<string, string>) =>
     .join("\n");
 
 describe("서식 본문과 변동 칸", () => {
-  it.each(Object.keys(KINDS) as Kind[])("기본 서식 %s은 그대로 회사 서식으로 저장된다", (kind) => {
+  it.each(TEMPLATE_KINDS)("기본 서식 %s은 그대로 회사 서식으로 저장된다", (kind) => {
     expect(parseContent(kind, BUILTIN[kind])).toEqual(BUILTIN[kind]);
   });
 

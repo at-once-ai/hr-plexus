@@ -30,6 +30,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   "econtract.external.verify": "계약 상대방 본인 확인(시험용)",
   "econtract.external.view": "계약 상대방 열람",
   "econtract.external.testlink": "계약 상대방 시험용 링크 만들기",
+  "econtract.page.view": "올린 계약서 쪽 열람",
   "econtract.business.grant": "업무 계약 권한 주기",
   "econtract.business.revoke": "업무 계약 권한 거두기",
   "econtract.batch.create": "계약 일괄 등록",
