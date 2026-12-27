@@ -1,4 +1,5 @@
 // 전자계약 공개 창구. 작성·요청은 HR, 서명은 당사자만 한다. 실제 외부 인증·메일은 없다.
+export { contractAccess } from "./access";
 export { type BatchRow, contractBatchViews } from "./batches";
 export { type BulkOptions, ContractBulk } from "./bulk";
 export { ContractDocuments, type DocumentInfo } from "./documents";

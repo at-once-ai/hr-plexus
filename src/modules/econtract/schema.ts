@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   date,
   integer,
@@ -10,10 +11,11 @@ import {
 } from "drizzle-orm/pg-core";
 import { tenantId } from "@/db/tenants";
 import type { StoredStatus } from "./client";
+import type { AccessLevel, Area } from "./content";
 import type { Envelope } from "./crypto";
 import type { Party } from "./signature";
 
-// 고객사 포함 외래키·불변 이력·RLS는0036·0041~0047에서 정의한다.
+// 고객사 포함 외래키·불변 이력·RLS는0036·0041~0048에서 정의한다.
 export const contractDrafts = pgTable("econtract_drafts", {
   id: uuid("id").primaryKey(),
   tenantId: tenantId(),
@@ -25,6 +27,11 @@ export const contractDrafts = pgTable("econtract_drafts", {
   companySignerName: text("company_signer_name"),
   // 일괄 등록으로 만든 계약의 묶음
   batchId: uuid("batch_id"),
+  // 서식 종류에서 계산하는 구역. DB만 정한다.
+  area: text("area")
+    .$type<Area>()
+    .generatedAlwaysAs(sql`case when template like 'business-%' then 'business' else 'hr' end`)
+    .notNull(),
   template: text("template").notNull(),
   status: text("status").$type<StoredStatus>().notNull().default("draft"),
   revision: integer("revision").notNull(),
@@ -114,6 +121,18 @@ export const contractDeliveries = pgTable("econtract_deliveries", {
   attemptedBy: uuid("attempted_by"),
   attemptedAt: timestamp("attempted_at", { withTimezone: true }).notNull().defaultNow(),
 });
+// 업무 계약 권한. 행이 없으면 권한이 없다.
+export const contractBusinessAccess = pgTable(
+  "econtract_business_access",
+  {
+    tenantId: tenantId(),
+    userId: uuid("user_id").notNull(),
+    level: text("level").$type<AccessLevel>().notNull(),
+    grantedBy: uuid("granted_by").notNull(),
+    grantedAt: timestamp("granted_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.userId] })],
+);
 // 일괄 등록 한 번. 계약과 같은 트랜잭션에서만 만들어진다.
 export const contractBatches = pgTable("econtract_batches", {
   id: uuid("id").primaryKey(),
@@ -139,6 +158,10 @@ export const contractTemplates = pgTable("econtract_templates", {
   id: uuid("id").primaryKey(),
   tenantId: tenantId(),
   kind: text("kind").notNull(),
+  area: text("area")
+    .$type<Area>()
+    .generatedAlwaysAs(sql`case when kind like 'business-%' then 'business' else 'hr' end`)
+    .notNull(),
   status: text("status").$type<"active" | "stopped">().notNull().default("active"),
   revision: integer("revision").notNull(),
   createdBy: uuid("created_by").notNull(),

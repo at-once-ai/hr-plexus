@@ -247,7 +247,7 @@ export function SignForm({
             {external && (
               <>
                 <p>서명하기 전에 본인 확인을 한 번 더 합니다.</p>
-                <IdentityFields id="sign" />
+                <IdentityFields id="identity" />
               </>
             )}
             {!external && (
@@ -300,7 +300,7 @@ export function SignForm({
             {signing.notice}
             <p className="hint">
               서명한 시각, {external ? "이름" : "계정"}, 접속 주소와 브라우저 종류를 암호화해
-              기록하며 HR 담당자가 확인할 수 있습니다.
+              기록하며 계약 담당자가 확인할 수 있습니다.
             </p>
           </form>
         </section>
@@ -308,7 +308,7 @@ export function SignForm({
       {!batch && (
         <details className="workspace-help">
           <summary>서명하지 않고 거절하기</summary>
-          <p>거절하면 이 요청은 끝나며 되돌릴 수 없습니다. 사유는 HR 담당자만 봅니다.</p>
+          <p>거절하면 이 요청은 끝나며 되돌릴 수 없습니다. 사유는 계약 담당자만 봅니다.</p>
           <form
             method="post"
             className="form"

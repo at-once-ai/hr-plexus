@@ -52,6 +52,12 @@ export const TOPICS = {
   secrecy: "비밀 유지",
   damages: "손해배상",
   termination: "해지",
+  offering: "서비스 내용",
+  support: "장애와 지원",
+  data: "자료와 개인정보",
+  confidential: "비밀정보의 범위와 목적",
+  duty: "비밀 유지 의무",
+  returning: "자료의 반환과 폐기",
 } as const;
 export type Topic = keyof typeof TOPICS;
 export const KINDS = {
@@ -61,10 +67,30 @@ export const KINDS = {
   executive: "임원임용계약서",
   freelance: "프리랜서(업무위탁) 계약서",
   service: "용역계약서",
+  // 업무 계약. 이름 앞의 business-로 DB도 구역을 나눈다.
+  "business-service": "서비스 이용(제공)계약서",
+  "business-outsourcing": "업무 용역계약서",
+  "business-nda": "비밀유지계약서",
 } as const;
 export type Kind = keyof typeof KINDS;
 // money와 period 조항에는 금액 칸과 날짜 칸이 꼭 있어야 한다. end는 끝나는 날이 필요한 서식이다.
-type Rule = { topics: Topic[]; money: Topic; period: Topic; end: boolean };
+// 금액이 없는 계약은 money가 null이다.
+type Rule = { topics: Topic[]; money: Topic | null; period: Topic; end: boolean };
+const OUTSOURCING: Rule = {
+  topics: [
+    "scope",
+    "engagement",
+    "fee",
+    "inspection",
+    "subcontract",
+    "secrecy",
+    "damages",
+    "termination",
+  ],
+  money: "fee",
+  period: "engagement",
+  end: true,
+};
 const WORK: Topic[] = ["period", "place", "hours", "holiday", "leave", "wage"];
 const RULES: Record<Kind, Rule> = {
   employment: { topics: WORK, money: "wage", period: "period", end: false },
@@ -82,18 +108,17 @@ const RULES: Record<Kind, Rule> = {
     period: "engagement",
     end: true,
   },
-  service: {
-    topics: [
-      "scope",
-      "engagement",
-      "fee",
-      "inspection",
-      "subcontract",
-      "secrecy",
-      "damages",
-      "termination",
-    ],
+  service: OUTSOURCING,
+  "business-outsourcing": OUTSOURCING,
+  "business-service": {
+    topics: ["offering", "engagement", "fee", "support", "data", "termination"],
     money: "fee",
+    period: "engagement",
+    end: true,
+  },
+  "business-nda": {
+    topics: ["confidential", "duty", "engagement", "returning"],
+    money: null,
     period: "engagement",
     end: true,
   },
@@ -118,8 +143,17 @@ const EXTERNAL_FIELDS = [
   "회사 서명자",
 ] as const;
 export type SystemValues = Record<string, string>;
+// 계약의 구역(X7). HR 계약과 업무 계약은 권한과 화면이 나뉜다.
+export type Area = "hr" | "business";
+// 업무 계약 권한(X8). 작성자는 자기가 쓴 계약만, 관리자는 전체를 본다.
+export const ACCESS_LEVELS = { author: "작성자", manager: "관리자" } as const;
+export type AccessLevel = keyof typeof ACCESS_LEVELS;
+export const areaOf = (kind: Kind): Area => (kind.startsWith("business-") ? "business" : "hr");
+export const BASE: Record<Area, string> = { hr: "/econtract", business: "/business-contracts" };
 // 계약 상대(X1). 프리랜서·용역은 외부인만, 임원임용은 둘 다, 나머지는 직원만이다.
-export const isExternalKind = (kind: Kind) => kind === "freelance" || kind === "service";
+// 업무 계약은 외부인하고만 맺는다(Z5).
+export const isExternalKind = (kind: Kind) =>
+  kind === "freelance" || kind === "service" || areaOf(kind) === "business";
 export const allowsExternal = (kind: Kind) => isExternalKind(kind) || kind === "executive";
 export const systemFields = (kind: Kind): readonly string[] =>
   isExternalKind(kind) ? EXTERNAL_FIELDS : SYSTEM_FIELDS;
@@ -217,7 +251,7 @@ function requireTopicFields(kind: Kind, { clauses, fields }: Content) {
     return fields.filter((f) => names.includes(f.name));
   };
   const { money, period, end } = RULES[kind];
-  if (!inside(money).some((f) => f.type === "money"))
+  if (money && !inside(money).some((f) => f.type === "money"))
     return fail(`${TOPICS[money]} 조항에는 금액 칸이 있어야 합니다.`);
   if (!inside(period).some((f) => f.type === "date" && !f.after))
     return fail(`${TOPICS[period]} 조항에는 시작일 칸이 있어야 합니다.`);

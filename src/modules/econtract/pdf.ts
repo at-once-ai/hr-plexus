@@ -167,7 +167,7 @@ export async function contractPdf(input: {
         if (!printable(char, characters))
           throw new ContractError(
             "INPUT",
-            "완료 문서에 넣을 수 없는 글자가 있습니다. HR 담당자에게 알려 주세요.",
+            "완료 문서에 넣을 수 없는 글자가 있습니다. 계약 담당자에게 알려 주세요.",
           );
         const w = charWidth(char, size);
         if (line && used + w > width) {

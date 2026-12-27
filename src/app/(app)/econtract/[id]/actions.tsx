@@ -48,7 +48,7 @@ export function RecallAction({ id, revision }: { id: string; revision: number })
             required
             onChange={(event) => setReason(event.target.value)}
           />
-          <p className="hint">HR 담당자만 봅니다.</p>
+          <p className="hint">계약을 관리하는 사람만 봅니다.</p>
         </div>
         <button type="submit" className="danger" disabled={busy || done || !reason.trim()}>
           요청 취소
@@ -60,6 +60,7 @@ export function RecallAction({ id, revision }: { id: string; revision: number })
 }
 
 export function DraftActions({
+  base,
   id,
   revision,
   draft,
@@ -71,6 +72,8 @@ export function DraftActions({
   dropped,
   external,
 }: {
+  // 구역별 화면 주소
+  base: string;
   id: string;
   revision: number;
   // 끝난 요청이면 고쳐서 새 판을 만드는 것만 할 수 있다.
@@ -101,7 +104,7 @@ export function DraftActions({
     <>
       {editable && (
         <p>
-          <a className="btn secondary" href={`/econtract/${id}/edit`}>
+          <a className="btn secondary" href={`${base}/${id}/edit`}>
             {draft ? "내용 고치기" : "고쳐서 다시 요청하기"}
           </a>
         </p>

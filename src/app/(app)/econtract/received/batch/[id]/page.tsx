@@ -84,7 +84,8 @@ export default async function ReceivedBatchPage({ params }: { params: Promise<{ 
             .slice(0, 5)
             .map((row) => row.system["직원 이름"])
             .join(", ")}
-          {blocked.length > 5 && " 등"})의 계약은 함께 서명하지 않습니다. HR 담당자에게 알려 주세요.
+          {blocked.length > 5 && " 등"})의 계약은 함께 서명하지 않습니다. 계약 담당자에게 알려
+          주세요.
         </p>
       )}
 

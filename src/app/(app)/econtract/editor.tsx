@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
+  areaOf,
+  BASE,
   bodyChanges,
   CONFIRM,
   type Content,
@@ -65,6 +67,8 @@ export function ContractEditor({
   };
 }) {
   const router = useRouter();
+  const area = areaOf(template.kind);
+  const base = BASE[area];
   const { busy: running, run, notice } = useTask();
   // 저장한 뒤 화면이 넘어갈 때까지 단추를 다시 켜지 않아 초안이 두 번 생기지 않는다.
   const [done, setDone] = useState(false);
@@ -173,7 +177,7 @@ export function ContractEditor({
       );
       setDirty(false);
       setDone(true);
-      router.push(`/econtract/${id}`);
+      router.push(`${base}/${id}`);
     });
   return (
     <>
@@ -185,15 +189,18 @@ export function ContractEditor({
             수 있습니다. 다 채우지 않아도 초안으로 저장됩니다.
           </p>
         </div>
-        <a href={saved ? `/econtract/${saved.id}` : "/econtract/new"}>
+        <a href={saved ? `${base}/${saved.id}` : `${base}/new`}>
           {saved ? "계약 보기" : "다른 서식 고르기"}
         </a>
       </div>
       {isExternalKind(template.kind) && (
         <p className="alert">
-          앱은 이 계약이 법에 맞는지 판단하지 않습니다. 계약서를 이렇게 써도 실제로 근로자처럼
-          일하면 근로자로 볼 수 있습니다. 용역 위탁이 하도급법 대상이면 작업을 시작하기 전에 서면을
-          줘야 합니다. 전문가에게 확인하세요.
+          앱은 이 계약이 법에 맞는지 판단하지 않습니다.{" "}
+          {area === "hr" &&
+            "계약서를 이렇게 써도 실제로 근로자처럼 일하면 근로자로 볼 수 있습니다. "}
+          {template.kind !== "business-nda" &&
+            "용역 위탁이 하도급법 대상이면 작업을 시작하기 전에 서면을 줘야 합니다. "}
+          전문가에게 확인하세요.
         </p>
       )}
       {!saved && template.kind === "executive" && (
@@ -423,7 +430,8 @@ export function ContractEditor({
                       setFilled((now) => ({ ...now, confirmed: checked }));
                     }}
                   />
-                  금액을 직접 확인했습니다. 급여 시스템에서 가져온 값이 아닙니다.
+                  금액을 직접 확인했습니다.
+                  {area === "hr" && " 급여 시스템에서 가져온 값이 아닙니다."}
                 </label>
               )}
             </fieldset>

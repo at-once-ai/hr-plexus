@@ -2,6 +2,7 @@ import { cache } from "react";
 import { getDb } from "@/db/client";
 import { hasPermission, myEmployeeId, myRoles, type RoleName, withSession } from "@/modules/auth";
 import { getTenant, hasCoreHrData, pendingChangeCount } from "@/modules/core-hr";
+import { contractAccess } from "@/modules/econtract";
 import { type ModuleCode, moduleLabel, subscribedModules } from "@/modules/subscription";
 import { requireSession } from "../session";
 
@@ -33,6 +34,7 @@ export const loadShell = cache(async () => {
     const hrAll = await hasPermission(tx, "hr.all");
     const hr = roles.includes("hr");
     const employeeId = await myEmployeeId(tx);
+    const business = modules.includes("econtract") ? await contractAccess.mine(tx) : null;
     const pending = hr ? await pendingChangeCount(tx) : 0;
     const admin = roles.includes("sysadmin");
     // 개통 직후(사원·조직 없음) 안내는 시스템 관리자에게만
@@ -44,6 +46,8 @@ export const loadShell = cache(async () => {
       modules,
       hrAll,
       hr,
+      // 업무 계약 권한(작성자·관리자). 역할과 따로 준다.
+      business,
       employeeId,
       pending,
       // 사원 목록을 볼 수 있는 역할(구성원은 "내 정보"만)

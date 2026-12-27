@@ -257,13 +257,13 @@ export class ContractSigning {
     if (!contract.signersOk)
       throw new ContractError(
         "CONFLICT",
-        "서명자의 계정을 쓸 수 없어 서명할 수 없습니다. 회사의 HR 담당자에게 알려 주세요.",
+        "서명자의 계정을 쓸 수 없어 서명할 수 없습니다. 회사의 계약 담당자에게 알려 주세요.",
       );
     // 앞사람이 서명한 내용과 다르면 서명을 받지 않는다.
     if (signatures.some((s) => s.record.hash !== hash))
       throw new ContractError(
         "CONFLICT",
-        "앞서 서명한 내용과 달라 서명할 수 없습니다. 회사의 HR 담당자에게 알려 주세요.",
+        "앞서 서명한 내용과 달라 서명할 수 없습니다. 회사의 계약 담당자에게 알려 주세요.",
       );
     const record = await confirm(opened);
     if (record instanceof Error) return record;

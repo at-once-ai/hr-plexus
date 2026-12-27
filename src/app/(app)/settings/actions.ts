@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import type { Tx } from "@/db/client";
 import { getDb } from "@/db/client";
-import { LIMITS, tooLong } from "@/lib/input";
+import { hasOption, LIMITS, tooLong } from "@/lib/input";
 import {
   AuthError,
   assignRole,
@@ -19,6 +19,8 @@ import {
   unlockUser,
   withSession,
 } from "@/modules/auth";
+import { contractAccess } from "@/modules/econtract";
+import { ACCESS_LEVELS } from "@/modules/econtract/client";
 import { redeliver } from "@/modules/events";
 import { requireSession } from "../../session";
 
@@ -127,6 +129,30 @@ export async function removeRoleAction(_: SettingsState, form: FormData): Promis
     await asAdmin((tx) => removeRole(tx, userId, role));
     revalidatePath(`/settings/accounts/${userId}`);
     return { ok: "역할을 뺐습니다." };
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+// 업무 계약 권한(X8). 역할과 따로 주며, 비우면 거둔다.
+export async function businessAccessAction(
+  _: SettingsState,
+  form: FormData,
+): Promise<SettingsState> {
+  try {
+    const userId = userIdOf(form);
+    const level = text(form, "level", 10);
+    if (level !== "none" && !hasOption(ACCESS_LEVELS, level))
+      throw new AuthError("INVALID_ROLE", "권한을 고르세요.");
+    await asAdmin((tx) =>
+      level === "none"
+        ? contractAccess.revoke(tx, userId)
+        : contractAccess.grant(tx, userId, level),
+    );
+    revalidatePath(`/settings/accounts/${userId}`);
+    return {
+      ok: level === "none" ? "업무 계약 권한을 거뒀습니다." : "업무 계약 권한을 주었습니다.",
+    };
   } catch (error) {
     return failed(error);
   }

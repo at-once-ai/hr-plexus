@@ -74,7 +74,7 @@ export default async function ReceivedContractPage({
       )}
       {data.status === "expired" && (
         <p className="alert warning">
-          서명 기한({data.dueOn})이 지나 서명할 수 없습니다. 계속 진행하려면 HR 담당자에게 다시
+          서명 기한({data.dueOn})이 지나 서명할 수 없습니다. 계속 진행하려면 계약 담당자에게 다시
           요청해 달라고 하세요.
         </p>
       )}
@@ -87,7 +87,7 @@ export default async function ReceivedContractPage({
       {isWaiting(data.status) && !data.signersOk && (
         <p className="alert danger">
           {data.external ? "회사 서명자" : "회사 서명자나 직원"}의 계정을 쓸 수 없어 서명할 수
-          없습니다. HR 담당자에게 알려 주세요.
+          없습니다. 계약 담당자에게 알려 주세요.
         </p>
       )}
       {turn && (
@@ -99,8 +99,8 @@ export default async function ReceivedContractPage({
 
       {changes && (
         <p className="alert warning">
-          HR이 이 계약의 본문을 서식과 다르게 고쳤습니다. 아래에 표시된 조항을 꼭 확인하세요. 이
-          표시는 회사 서명자와 HR에게만 보입니다.
+          담당자가 이 계약의 본문을 서식과 다르게 고쳤습니다. 아래에 표시된 조항을 꼭 확인하세요. 이
+          표시는 회사 서명자와 계약을 관리하는 사람에게만 보입니다.
           {changes.dropped.length > 0 && (
             <>
               {" "}

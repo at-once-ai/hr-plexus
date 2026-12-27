@@ -1,0 +1,265 @@
+import { redirect } from "next/navigation";
+import { SecondFactor, todayOf } from "@/modules/auth";
+import {
+  ContractDocuments,
+  ContractDrafts,
+  ContractSigning,
+  companyTime,
+  contractViews,
+  testLinkAvailable,
+} from "@/modules/econtract";
+import {
+  type Area,
+  areaOf,
+  BASE,
+  bodyChanges,
+  counterpart,
+  externalLabel,
+  externalListName,
+  isEditable,
+  isWaiting,
+  personLabel,
+  REOPENABLE,
+} from "@/modules/econtract/client";
+import { formatAt, loadShell } from "../../shell";
+import { DraftActions, RecallAction } from "../[id]/actions";
+import { Deliveries } from "../[id]/deliveries";
+import { ExternalPanel } from "../[id]/external-panel";
+import { ContractHeading } from "../[id]/heading";
+import { ContractRounds } from "../[id]/rounds";
+import { mayUse } from "../area";
+import { DocumentPanel } from "../document-panel";
+import { fieldId } from "../field-id";
+import { ContractPaper } from "../paper";
+import { SecondFactorGate } from "../second-factor";
+import { StatusBadge } from "../status";
+import { contractView } from "../view";
+
+export async function ContractView({
+  area,
+  params,
+}: {
+  area: Area;
+  params: Promise<{ id: string }>;
+}) {
+  const shell = await loadShell();
+  const { id } = await params;
+  // 메일이나 PDF 확인의 링크가 다른 구역을 가리키면 그쪽 화면으로 보낸다.
+  const other: Area = area === "hr" ? "business" : "hr";
+  if (!mayUse(shell, area)) {
+    if (mayUse(shell, other)) redirect(`${BASE[other]}/${encodeURIComponent(id)}`);
+    return null;
+  }
+  const base = BASE[area];
+  const { data, error } = await contractView(shell.session, async (tx) => ({
+    ...(await new ContractDrafts().get(tx, id)),
+    today: await todayOf(tx),
+    rounds: await new ContractSigning().rounds(tx, id),
+    factor: await new SecondFactor().state(tx, shell.session),
+    document: await new ContractDocuments().info(tx, id),
+    link: await contractViews.link(tx, id),
+    history: await new ContractDocuments().history(tx, id),
+    at: await companyTime(tx),
+  }));
+  if (!data)
+    return (
+      <p className="alert danger">
+        {error} <a href={base}>계약 목록</a>
+      </p>
+    );
+  const { summary, snapshot, missing } = data;
+  if (areaOf(snapshot.kind) !== area) redirect(`${BASE[other]}/${data.id}`);
+  const { system, content, values, template } = snapshot;
+  const { external } = snapshot;
+  const outside = Boolean(external);
+  const employee = external
+    ? externalListName(external)
+    : personLabel(system["직원 이름"], system.사번);
+  // 계약서 본문과 같은 이름을 보여 준다. 예전 형식에는 이름이 없어 현재 이름을 쓴다.
+  const signer = personLabel(system["회사 서명자"] || summary.signerName, summary.signerEmpNo);
+  const signable = summary.partiesOk && Boolean(signer);
+  const title = values["회사 서명자 직함"];
+  const changes = bodyChanges(content, snapshot.base);
+  return (
+    <>
+      <div className="workspace-section-head">
+        <ContractHeading
+          title={`${external ? externalLabel(external) : system["직원 이름"]} ${template.name}`}
+          status={data.status}
+        >
+          <StatusBadge contract={summary} /> <span className="muted">{data.revision}판</span>
+        </ContractHeading>
+        <a href={base}>계약 목록</a>
+      </div>
+
+      {data.status === "completed" && (
+        <p className="alert success">
+          <strong>두 사람이 모두 서명했습니다.</strong> 완료된 계약은 고치거나 취소할 수 없습니다.
+        </p>
+      )}
+      {data.document && (
+        <DocumentPanel
+          id={data.id}
+          number={data.document.number}
+          reasonRequired={data.document.reasonRequired}
+        />
+      )}
+      {data.history.downloads.length > 0 && (
+        <details className="workspace-help">
+          <summary>내려받은 기록 {data.history.downloads.length}건 (최근 50건까지)</summary>
+          <ul>
+            {data.history.downloads.map((d) => (
+              <li key={d.id}>
+                {formatAt(d.at, shell.timezone)} · {d.email}
+                {d.reason && <span className="helpdesk-text"> · 대신 받은 사유: {d.reason}</span>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {REOPENABLE.includes(data.status) && (
+        <p className="alert warning">
+          {data.status === "expired"
+            ? `서명 기한(${summary.dueOn})이 지나 요청이 끝났습니다.`
+            : data.status === "declined"
+              ? "서명자가 거절해 요청이 끝났습니다. 아래 사유를 확인하세요."
+              : "서명 요청을 취소했습니다."}{" "}
+          {signable && "내용을 고쳐 저장하면 새 판이 되고 다시 요청할 수 있습니다."}
+        </p>
+      )}
+      {(isEditable(data.status) || isWaiting(data.status)) && !signable && (
+        <p className="alert danger">
+          {signer
+            ? outside
+              ? "회사 서명자가 퇴사했거나 계정을 쓸 수 없습니다."
+              : "직원이나 회사 서명자가 퇴사했거나 계정을 쓸 수 없습니다."
+            : "회사 서명자의 이름이 없는 예전 계약입니다."}
+          {data.status === "draft"
+            ? " 이 초안을 취소하고 새로 작성하세요."
+            : isWaiting(data.status)
+              ? " 서명할 수 없으니 요청을 취소하고 새로 작성하세요."
+              : " 새 계약으로 작성하세요."}
+        </p>
+      )}
+      {data.status === "draft" && signable && missing.length > 0 && (
+        <section className="alert warning" aria-labelledby="missing-title">
+          <h3 id="missing-title">빠진 항목 {missing.length}개</h3>
+          <p>모두 채워야 서명을 요청할 수 있습니다. 이름을 누르면 바로 고칠 수 있습니다.</p>
+          <ul className="contract-missing">
+            {missing.map((name) => (
+              <li key={name}>
+                <a href={`${base}/${data.id}/edit#${fieldId(content, name)}`}>{name}</a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <ContractRounds
+        rounds={data.rounds}
+        revision={data.currentRevision}
+        status={data.status}
+        timezone={shell.timezone}
+        external={outside}
+      />
+      {external && (
+        <ExternalPanel
+          id={data.id}
+          external={external}
+          link={
+            data.link && {
+              locked: data.link.locked,
+              issuedAt: formatAt(data.link.issuedAt, shell.timezone),
+            }
+          }
+          testable={
+            testLinkAvailable() &&
+            data.factor === "ready" &&
+            (data.status === "completed" || data.status === "company_signed")
+          }
+        />
+      )}
+      {(data.history.deliveries.length > 0 ||
+        isWaiting(data.status) ||
+        data.status === "completed") && (
+        <Deliveries
+          id={data.id}
+          batchId={data.batchId}
+          external={outside}
+          rows={data.history.deliveries.map((d) => ({ ...d, at: formatAt(d.at, shell.timezone) }))}
+          sendable={
+            data.factor === "ready" &&
+            (data.status === "completed" || (isWaiting(data.status) && summary.partiesOk))
+          }
+        />
+      )}
+      <section className="panel">
+        <h3>서명자</h3>
+        <dl className="workspace-facts">
+          <div>
+            <dt>회사 (먼저 서명)</dt>
+            <dd>
+              {signer || "확인 필요"}
+              {title && ` · ${title}`}
+            </dd>
+          </div>
+          <div>
+            <dt>{counterpart(outside)} (나중에 서명)</dt>
+            <dd>
+              {employee}
+              {!outside && ` · ${system.소속}`}
+            </dd>
+          </div>
+        </dl>
+        <p className="hint">
+          {outside ? "회사명은" : "회사명과 직원의 이름·소속은"} 초안을 만든 {snapshot.capturedOn}{" "}
+          기준입니다. 서식을 고쳐도 이 계약의 본문은 바뀌지 않습니다.
+        </p>
+      </section>
+      {changes && (
+        <p className="alert warning">
+          이 계약은 서식의 본문을 고쳤습니다. 고친 곳은 아래 계약서에 표시되며 회사 서명자에게도
+          보입니다.
+          {changes.dropped.length > 0 && (
+            <>
+              {" "}
+              <strong>필수 조항에서 빼거나 이름을 바꾼 칸: {changes.dropped.join(", ")}.</strong> 그
+              내용이 본문이나 새 칸에 있는지 확인하세요.
+            </>
+          )}
+        </p>
+      )}
+      <ContractPaper
+        changes={changes}
+        title={template.name}
+        content={content}
+        values={{ ...system, ...values }}
+        marks={data.status === "draft"}
+        numbered={!snapshot.legacy}
+        viewer={`${shell.session.email} · ${data.at}`}
+      />
+
+      {data.factor !== "ready" && (isEditable(data.status) || isWaiting(data.status)) && (
+        <SecondFactorGate state={data.factor} purpose="계약을 고치거나 요청·취소하려면" />
+      )}
+      {data.factor === "ready" && isWaiting(data.status) && (
+        <RecallAction id={data.id} revision={data.currentRevision} />
+      )}
+      {data.factor === "ready" && isEditable(data.status) && (
+        <DraftActions
+          base={base}
+          id={data.id}
+          revision={data.currentRevision}
+          draft={data.status === "draft"}
+          editable={signable}
+          ready={data.status === "draft" && signable && missing.length === 0}
+          employee={employee}
+          signer={signer}
+          today={data.today}
+          dropped={changes?.dropped ?? []}
+          external={outside}
+        />
+      )}
+    </>
+  );
+}

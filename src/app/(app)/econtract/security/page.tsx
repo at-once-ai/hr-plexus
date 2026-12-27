@@ -18,7 +18,7 @@ export default async function SecurityPage() {
         <div>
           <h2>2단계 인증</h2>
           <p className="muted">
-            계약을 쓰거나 서식을 고치는 HR 담당자와 회사를 대표해 서명하는 사람에게 필요합니다. 본인
+            계약을 쓰거나 서식을 고치는 사람과 회사를 대표해 서명하는 사람에게 필요합니다. 본인
             계약에 서명하는 직원은 등록하지 않아도 됩니다.
           </p>
         </div>

@@ -10,7 +10,12 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const shell = await loadShell();
   const links = [
     { href: "/", label: "홈" },
-    ...shell.menuModules.map((m) => ({ href: m.href, label: m.label })),
+    ...shell.menuModules.flatMap((m) => [
+      { href: m.href, label: m.label },
+      ...(m.code === "econtract" && shell.business
+        ? [{ href: "/business-contracts", label: "업무 계약" }]
+        : []),
+    ]),
   ];
   const people = [
     { href: "/hr/org", label: "조직도" },
