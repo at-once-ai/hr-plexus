@@ -29,6 +29,7 @@ export default async function ReceivedContractPage({
   const { data, error } = await contractView(shell.session, async (tx) => ({
     ...(await new ContractSigning().get(tx, id)),
     factor: await new SecondFactor().state(tx, shell.session),
+    recent: await new SecondFactor().recentUntil(tx, shell.session),
     document: await new ContractDocuments().info(tx, id),
     at: await companyTime(tx),
   }));
@@ -150,6 +151,7 @@ export default async function ReceivedContractPage({
           revision={data.revision}
           party={party}
           name={data.name}
+          recentFor={data.recent ? data.recent.getTime() - Date.now() : null}
           signable={identity && data.signersOk && !needsSetup}
         />
       )}

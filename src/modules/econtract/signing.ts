@@ -196,13 +196,16 @@ export class ContractSigning {
       throw new ContractError("CONFLICT", "휴대폰 본인인증을 쓸 수 없어 서명할 수 없습니다.");
     if (input.phoneCheck !== "mock")
       throw new ContractError("INPUT", "시험용 휴대폰 인증을 먼저 하세요.");
-    if (party === "company" && typeof input.code !== "string")
-      throw new ContractError("INPUT", "인증 앱의 번호를 입력하세요.");
+    // 회사 서명은 번호를 새로 넣거나, 이 로그인에서 넣은 지 10분 안이어야 한다.
+    const code = typeof input.code === "string" && input.code ? input.code : null;
+    if (party === "company" && !code && !(await this.secondFactor.recentUntil(tx, session)))
+      throw new ContractError(
+        "INPUT",
+        "인증 앱의 번호를 입력하세요. 이번 로그인에서 번호를 넣은 지 10분 안일 때만 생략할 수 있습니다.",
+      );
     const refused =
       (await confirmPassword(tx, session, input.password)) ??
-      (party === "company"
-        ? await this.secondFactor.verify(tx, session, String(input.code))
-        : null);
+      (party === "company" && code ? await this.secondFactor.verify(tx, session, code) : null);
     if (refused) return refused;
     const record: SignatureRecord = {
       format: 1,

@@ -74,6 +74,8 @@ export const sessions = pgTable(
     endedAt: timestamp("ended_at", { withTimezone: true }),
     // 이 로그인에서 2단계 인증을 마친 시각
     secondFactorAt: timestamp("second_factor_at", { withTimezone: true }),
+    // 이 로그인에서 인증 앱 번호를 실제로 넣은 시각. 기억한 브라우저로 넘어간 경우에는 비어 있다
+    secondFactorCodeAt: timestamp("second_factor_code_at", { withTimezone: true }),
   },
   (t) => [uniqueIndex("sessions_token").on(t.tokenHash)],
 );
@@ -93,6 +95,18 @@ export const secondFactors = pgTable("auth_second_factors", {
   failures: integer("failures").notNull().default(0),
   lockedUntil: timestamp("locked_until", { withTimezone: true }),
   enrolledAt: timestamp("enrolled_at", { withTimezone: true }),
+});
+
+// 2단계 인증을 기억한 브라우저. 쿠키 값은 해시만 둔다.
+export const trustedBrowsers = pgTable("auth_trusted_browsers", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: tenantId(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id),
+  tokenHash: text("token_hash").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 });
 
 export const emailTokens = pgTable(

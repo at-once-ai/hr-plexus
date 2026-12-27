@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { isProduction } from "@/config/env";
 import { getDb } from "@/db/client";
-import { getSession, MAX_SESSION_HOURS, type Session } from "@/modules/auth";
+import { getSession, MAX_SESSION_HOURS, type Session, TRUST_DAYS } from "@/modules/auth";
 
 // 브라우저에는 세션 토큰만 쿠키로 준다(PRD 14.4-10).
 export const SESSION_COOKIE = "hr_session";
@@ -17,6 +17,14 @@ export function sessionCookieOptions() {
     maxAge: MAX_SESSION_HOURS * 60 * 60,
   };
 }
+
+// 2단계 인증을 기억한 브라우저의 표시. 로그인할 때만 읽는다.
+export const TRUST_COOKIE = "hr_trusted";
+export const trustCookieOptions = () => ({
+  ...sessionCookieOptions(),
+  sameSite: "strict" as const,
+  maxAge: TRUST_DAYS * 24 * 60 * 60,
+});
 
 export async function setSessionCookie(token: string) {
   (await cookies()).set(SESSION_COOKIE, token, sessionCookieOptions());

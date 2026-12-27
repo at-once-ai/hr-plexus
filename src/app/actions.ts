@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { getDb } from "@/db/client";
 import {
   AuthError,
+  applyTrustedBrowser,
   changePassword,
   consumeEmailToken,
   login,
@@ -12,7 +13,13 @@ import {
   requestPasswordReset,
   safeEmailTokenPurpose,
 } from "@/modules/auth";
-import { requireSession, SESSION_COOKIE, sessionToken, setSessionCookie } from "./session";
+import {
+  requireSession,
+  SESSION_COOKIE,
+  sessionToken,
+  setSessionCookie,
+  TRUST_COOKIE,
+} from "./session";
 
 export type FormState = { error: string } | { ok: string } | null;
 
@@ -26,6 +33,16 @@ export async function loginAction(_: FormState, form: FormData): Promise<FormSta
       email: String(form.get("email") ?? ""),
       password: String(form.get("password") ?? ""),
     });
+    try {
+      await applyTrustedBrowser(
+        getDb(),
+        session,
+        (await cookies()).get(TRUST_COOKIE)?.value ?? null,
+      );
+    } catch {
+      // 기억한 브라우저를 확인하지 못해도 로그인은 이어 가고, 필요할 때 번호를 다시 묻는다.
+      console.error("기억한 브라우저 확인에 실패했습니다.");
+    }
     await setSessionCookie(token);
     mustChange = session.mustChangePassword;
   } catch (error) {

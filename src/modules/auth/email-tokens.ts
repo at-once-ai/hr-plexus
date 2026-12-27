@@ -7,6 +7,7 @@ import { asSystem, withContext } from "./context";
 import { AuthError } from "./errors";
 import { hashPassword, hashToken, passwordProblem } from "./password";
 import { emailTokens, sessions, users } from "./schema";
+import { forgetBrowsers } from "./trusted-browsers";
 
 const DAY = 24 * 60 * 60_000;
 const TOKEN_FORMAT = /^[A-Za-z0-9_-]{43}$/;
@@ -139,6 +140,7 @@ export async function consumeEmailToken(
         .update(sessions)
         .set({ endedAt: now })
         .where(and(eq(sessions.userId, row.user_id), sql`${sessions.endedAt} is null`));
+      await forgetBrowsers(tx, row.user_id);
       // Completing either link invalidates every outstanding invite/reset link for this account.
       await tx
         .update(emailTokens)

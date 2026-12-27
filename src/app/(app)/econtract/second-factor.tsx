@@ -91,6 +91,22 @@ export function CodeField({ id, label }: { id: string; label: string }) {
   );
 }
 
+const remembered = (event: FormEvent<HTMLFormElement>) =>
+  new FormData(event.currentTarget).get("remember") === "on";
+function RememberField() {
+  return (
+    <>
+      <label className="consent">
+        <input type="checkbox" name="remember" />이 브라우저에서 14일 동안 다시 묻지 않기
+      </label>
+      <p className="hint">
+        혼자 쓰는 PC에서만 체크하세요. 회사를 대표해 서명할 때는 기억한 브라우저에서도 번호를
+        묻습니다.
+      </p>
+    </>
+  );
+}
+
 // 로그인마다 한 번 하는 인증. 마치면 같은 화면에서 하려던 일을 이어 간다.
 export function SecondFactorGate({
   state,
@@ -117,13 +133,14 @@ export function SecondFactorGate({
   return (
     <section className="panel" aria-labelledby="factor-title">
       <h3 id="factor-title">2단계 인증</h3>
-      <p>{purpose} 인증 앱의 번호를 입력하세요. 로그인할 때마다 한 번만 합니다.</p>
+      <p>{purpose} 인증 앱의 번호를 입력하세요. 한 번 하면 이번 로그인 동안 다시 묻지 않습니다.</p>
       <form
         className="form"
         onSubmit={(event) => {
           const code = value(event, "code");
+          const remember = remembered(event);
           void run(async () => {
-            await send("verify", { code });
+            await send("verify", { code, remember });
             setDone(true);
             router.refresh();
           });
@@ -131,6 +148,7 @@ export function SecondFactorGate({
       >
         <CodeField id="factor-code" label="인증 앱의 6자리 번호" />
         <p className="hint">등록할 때 쓴 휴대폰의 인증 앱을 열면 번호가 보입니다.</p>
+        <RememberField />
         <button type="submit" disabled={running || done}>
           인증하기
         </button>
@@ -157,6 +175,8 @@ export function SecondFactorSettings({
   const [codes, setCodes] = useState<string[]>([]);
   const secretHeading = useHeadingFocus(Boolean(secret));
   const codesHeading = useHeadingFocus(codes.length > 0);
+  const forgetting = useTask();
+  const [forgot, setForgot] = useState(false);
   if (codes.length)
     return (
       <section className="panel" aria-labelledby="codes-title">
@@ -242,14 +262,19 @@ export function SecondFactorSettings({
           className="form"
           onSubmit={(event) => {
             const code = value(event, "code");
+            const remember = remembered(event);
             void run(async () => {
-              const { recoveryCodes } = await send<{ recoveryCodes: string[] }>("finish", { code });
+              const { recoveryCodes } = await send<{ recoveryCodes: string[] }>("finish", {
+                code,
+                remember,
+              });
               setSecret("");
               setCodes(recoveryCodes);
             });
           }}
         >
           <CodeField id="finish-code" label="인증 앱의 6자리 번호" />
+          <RememberField />
           <div className="actions">
             <button type="submit" disabled={busy}>
               등록 완료
@@ -320,6 +345,29 @@ export function SecondFactorSettings({
       ) : (
         <p className="alert success">등록되어 있고 이번 로그인에서 인증을 마쳤습니다.</p>
       )}
+      <details className="workspace-help">
+        <summary>기억한 브라우저 지우기</summary>
+        <p>
+          다른 PC에서 기억하게 했거나 PC를 잃어버렸을 때 누르세요. 모든 브라우저에서 다음 로그인부터
+          번호를 다시 묻습니다. 비밀번호를 바꿔도 함께 지워집니다.
+        </p>
+        <button
+          type="button"
+          className="secondary"
+          disabled={forgetting.busy}
+          onClick={() =>
+            void forgetting.run(async () => {
+              setForgot(false);
+              await send("forget", {});
+              setForgot(true);
+            })
+          }
+        >
+          모두 지우기
+        </button>
+        <p role="status">{forgot ? "모두 지웠습니다." : ""}</p>
+        {forgetting.notice}
+      </details>
       <details className="workspace-help">
         <summary>휴대폰을 바꾸거나 잃어버렸어요</summary>
         <p>

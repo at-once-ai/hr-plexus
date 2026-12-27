@@ -15,6 +15,7 @@ import {
   verifyPassword,
 } from "./password";
 import { sessions, users } from "./schema";
+import { forgetBrowsers } from "./trusted-browsers";
 
 // 로그인·로그아웃·세션·비밀번호 변경(PRD 14.4-10)
 export const IDLE_MINUTES = 30;
@@ -238,6 +239,7 @@ export async function changePassword(
       .update(users)
       .set({ passwordHash: await hashPassword(input.newPassword), mustChangePassword: false })
       .where(eq(users.id, session.userId));
+    await forgetBrowsers(tx, session.userId);
     await recordAudit(tx, { action: "password.change", actorUserId: session.userId });
     return null;
   });
