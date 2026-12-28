@@ -209,6 +209,22 @@ export const contractExpiryActions = pgTable("econtract_expiry_actions", {
   actedAt: timestamp("acted_at", { withTimezone: true }).notNull().defaultNow(),
   writeTransactionId: text("write_transaction_id"),
 });
+export type ConsentWithdrawalStatus = "requested" | "stopped_deleted" | "retained_legal";
+// 동의 철회 요청·처리 기록(C8·C9). DB 함수로만 쓰고 처리 후에는 불변이다.
+export const contractConsentWithdrawals = pgTable("econtract_consent_withdrawals", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: tenantId(),
+  documentId: uuid("document_id").notNull(),
+  status: text("status").$type<ConsentWithdrawalStatus>().notNull(),
+  requestSealed: jsonb("request_sealed").$type<Envelope>(),
+  requestedBy: uuid("requested_by").notNull(),
+  requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+  requestTxId: text("request_tx_id").notNull(),
+  resolutionSealed: jsonb("resolution_sealed").$type<Envelope>(),
+  resolvedBy: uuid("resolved_by"),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  resolveTxId: text("resolve_tx_id"),
+});
 export const contractTemplateVersions = pgTable(
   "econtract_template_versions",
   {

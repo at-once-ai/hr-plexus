@@ -30,6 +30,7 @@ export const eventKind = pgEnum("event_kind", [
   "org",
   "migration",
   "subscription",
+  "consent_withdrawn",
 ]);
 // 확정·효력 발생·취소·정정
 export const eventPhase = pgEnum("event_phase", [

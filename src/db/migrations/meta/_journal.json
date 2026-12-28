@@ -379,6 +379,13 @@
       "when": 1798395600000,
       "tag": "0053_econtract_consent",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1798482000000,
+      "tag": "0054_econtract_consent_withdrawal",
+      "breakpoints": true
     }
   ]
 }

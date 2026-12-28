@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import { eq, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db/client";
-import { AuthError, resetSecondFactor, type Session } from "@/modules/auth";
+import { AuthError, asSystem, resetSecondFactor, type Session } from "@/modules/auth";
 import { auditLogs, secondFactors, users } from "@/modules/auth/schema";
-import { ContractDocuments, contractExpiry, notifyContract } from "@/modules/econtract";
+import {
+  ContractConsents,
+  ContractDocuments,
+  contractExpiry,
+  notifyContract,
+} from "@/modules/econtract";
 import { BUILTIN, BUILTIN_REVISION } from "@/modules/econtract/builtin";
 import { defaults } from "@/modules/econtract/content";
 import {
@@ -12,6 +17,7 @@ import {
   contractRevisions,
   contractSignatures,
 } from "@/modules/econtract/schema";
+import { listEvents } from "@/modules/events";
 import { afterAuditWrite } from "@/test/audit-interleave";
 import { PASSWORD } from "@/test/auth-fixture";
 import { syntheticContent } from "@/test/econtract-fixture";
@@ -434,5 +440,71 @@ export async function econtractSigningPostgresCases(db: Db, race: Race) {
   assert.equal(await statusOf(raceSoloId), "completed");
   console.log(
     "전자계약 PG24 동의서 단독 서명('동의하지 않음' 완료·PDF·DB제약·서명/취소 실제 잠금 경합) 통과",
+  );
+
+  // PG25: 동의 철회 요청·HR 동시 처리 실제 잠금 경합(먼저 끝난 하나만 처리·consent_withdrawn 이벤트 1건) 및 권한 격리(C7~C9).
+  c.advance(30);
+  const consents = new ContractConsents(() => c.contractKeys);
+  const { id: withdrawDocId } = await c.as("hrAll", (tx) =>
+    c.drafts.create(tx, {
+      employeeId: c.people.a1,
+      employeeUserId: c.users.a1,
+      companySignerId: null,
+      template: { id: null, kind: "performance-db-consent", revision: BUILTIN_REVISION },
+      content: {
+        values: {
+          ...defaults(BUILTIN["performance-db-consent"], "performance-db-consent").values,
+        },
+        confirmed: true,
+      },
+    }),
+  );
+  await c.as("hrAll", (tx) => c.drafts.request(tx, withdrawDocId, 1, 7));
+  const withdrawMember = await c.open("a1");
+  await withdrawMember.run((tx, s) =>
+    c.signing.sign(
+      tx,
+      s,
+      c.input(withdrawDocId, { signature: drawn, consentChoice: "agreed" }),
+      c.client,
+    ),
+  );
+  // 직원이 동시에 같은 동의서에 중복 철회 요청을 보내면 먼저 끝난 1건만 접수되고 두 번째는 CONFLICT로 거부된다.
+  const racedRequest = await pair(
+    ["a1", (tx) => consents.requestWithdrawal(tx, withdrawDocId)],
+    ["a1", (tx) => consents.requestWithdrawal(tx, withdrawDocId)],
+  );
+  refused(racedRequest, "CONFLICT");
+  const reqW = await c.as("a1", (tx) => consents.withdrawal(tx, withdrawDocId));
+  assert.ok(reqW);
+  assert.equal(reqW.status, "requested");
+  // 두 HR이 동시에 철회 처리를 시도하면 먼저 끝난 하나만 성공하고 두 번째는 CONFLICT로 거부된다.
+  const racedResolve = await pair(
+    ["hrAll", (tx) => consents.resolveWithdrawal(tx, withdrawDocId, "stopped_deleted")],
+    [
+      "hrSales",
+      (tx) =>
+        consents.resolveWithdrawal(tx, withdrawDocId, "retained_legal", {
+          legalReason: "동시 법령 보관",
+        }),
+    ],
+  );
+  refused(racedResolve, "CONFLICT");
+  const wInfo = await c.as("a1", (tx) => consents.withdrawal(tx, withdrawDocId));
+  assert.equal(wInfo?.status, "stopped_deleted");
+  const wEvents = await c.as("hrAll", (tx) =>
+    asSystem(tx, () => listEvents(tx, { changeId: reqW.id })),
+  );
+  assert.equal(wEvents.length, 1);
+  assert.equal(wEvents[0].kind, "consent_withdrawn");
+  // 정리 검사 전용 역할은 econtract_consent_withdrawals의 내용 열을 읽을 수 없다.
+  await assert.rejects(
+    db.transaction(async (tx) => {
+      await tx.execute(sql`set local role operator_archive_check_owner`);
+      await tx.execute(sql`select resolution_sealed from econtract_consent_withdrawals`);
+    }),
+  );
+  console.log(
+    "전자계약 PG25 동의 철회 요청·HR 동시 처리 실제 잠금 경합·consent_withdrawn 이벤트 1건·권한 격리 통과",
   );
 }

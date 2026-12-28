@@ -5,6 +5,7 @@ import {
   ContractDrafts,
   ContractSigning,
   companyTime,
+  contractConsents,
   contractExpiry,
   contractViews,
   testLinkAvailable,
@@ -15,6 +16,7 @@ import {
   BASE,
   bodyChanges,
   CONSENT_CHOICE_NAMES,
+  CONSENT_WITHDRAWAL_HR_NOTICE,
   compareKakaoPhone,
   counterpart,
   EXPIRY_ACTION_NAMES,
@@ -23,6 +25,7 @@ import {
   externalLabel,
   externalListName,
   FIXED_TERM_NOTICE,
+  isConsentKind,
   isEditable,
   isKakaoPhoneHeld,
   isPerformanceDbKind,
@@ -32,6 +35,7 @@ import {
   personLabel,
   REOPENABLE,
   showPhone,
+  WITHDRAWAL_STATUS_NAMES,
 } from "@/modules/econtract/client";
 import { recordCards } from "@/modules/hris";
 import { formatAt, loadShell } from "../../shell";
@@ -40,6 +44,7 @@ import { Deliveries } from "../[id]/deliveries";
 import { ExternalPanel } from "../[id]/external-panel";
 import { ContractHeading } from "../[id]/heading";
 import { ContractRounds } from "../[id]/rounds";
+import { WithdrawalResolveForm } from "../[id]/withdrawal-resolve";
 import { mayUse } from "../area";
 import { DocumentPanel } from "../document-panel";
 import { ExpiryActions } from "../expiry-actions";
@@ -86,6 +91,12 @@ export async function ContractView({
       link: await contractViews.link(tx, id),
       history: await new ContractDocuments().history(tx, id),
       expiryHistory: await contractExpiry.history(tx, id),
+      withdrawal:
+        isConsentKind(draft.snapshot.kind) &&
+        draft.status === "completed" &&
+        draft.consentChoice === "agreed"
+          ? await contractConsents.withdrawal(tx, id)
+          : null,
       at: await companyTime(tx),
     };
   });
@@ -210,6 +221,61 @@ export async function ContractView({
         </p>
       )}
       {perfDb && <p className="alert warning">{PERFORMANCE_DB_NOTICE}</p>}
+      {data.withdrawal && (
+        <section className="panel" aria-labelledby="consent-withdrawal-title">
+          <div className="workspace-section-head">
+            <div>
+              <h3 id="consent-withdrawal-title">동의 철회 요청</h3>
+              <p className="muted">
+                요청 {formatAt(data.withdrawal.requestedAt, shell.timezone)}
+                {data.withdrawal.resolvedAt &&
+                  ` · 처리 ${formatAt(data.withdrawal.resolvedAt, shell.timezone)}`}
+                {data.withdrawal.resolverEmail && ` · ${data.withdrawal.resolverEmail}`}
+              </p>
+            </div>
+            <span
+              className={`badge ${
+                data.withdrawal.status === "requested"
+                  ? "danger"
+                  : data.withdrawal.status === "stopped_deleted"
+                    ? "success"
+                    : "info"
+              }`}
+            >
+              {data.withdrawal.status === "requested"
+                ? "처리 필요"
+                : WITHDRAWAL_STATUS_NAMES[data.withdrawal.status]}
+            </span>
+          </div>
+          {data.withdrawal.requestNote && (
+            <p className="helpdesk-text">
+              <strong>직원 메모:</strong> {data.withdrawal.requestNote}
+            </p>
+          )}
+          {data.withdrawal.status === "requested" ? (
+            <>
+              <p className="alert">{CONSENT_WITHDRAWAL_HR_NOTICE}</p>
+              {data.factor === "ready" ? (
+                <WithdrawalResolveForm id={data.id} />
+              ) : (
+                <SecondFactorGate state={data.factor} purpose="동의 철회 요청을 처리하려면" />
+              )}
+            </>
+          ) : (
+            <>
+              {data.withdrawal.legalReason && (
+                <p className="helpdesk-text">
+                  <strong>직원에게 안내된 법령·보관 사유:</strong> {data.withdrawal.legalReason}
+                </p>
+              )}
+              {data.withdrawal.hrNote && (
+                <p className="hint helpdesk-text">HR 내부 메모: {data.withdrawal.hrNote}</p>
+              )}
+              <p className="hint">다른 모듈에 동의 철회 이벤트가 기록되었습니다.</p>
+            </>
+          )}
+        </section>
+      )}
       {kakaoPhoneHeld && employeeSign?.kakaoPhone && (
         <p className="alert danger" role="alert">
           <strong>

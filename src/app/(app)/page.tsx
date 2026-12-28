@@ -1,7 +1,7 @@
 import { getDb } from "@/db/client";
 import { withSession } from "@/modules/auth";
-import { contractExpiry } from "@/modules/econtract";
-import { BASE, type ExpiringCounts } from "@/modules/econtract/client";
+import { contractConsents, contractExpiry } from "@/modules/econtract";
+import { BASE, type ConsentCounts, type ExpiringCounts } from "@/modules/econtract/client";
 import { WorkspaceIcon } from "../workspace-icon";
 import { loadShell, ROLE_NAMES } from "./shell";
 
@@ -15,13 +15,20 @@ export default async function Home({
 }) {
   const shell = await loadShell();
   const { changed } = await searchParams;
-  // 곧 끝나는 계약 건수는 HR이나 업무 계약 담당자에게만 보인다(E4·E5).
+  // 곧 끝나는 계약 건수와 동의 철회 요청 건수는 담당자에게만 보인다(E4·E5·C9).
   let expiring: ExpiringCounts | null = null;
+  let consentCounts: ConsentCounts | null = null;
   if (shell.modules.includes("econtract") && (shell.hr || shell.business)) {
     try {
-      expiring = await withSession(getDb(), shell.session, (tx) => contractExpiry.counts(tx));
+      const summary = await withSession(getDb(), shell.session, async (tx) => ({
+        expiring: await contractExpiry.counts(tx),
+        consentCounts: shell.hr ? await contractConsents.counts(tx) : null,
+      }));
+      expiring = summary.expiring;
+      consentCounts = summary.consentCounts;
     } catch {
       expiring = null;
+      consentCounts = null;
     }
   }
   const quick = [
@@ -117,6 +124,27 @@ export default async function Home({
                 </a>
               </li>
             )}
+          </ul>
+        </section>
+      )}
+      {consentCounts && consentCounts.withdrawalRequested > 0 && (
+        <section className="panel" aria-labelledby="consent-withdrawal-home-title">
+          <div className="workspace-section-head">
+            <div>
+              <h2 id="consent-withdrawal-home-title">동의 철회 요청</h2>
+              <p className="muted">
+                직원이 보낸 동의 관련 요청 중 HR 확인·처리가 필요한 건수입니다. HR 담당자에게만
+                보입니다.
+              </p>
+            </div>
+            <span className="badge danger">처리 필요 {consentCounts.withdrawalRequested}건</span>
+          </div>
+          <ul className="link-list">
+            <li>
+              <a href="/econtract/consents?state=withdrawal_requested">
+                동의 철회 요청 {consentCounts.withdrawalRequested}건 확인하기
+              </a>
+            </li>
           </ul>
         </section>
       )}
