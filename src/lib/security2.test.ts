@@ -64,23 +64,36 @@ describe("가. 비밀값·환경변수", () => {
     expect(error).toBeInstanceOf(EnvError);
     expect(error?.message).toContain("PGLITE_DATA_DIR");
     expect(error?.message).not.toContain(secret);
-    // 접속 주소에 든 비밀번호도 오류에 나오지 않는다
-    const withUrl = (() => {
+    // 접속 주소에 든 비밀번호도 오류에 나오지 않는다(잘못된 스킴·원격 TLS 비활성화 포함)
+    const withBadUrl = (() => {
       try {
         loadEnv({
           NODE_ENV: "production",
-          DATABASE_URL: ["postgres://hr:", secret, "@db/hr"].join(""),
+          DATABASE_URL: ["mysql://hr:", secret, "@db/hr"].join(""),
         });
       } catch (e) {
         return (e as Error).message;
       }
     })();
-    expect(withUrl).toContain("DATABASE_URL");
-    expect(withUrl).not.toContain(secret);
+    expect(withBadUrl).toContain("DATABASE_URL");
+    expect(withBadUrl).not.toContain(secret);
+    const withRemoteNoTls = (() => {
+      try {
+        loadEnv({
+          NODE_ENV: "production",
+          DATABASE_URL: ["postgres://hr:", secret, "@db/hr"].join(""),
+          DATABASE_SSL_MODE: "disable",
+        });
+      } catch (e) {
+        return (e as Error).message;
+      }
+    })();
+    expect(withRemoteNoTls).toContain("DATABASE_SSL_MODE");
+    expect(withRemoteNoTls).not.toContain(secret);
     // 운영에서는 비용을 낮출 수 없고, 위치를 주면 시작한다
     expect(
       loadEnv({ NODE_ENV: "production", PGLITE_DATA_DIR: "/srv/hr", BCRYPT_COST: "4" }),
-    ).toEqual({ production: true, pgliteDataDir: "/srv/hr", bcryptCost: 12 });
+    ).toEqual({ production: true, pgliteDataDir: "/srv/hr", postgres: null, bcryptCost: 12 });
     // 개발 PC는 기본 위치를 쓴다
     expect(loadEnv({ NODE_ENV: "development" }).pgliteDataDir).toBe("./.data/pglite");
   });

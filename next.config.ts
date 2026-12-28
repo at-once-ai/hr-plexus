@@ -9,13 +9,16 @@ const BASE_HEADERS = [
 ];
 
 const nextConfig: NextConfig = {
+  // 컨테이너·서버리스 배포용 최소 실행 번들(1-10 O3).
+  output: "standalone",
   // 작업 규칙은 CLAUDE.md에서 관리하므로 next dev의 AGENTS.md 자동 생성을 끈다.
   agentRules: false,
   // 10MB PDF에 양식 값이 더해져도 proxy가 본문을 자르지 않게 한다. 크기는 각 API가 읽기 전에 확인한다.
   experimental: { agentUpgrade: false, proxyClientMaxBodySize: "11mb" },
-  // PGlite는 WASM 파일을 직접 읽으므로 번들링하지 않고 Node에서 그대로 불러온다. exceljs도 Node 그대로 쓴다.
+  // PGlite는 WASM 파일을 직접 읽으므로 번들링하지 않고 Node에서 그대로 불러온다. pg/exceljs도 Node 그대로 쓴다.
   serverExternalPackages: [
     "@electric-sql/pglite",
+    "pg",
     "exceljs",
     "sharp",
     "pdf-lib",
@@ -23,7 +26,7 @@ const nextConfig: NextConfig = {
   ],
   // 올린 PDF를 바꾸는 별도 프로세스는 빌드에 묶이지 않으므로 필요한 파일을 함께 내보낸다.
   outputFileTracingIncludes: {
-    "/*": ["./assets/fonts/NanumGothic-Regular.ttf"],
+    "/*": ["./assets/fonts/NanumGothic-Regular.ttf", "./docs/migration-guide.md"],
     "/api/econtract/upload": [
       "./workers/**",
       "./node_modules/pdfjs-dist/package.json",

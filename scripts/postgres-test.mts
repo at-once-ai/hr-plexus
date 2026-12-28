@@ -6,8 +6,9 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
 import sharp from "sharp";
 import { postgresTestUrl } from "@/config/env";
-import type { Db, Tx } from "@/db/client";
+import type { AppDbHandle, Db, Tx } from "@/db/client";
 import { MIGRATIONS_FOLDER } from "@/db/migrate";
+import { checkProdDb } from "@/lib/prod-preflight";
 import { assignRole, disableUser, login, removeRole, withContext } from "@/modules/auth";
 import { users } from "@/modules/auth/schema";
 import {
@@ -728,6 +729,19 @@ try {
   await operatorArchiveLoginRacePostgresCases(db, blockedRace);
   await operatorArchiveRenameRacePostgresCases(db, blockedRace);
   await supportAnnouncementPostgresCases(db);
+  const preflightDb = await checkProdDb({
+    kind: "postgres",
+    db,
+    pool,
+    close: async () => {},
+  } satisfies AppDbHandle);
+  assert.ok(
+    preflightDb.every((item) => item.ok),
+    `checkProdDb 실패: ${JSON.stringify(preflightDb.filter((i) => !i.ok))}`,
+  );
+  console.log(
+    `운영 사전 점검 checkProdDb 실제 PostgreSQL 18 검증 통과 (${preflightDb.length}항목)`,
+  );
 } finally {
   await pool.end();
 }

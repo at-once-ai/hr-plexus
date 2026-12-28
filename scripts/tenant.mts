@@ -6,8 +6,7 @@
 //         [--모듈 hris,hr_ops --시작일 2026-11-01 --근거 "계약 C-001"] [--확인]
 //   목록
 // 모듈은 코드(hris) 또는 이름(근태·휴가, 근태휴가)으로 적고 쉼표로 나눈다.
-import { loadEnv } from "@/config/env";
-import { createDb } from "@/db/client";
+import { type Db, openDb } from "@/db/client";
 import { AccessDeniedError, AuthError, dispatchAccountLink } from "@/modules/auth";
 import {
   listTenants,
@@ -89,7 +88,7 @@ function moduleCodes(input: string | undefined) {
     });
 }
 
-async function open(db: ReturnType<typeof createDb>["db"], argv: string[]) {
+async function open(db: Db, argv: string[]) {
   const { options, flags } = parse(argv);
   if (!options.name) throw new UsageError("--이름을 적으세요.");
   if (!options.admin) throw new UsageError("--관리자(첫 시스템 관리자 이메일)를 적으세요.");
@@ -129,7 +128,7 @@ async function open(db: ReturnType<typeof createDb>["db"], argv: string[]) {
   );
 }
 
-async function resendFirstAdminInvite(db: ReturnType<typeof createDb>["db"], argv: string[]) {
+async function resendFirstAdminInvite(db: Db, argv: string[]) {
   const { options } = parse(argv);
   if (!options.tenantId || !UUID.test(options.tenantId)) {
     throw new UsageError("초대재전송에는 --고객사 <UUID>를 입력하세요.");
@@ -152,7 +151,7 @@ async function resendFirstAdminInvite(db: ReturnType<typeof createDb>["db"], arg
   }
 }
 
-async function list(db: ReturnType<typeof createDb>["db"]) {
+async function list(db: Db) {
   const tenants = await listTenants(db);
   if (tenants.length === 0) {
     console.log("고객사가 없습니다.");
@@ -175,7 +174,8 @@ if (!command) {
   process.exit(1);
 }
 let exitCode = 0;
-const { client, db } = createDb(loadEnv().pgliteDataDir);
+const handle = openDb();
+const { db } = handle;
 try {
   switch (command) {
     case "개통":
@@ -209,6 +209,6 @@ try {
     console.error("처리하지 못했습니다(운영자 확인 필요):", error);
   }
 } finally {
-  await client.close();
+  await handle.close();
 }
 process.exit(exitCode);

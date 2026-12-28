@@ -10,8 +10,7 @@
 //   바로잡기  <고객사 ID> <사용 기록 ID> <뺄 크레딧> --사유 "중복 기록 정정"
 // 모듈은 코드(hris) 또는 이름(근태·휴가, 근태휴가)으로 적는다.
 import { sql } from "drizzle-orm";
-import { loadEnv } from "@/config/env";
-import { createDb, type Db, type Tx } from "@/db/client";
+import { type Db, openDb, type Tx } from "@/db/client";
 import { AccessDeniedError, withContext } from "@/modules/auth";
 import {
   ALWAYS_INCLUDED,
@@ -207,10 +206,10 @@ if (!command || !tenantId || !UUID.test(tenantId)) {
   console.error(USAGE);
   process.exit(1);
 }
-const { client, db } = createDb(loadEnv().pgliteDataDir);
+const handle = openDb();
 try {
   const { rest, options } = parse(argv);
-  await run(db, command, tenantId, rest, options);
+  await run(handle.db, command, tenantId, rest, options);
 } catch (error) {
   exitCode = 1;
   if (
@@ -223,6 +222,6 @@ try {
     console.error("처리하지 못했습니다(운영자 확인 필요):", error);
   }
 } finally {
-  await client.close();
+  await handle.close();
 }
 process.exit(exitCode);

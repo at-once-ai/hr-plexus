@@ -1,7 +1,7 @@
 // 서버를 종료한 뒤 별도 운영 터미널에서 실행. 키·복호화 값은 출력하지 않는다.
 import { sql } from "drizzle-orm";
-import { loadEnv, recordKeys } from "@/config/env";
-import { createDb } from "@/db/client";
+import { recordKeys } from "@/config/env";
+import { openDb } from "@/db/client";
 import { lockTimeline } from "@/db/timeline-lock";
 import { withContext } from "@/modules/auth";
 import { type Address, recordCards, type Sealed, UUID, unseal } from "@/modules/hris";
@@ -12,7 +12,8 @@ if (!["rotate", "verify"].includes(command) || !tenant || !UUID.test(tenant) || 
   console.error("사용: npm run record:keys -- <rotate|verify> <고객사 ID>");
   process.exit(1);
 }
-const { client, db } = createDb(loadEnv().pgliteDataDir);
+const handle = openDb();
+const { db } = handle;
 try {
   const keys = recordKeys();
   if (command === "rotate") {
@@ -86,5 +87,5 @@ try {
   );
   process.exitCode = 1;
 } finally {
-  await client.close();
+  await handle.close();
 }
