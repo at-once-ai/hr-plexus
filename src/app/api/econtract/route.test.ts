@@ -86,7 +86,7 @@ beforeEach(() => {
 });
 
 test("묶음 서명은 직원에게, 묶음 재전송은 고른 쪽에만 알리고 취소는 알리지 않는다", async () => {
-  const { expectedRevision: _, deliverTo: __, ...sign } = SIGN;
+  const { expectedRevision: _, deliverTo: __, kakaoPhone: ___, ...sign } = SIGN;
   const input = { ...sign, digest: "d" };
   expect((await call("sign-batch", input)).status).toBe(200);
   expect(stubs.act).toHaveBeenLastCalledWith("signBatch", { userId: "synthetic" }, input, {
@@ -148,6 +148,7 @@ const SIGN = {
   consent: true,
   signature: { type: "typed", name: "합성" },
   deliverTo: "private@synthetic.test",
+  kakaoPhone: "010-1234-5678",
   password: "합성",
   phoneCheck: "mock",
   code: null,

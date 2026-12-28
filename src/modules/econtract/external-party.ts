@@ -2,10 +2,18 @@ import { isExternalKind, type Kind, type SystemValues } from "./content";
 import { ContractError } from "./terms";
 
 // 회사 계정이 없는 계약 상대방(W3). 화면과 서버가 같은 규칙을 쓴다. 주민등록번호는 받지 않는다.
-type Contact = { name: string; email: string; phone: string };
+export type ExternalChannel = "email" | "kakao" | "both";
+export const EXTERNAL_CHANNELS: Record<ExternalChannel, string> = {
+  email: "메일만",
+  kakao: "카카오톡(알림톡)",
+  both: "메일과 카카오톡 둘 다",
+};
+type Contact = { name: string; email: string; phone: string; channel?: ExternalChannel };
 export type External =
   | ({ type: "person" } & Contact)
   | ({ type: "company"; company: string; bizNo: string; representative: string } & Contact);
+export const externalChannel = (external: Pick<External, "channel">): ExternalChannel =>
+  external.channel ?? "email";
 export const EXTERNAL_TYPES = { person: "개인", company: "법인·사업자" } as const;
 export const IDENTITY_TRIES = 5;
 export const LINK_MINUTES = 30;
@@ -24,11 +32,18 @@ export const digits = (value: unknown) =>
   typeof value === "string" ? value.replace(/[\s().-]/g, "") : "";
 // 자동 완성이 넣는 +82 형식도 010으로 맞춘다.
 const phoneDigits = (value: unknown) => digits(value).replace(/^\+820?/, "0");
-const phoneOf = (value: unknown) => {
+export function parsePhone(value: unknown) {
+  if (typeof value !== "string" || value.length > 30 || /\p{Cc}/u.test(value))
+    return fail("휴대폰: 010으로 시작하는 번호를 입력하세요.");
   const phone = phoneDigits(value);
   return /^01[016789]\d{7,8}$/.test(phone)
     ? phone
     : fail("휴대폰: 010으로 시작하는 번호를 입력하세요.");
+}
+const parseExternalChannel = (value: unknown): ExternalChannel => {
+  if (value === undefined) return "email";
+  if (value === "email" || value === "kakao" || value === "both") return value;
+  return fail("안내 방법: 메일, 카카오톡, 둘 다 중 하나를 고르세요.");
 };
 
 export function parseEmail(value: unknown) {
@@ -46,11 +61,15 @@ export function parseExternal(input: unknown): External {
   >;
   if (v.type !== "person" && v.type !== "company")
     return fail("상대방이 개인인지 법인인지 고르세요.");
-  const contact = () => ({
-    name: line(v.name, "서명할 사람 이름", 80),
-    email: parseEmail(v.email),
-    phone: phoneOf(v.phone),
-  });
+  const contact = () => {
+    const channel = parseExternalChannel(v.channel);
+    return {
+      name: line(v.name, "서명할 사람 이름", 80),
+      email: parseEmail(v.email),
+      phone: parsePhone(v.phone),
+      ...(channel !== "email" ? { channel } : {}),
+    };
+  };
   if (v.type === "person") return { type: "person", ...contact() };
   const company = line(v.company, "상호", 100);
   const bizNo = digits(v.bizNo);

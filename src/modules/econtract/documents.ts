@@ -240,12 +240,14 @@ export class ContractDocuments {
           : null,
       })),
       deliveries: deliveries.map(
-        ({ id, revision, kind, party, status, attachment, attemptedAt }) => ({
+        ({ id, revision, kind, party, channel, status, fallbackSms, attachment, attemptedAt }) => ({
           id,
           revision,
           kind,
           party,
+          channel,
           status,
+          fallbackSms,
           attachment,
           at: attemptedAt,
         }),

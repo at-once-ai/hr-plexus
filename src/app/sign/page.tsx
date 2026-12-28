@@ -27,7 +27,7 @@ export default async function SignEntryPage({
       )}
       {done === "left" && (
         <p className="alert success" role="status">
-          계약서를 닫았습니다. 다시 보려면 메일의 링크를 여세요.
+          계약서를 닫았습니다. 다시 보려면 메일이나 카카오톡(문자)의 링크를 여세요.
         </p>
       )}
       <EntryForm finished={done === "declined" || done === "left"} />

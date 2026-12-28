@@ -4,6 +4,7 @@ import {
   econtractKeys,
   emailDeliveryConfig,
   identityCheckMode,
+  kakaoDeliveryMode,
   type RecordKeys,
 } from "@/config/env";
 import type { Tx } from "@/db/client";
@@ -15,10 +16,17 @@ import { requireSubscribed } from "@/modules/subscription";
 import { isWaiting } from "./client";
 import { type Envelope, unseal } from "./crypto";
 import { ContractDocuments, sha256 } from "./documents";
+import { externalChannel } from "./external-party";
+import { contractKakaoMessage, type KakaoSender, sendKakao } from "./kakao";
 import { type SignatureRecord, signatureAddress } from "./records";
-import { contractBatchDeliveries, contractDeliveries, contractSignatures } from "./schema";
+import {
+  contractBatchDeliveries,
+  contractDeliveries,
+  contractSignatures,
+  type DeliveryChannel,
+} from "./schema";
 import type { Party } from "./signature";
-import type { Snapshot } from "./snapshot";
+import { readSnapshot, type Snapshot } from "./snapshot";
 import { ContractError, UUID } from "./terms";
 import { companyTime, contractViews } from "./views";
 
@@ -31,12 +39,36 @@ type Target = {
   party: Party;
   email: string;
   company: string;
-  // 외부인의 이메일이 든 계약 내용
+  // 외부인 정보나 계약 이름을 읽는 암호화 본문
   sealed: Envelope | null;
   // 계정을 쓸 수 있는지
   active: boolean;
+  // 회사 계정이 없는 외부인인지
+  external: boolean;
 };
-type Attempt = Target & { attempt: string; link?: string };
+type Planned =
+  | {
+      channel: "email";
+      revision: number;
+      kind: "turn" | "completed";
+      party: Party;
+      email: string;
+      company: string;
+      external: boolean;
+      // 계정을 쓸 수 없고 따로 정한 메일도 없어 보낼 수 없는 내부 직원
+      unreachable?: true;
+    }
+  | {
+      channel: "kakao";
+      revision: number;
+      kind: "turn" | "completed";
+      party: Party;
+      phone: string;
+      company: string;
+      contractName: string;
+      external: boolean;
+    };
+type Attempt = Planned & { attempt: string; link?: string };
 // 외부인에게 보낼 때마다 링크를 새로 만든다. 앞 링크는 못 쓴다(X4). 값은 여기서만 알고 저장하지 않는다.
 async function issueLink(tx: Tx, id: string) {
   const link = newSessionToken();
@@ -49,21 +81,21 @@ async function tenantOf(tx: Tx) {
   const result = await tx.execute(sql`select app_tenant_id() as tenant`);
   return (result.rows[0] as { tenant: string }).tenant;
 }
-async function externalEmail(
-  tx: Tx,
+function unsealSnapshot(
+  tenant: string,
   id: string,
-  { sealed, revision }: Target,
+  revision: number,
+  sealed: Envelope,
   keys: () => RecordKeys,
 ) {
-  const address = { tenant: await tenantOf(tx), document: id, revision };
-  return unseal<Snapshot>(sealed as Envelope, address, keys()).external?.email ?? "";
+  return readSnapshot(unseal<Snapshot>(sealed, { tenant, document: id, revision }, keys()));
 }
-// 직원이 서명할 때 정한 메일(D3). 당사자는 받은 서명 함수로, HR은 표로 읽는다. 정하지 않았으면 로그인 메일이다.
-// 계정을 쓸 수 없으면 로그인 메일은 다른 사람이 넘겨받았을 수 있어 따로 정한 메일로만 보낸다.
-async function chosenEmail(
+// 직원이 서명할 때 정한 메일(D3)과 카카오톡 번호(D6). 당사자는 받은 서명 함수로, HR은 표로 읽는다.
+async function chosenRecord(
   tx: Tx,
+  tenant: string,
   id: string,
-  { email, revision, active }: Target,
+  revision: number,
   keys: () => RecordKeys,
 ) {
   const received = await tx.execute(
@@ -82,10 +114,8 @@ async function chosenEmail(
           ),
         );
   if (!stored) throw new Error("직원의 서명을 찾을 수 없음");
-  const address = signatureAddress(await tenantOf(tx), id, "employee", revision);
-  const { deliverTo } = unseal<SignatureRecord>(stored.sealed, address, keys());
-  if (!active) return deliverTo && deliverTo !== email ? deliverTo : null;
-  return deliverTo ?? email;
+  const address = signatureAddress(tenant, id, "employee", revision);
+  return unseal<SignatureRecord>(stored.sealed, address, keys());
 }
 // 받는 쪽 메일이 거절하지 않을 크기(D2)
 export const MAIL_FILE_MAX = 10 * 1024 * 1024;
@@ -99,7 +129,7 @@ async function requireResendable(tx: Tx, id: string) {
   if (!summary)
     throw new ContractError("NOT_FOUND", "계약을 찾을 수 없거나 사용할 권한이 없습니다.");
   if (!(summary.status === "completed" || (isWaiting(summary.status) && summary.partiesOk)))
-    throw new ContractError("CONFLICT", "지금은 메일을 보낼 사람이 없는 계약입니다.");
+    throw new ContractError("CONFLICT", "지금은 안내를 보낼 사람이 없는 계약입니다.");
   const [last] = await tx
     .select({
       recent: sql<boolean>`${contractDeliveries.attemptedAt} > now() - make_interval(secs => ${RESEND_SECONDS})`,
@@ -111,12 +141,16 @@ async function requireResendable(tx: Tx, id: string) {
   if (last?.recent)
     throw new ContractError("CONFLICT", "방금 보내려고 시도했습니다. 1분 뒤에 다시 보내세요.");
 }
-// 같은 안내가 한 사람에게만 실패했으면 그 사람에게만 다시 보낸다.
-async function onlyFailed(tx: Tx, id: string, targets: Target[]) {
-  if (!targets.length) return targets;
-  const { revision, kind } = targets[0];
+// 사람·안내 방법별로 실패하거나 결과가 확인되지 않은 것만 다시 보낸다.
+async function onlyFailed(tx: Tx, id: string, planned: Planned[]) {
+  if (!planned.length) return planned;
+  const { revision, kind } = planned[0];
   const rows = await tx
-    .select({ party: contractDeliveries.party, status: contractDeliveries.status })
+    .select({
+      party: contractDeliveries.party,
+      channel: contractDeliveries.channel,
+      status: contractDeliveries.status,
+    })
     .from(contractDeliveries)
     .where(
       and(
@@ -126,14 +160,117 @@ async function onlyFailed(tx: Tx, id: string, targets: Target[]) {
       ),
     )
     .orderBy(desc(contractDeliveries.attemptedAt));
-  // 외부인의 링크가 잠겼으면 앞 메일이 잘 갔어도 새 링크를 보내야 한다.
+  // 외부인의 링크가 잠겼으면 앞 안내가 잘 갔어도 새 링크를 보내야 한다.
   const locked = (await contractViews.link(tx, id))?.locked;
-  const failed = targets.filter((t) => {
-    if (t.sealed && locked) return true;
-    const last = rows.find((r) => r.party === t.party);
+  const failed = planned.filter((item) => {
+    if (item.external && locked) return true;
+    const last = rows.find((r) => r.party === item.party && r.channel === item.channel);
     return !last || last.status === "failed" || last.status === "pending";
   });
-  return failed.length ? failed : targets;
+  return failed.length ? failed : planned;
+}
+// 대상별 보낼 방법(메일·카카오톡)을 정한다(D6). 완료본 메일은 항상 보낸다.
+async function expand(tx: Tx, id: string, found: Target[], keys: () => RecordKeys) {
+  const tenant = found.length ? await tenantOf(tx) : "";
+  const planned: Planned[] = [];
+  for (const target of found) {
+    const { revision, kind, party, company, external } = target;
+    if (external) {
+      const snapshot = unsealSnapshot(tenant, id, revision, target.sealed as Envelope, keys);
+      const ext = snapshot.external;
+      if (!ext) throw new Error("외부인 정보를 찾을 수 없음");
+      const mode = externalChannel(ext);
+      if (kind === "completed" || mode !== "kakao")
+        planned.push({
+          channel: "email",
+          revision,
+          kind,
+          party,
+          email: ext.email,
+          company,
+          external: true,
+        });
+      if (mode === "kakao" || mode === "both")
+        planned.push({
+          channel: "kakao",
+          revision,
+          kind,
+          party,
+          phone: ext.phone,
+          company,
+          contractName: snapshot.template.name,
+          external: true,
+        });
+      continue;
+    }
+    if (kind === "completed" && party === "employee") {
+      // 서명 기록을 풀지 못하면 빈 주소로 두어 그 사람만 실패로 남긴다.
+      const record = await chosenRecord(tx, tenant, id, revision, keys).catch(() => null);
+      if (!record) {
+        planned.push({
+          channel: "email",
+          revision,
+          kind,
+          party,
+          email: "",
+          company,
+          external: false,
+        });
+        continue;
+      }
+      // 계정을 쓸 수 없으면 로그인 메일은 다른 사람이 넘겨받았을 수 있어 따로 정한 메일로만 보낸다.
+      const email = target.active
+        ? (record.deliverTo ?? target.email)
+        : record.deliverTo && record.deliverTo !== target.email
+          ? record.deliverTo
+          : null;
+      if (email === null)
+        planned.push({
+          channel: "email",
+          revision,
+          kind,
+          party,
+          email: "",
+          company,
+          external: false,
+          unreachable: true,
+        });
+      else
+        planned.push({ channel: "email", revision, kind, party, email, company, external: false });
+      // 계정을 쓸 수 있는 직원이 서명할 때 번호를 적었으면 완료 안내를 카카오톡으로도 보낸다(D6).
+      if (target.active && record.kakaoPhone) {
+        let contractName = "계약서";
+        if (target.sealed) {
+          try {
+            contractName = unsealSnapshot(tenant, id, revision, target.sealed, keys).template.name;
+          } catch {
+            // 스냅샷 복호화가 실패해도 완료본 메일과 알림톡 발송 전체를 막지 않는다.
+          }
+        }
+        planned.push({
+          channel: "kakao",
+          revision,
+          kind,
+          party,
+          phone: record.kakaoPhone,
+          company,
+          contractName,
+          external: false,
+        });
+      }
+      continue;
+    }
+    planned.push({
+      channel: "email",
+      revision,
+      kind,
+      party,
+      email: target.email,
+      company,
+      external: false,
+    });
+  }
+  return planned;
 }
 // 보내기 전에 시도를 남긴다. 도중에 끊겨도 "결과 확인 안 됨"으로 보인다.
 async function reserve(
@@ -145,32 +282,29 @@ async function reserve(
   await lockTimeline(tx);
   if (resend) await requireResendable(tx, id);
   const result = await tx.execute(
-    sql`select revision, kind, party, email, company, sealed, active from app_econtract_mail_targets(${id}::uuid) order by party`,
+    sql`select revision, kind, party, email, company, sealed, active, external from app_econtract_mail_targets(${id}::uuid) order by party`,
   );
-  const found = result.rows as Target[];
+  const planned = await expand(tx, id, result.rows as Target[], keys);
+  const selected = resend ? await onlyFailed(tx, id, planned) : planned;
   const attempts: Attempt[] = [];
   let unreachable = false;
-  for (const target of resend ? await onlyFailed(tx, id, found) : found) {
-    const own = target.kind === "completed" && target.party === "employee" && !target.sealed;
-    // 주소를 풀지 못하면 빈 값으로 두어 그 사람만 실패로 남긴다.
-    const chosen = own ? await chosenEmail(tx, id, target, keys).catch(() => "") : target.email;
-    if (own && chosen === null) {
+  for (const item of selected) {
+    if (item.channel === "email" && item.unreachable) {
       unreachable = true;
       continue;
     }
     const attempt = randomUUID();
-    const { revision, kind, party } = target;
+    const { revision, kind, party, channel } = item;
     const saved = await tx.execute(
-      sql`select app_econtract_start_delivery(${attempt}::uuid, ${id}::uuid, ${revision}::integer, ${kind}, ${party}) as ok`,
+      sql`select app_econtract_start_delivery(${attempt}::uuid, ${id}::uuid, ${revision}::integer, ${kind}, ${party}, ${channel}) as ok`,
     );
-    if (!(saved.rows[0] as { ok: boolean }).ok) continue;
-    if (!target.sealed) attempts.push({ ...target, attempt, email: chosen ?? "" });
-    else {
-      const link = await issueLink(tx, id);
-      const email = await externalEmail(tx, id, target, keys);
-      if (!link || !email) throw new Error("외부인 링크를 만들 수 없음");
-      attempts.push({ ...target, attempt, email, link });
-    }
+    if ((saved.rows[0] as { ok: boolean }).ok) attempts.push({ ...item, attempt });
+  }
+  // 같은 발송에서 메일과 카카오톡을 둘 다 보내면 같은 새 링크를 담아 앞 링크가 바로 무효가 되지 않게 한다.
+  if (attempts.some((a) => a.external)) {
+    const link = await issueLink(tx, id);
+    if (!link) throw new Error("외부인 링크를 만들 수 없음");
+    for (const item of attempts) if (item.external) item.link = link;
   }
   return { attempts, unreachable };
 }
@@ -179,7 +313,8 @@ async function reserve(
 async function attach(
   run: Run,
   documents: ContractDocuments,
-  { attempt, email }: Attempt,
+  attempt: string,
+  email: string,
   file: { number: string; pdf: Uint8Array; at: string },
 ) {
   const copy = await documents.copy(file.pdf, { email, at: file.at, mailed: true });
@@ -193,22 +328,28 @@ async function attach(
   return fits ? { name: `${file.number}.pdf`, content: copy } : ("too_large" as const);
 }
 
-// 지금 차례인 사람에게는 링크를, 완료되면 두 사람에게 서명본 PDF와 링크를 보낸다(U6·D1).
-// 업무를 커밋한 뒤에 부른다. 메일이 실패해도 서명은 그대로이며 HR이 다시 보낸다.
+// 지금 차례인 사람에게는 링크를, 완료되면 서명본 PDF 메일과(선택 시) 카카오톡 알림톡을 보낸다(U6·D1·D5~D8).
+// 업무를 커밋한 뒤에 부른다. 발송이 실패해도 서명은 그대로이며 HR이 다시 보낸다.
 export async function notifyContract(
   run: Run,
   id: string,
   {
     resend = false,
     sender = sendEmail,
+    kakaoSender = sendKakao,
     keys = econtractKeys,
-  }: { resend?: boolean; sender?: EmailSender; keys?: () => RecordKeys } = {},
+  }: {
+    resend?: boolean;
+    sender?: EmailSender;
+    kakaoSender?: KakaoSender;
+    keys?: () => RecordKeys;
+  } = {},
 ): Promise<MailStatus | null> {
   try {
     const { attempts, unreachable } = await run((tx) => reserve(tx, id, resend, keys));
     const documents = new ContractDocuments(keys);
-    // 서명본을 읽지 못하면 링크만 보내지 않고 실패로 남겨 HR이 다시 보내게 한다.
-    const signed = attempts.some((a) => a.kind === "completed")
+    // 완료 메일이 있을 때만 서명본을 읽는다. 읽지 못하면 링크만 보내지 않고 실패로 남긴다.
+    const signed = attempts.some((a) => a.kind === "completed" && a.channel === "email")
       ? await run(async (tx) => ({
           ...(await documents.original(tx, id)),
           at: await companyTime(tx),
@@ -216,22 +357,41 @@ export async function notifyContract(
       : null;
     const results: MailStatus[] = [];
     for (const target of attempts) {
-      const { attempt, email, revision, kind, party, company, link } = target;
+      const { attempt, revision, kind, party, company, link } = target;
       let status: MailStatus = "failed";
+      let fallbackSms = false;
       let file: Awaited<ReturnType<typeof attach>> | undefined;
       try {
-        if (!email) throw new Error("받을 메일을 읽을 수 없음");
-        if (kind === "completed") {
-          if (!signed) throw new Error("서명본을 읽을 수 없음");
-          file = await attach(run, documents, target, signed);
+        if (target.channel === "email") {
+          if (!target.email) throw new Error("받을 메일을 읽을 수 없음");
+          if (kind === "completed") {
+            if (!signed) throw new Error("서명본을 읽을 수 없음");
+            file = await attach(run, documents, attempt, target.email, signed);
+          }
+          status = await sender(contractLinkEmail(target.email, { id, kind, company, link, file }));
+        } else {
+          if (!target.phone) throw new Error("받을 휴대폰 번호를 읽을 수 없음");
+          const sent = await kakaoSender(
+            contractKakaoMessage(target.phone, {
+              id,
+              kind,
+              company,
+              contractName: target.contractName,
+              link,
+            }),
+          );
+          status = sent.status;
+          fallbackSms = status !== "failed" && sent.fallbackSms;
         }
-        status = await sender(contractLinkEmail(email, { id, kind, company, link, file }));
       } catch {
-        // 주소나 공급자 응답을 로그에 남기지 않는다. 실패로 기록해 HR 화면에 표시한다.
+        // 주소·번호나 공급자 응답을 로그에 남기지 않는다. 실패로 기록해 HR 화면에 표시한다.
       }
       results.push(status);
+      const channel: DeliveryChannel = target.channel;
       await run(async (tx) => {
-        await tx.execute(sql`select app_econtract_finish_delivery(${attempt}::uuid, ${status})`);
+        await tx.execute(
+          sql`select app_econtract_finish_delivery(${attempt}::uuid, ${status}, ${fallbackSms})`,
+        );
         await recordAudit(tx, {
           action: "econtract.notify",
           targetType: "econtract",
@@ -240,8 +400,10 @@ export async function notifyContract(
             revision,
             kind,
             party,
+            channel,
             status,
             ...(file && { attached: file !== "too_large" }),
+            ...(fallbackSms && { fallbackSms: true }),
           },
         });
       });
@@ -250,15 +412,19 @@ export async function notifyContract(
     return unreachable ? "unreachable" : (results[0] ?? null);
   } catch (error) {
     if (resend && error instanceof ContractError) throw error;
-    console.error("전자계약 메일 처리에 실패했습니다.");
+    console.error("전자계약 안내 처리에 실패했습니다.");
     return "failed";
   }
 }
 
-// 시험 환경에서만 HR 화면에 링크를 보여 준다(W2). 운영이나 실제 메일 설정에서는 만들지 않는다.
+// 시험 환경에서만 HR 화면에 링크를 보여 준다(W2). 운영이나 실제 발송 설정에서는 만들지 않는다.
 export function testLinkAvailable() {
   try {
-    return identityCheckMode() === "mock" && emailDeliveryConfig().mode === "mock";
+    return (
+      identityCheckMode() === "mock" &&
+      emailDeliveryConfig().mode === "mock" &&
+      kakaoDeliveryMode() === "mock"
+    );
   } catch {
     return false;
   }
@@ -366,8 +532,23 @@ export async function notifyBatchEmployees(
             from app_econtract_batch_mail_due(${id}::uuid,
               array(select jsonb_array_elements_text(${JSON.stringify(tried)}::jsonb)::uuid), ${MAIL_CHUNK})`,
         );
-        const started: (Attempt & { documentId: string })[] = [];
-        for (const target of due.rows as (Target & { documentId: string })[]) {
+        const started: {
+          attempt: string;
+          documentId: string;
+          revision: number;
+          kind: "turn" | "completed";
+          party: Party;
+          email: string;
+          company: string;
+        }[] = [];
+        for (const target of due.rows as {
+          documentId: string;
+          revision: number;
+          kind: "turn" | "completed";
+          party: Party;
+          email: string;
+          company: string;
+        }[]) {
           tried.push(target.documentId);
           const attempt = randomUUID();
           const saved = await tx.execute(
@@ -398,7 +579,13 @@ export async function notifyBatchEmployees(
               action: "econtract.notify",
               targetType: "econtract",
               targetId: r.id,
-              detail: { revision: r.revision, kind: "turn", party: "employee", status: r.status },
+              detail: {
+                revision: r.revision,
+                kind: "turn",
+                party: "employee",
+                channel: "email",
+                status: r.status,
+              },
             })),
           );
         });

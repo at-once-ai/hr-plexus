@@ -26,7 +26,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   "econtract.recall": "시험 계약 서명 요청 취소",
   "econtract.document.create": "완료 계약서 PDF 만들기",
   "econtract.document.download": "완료 계약서 PDF 내려받기",
-  "econtract.notify": "계약 안내 메일",
+  "econtract.notify": "계약 안내 발송",
   "econtract.external.verify": "계약 상대방 본인 확인(시험용)",
   "econtract.external.view": "계약 상대방 열람",
   "econtract.external.testlink": "계약 상대방 시험용 링크 만들기",

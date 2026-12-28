@@ -2,7 +2,13 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { getDb } from "@/db/client";
 import { ContractError, ContractExternal, identityAvailable } from "@/modules/econtract";
-import { DOWNLOAD_DAYS, NOTICE, partyName, statusName } from "@/modules/econtract/client";
+import {
+  DOWNLOAD_DAYS,
+  externalChannel,
+  NOTICE,
+  partyName,
+  statusName,
+} from "@/modules/econtract/client";
 import { SubscriptionError } from "@/modules/subscription";
 import { ContractHeading } from "../../(app)/econtract/[id]/heading";
 import { ContractPaper } from "../../(app)/econtract/paper";
@@ -44,6 +50,7 @@ export default async function ExternalContractPage() {
     );
   const { snapshot, turn } = data;
   const { system, values, template, content, external } = snapshot;
+  const usesKakao = Boolean(external && externalChannel(external) !== "email");
   const identity = identityAvailable();
   return (
     <main className="page sign-page">
@@ -66,9 +73,9 @@ export default async function ExternalContractPage() {
         <>
           <p className="alert success">
             <strong>두 사람이 모두 서명했습니다.</strong> 완료된 계약은 바꿀 수 없습니다. 서명본
-            PDF를 메일로 보냅니다(지금은 시험용이라 실제로 보내지 않습니다). 메일이 오지 않거나
-            링크만 올 수 있고, 메일의 링크로 {DOWNLOAD_DAYS}일 동안 다시 받을 수 있으니 지금
-            내려받아 보관하세요.
+            PDF를 메일로 보내며{usesKakao && ", 카카오톡으로도 완료 안내를 보냅니다"} (지금은
+            시험용이라 실제로 보내지 않습니다). 안내가 오지 않거나 링크만 올 수 있고, 링크로{" "}
+            {DOWNLOAD_DAYS}일 동안 다시 받을 수 있으니 지금 내려받아 보관하세요.
           </p>
           <ExternalDocument id={data.id} number={data.document?.number ?? null} />
         </>
@@ -134,6 +141,7 @@ export default async function ExternalContractPage() {
           name={data.name}
           recentFor={null}
           email={external?.email}
+          kakao={usesKakao}
           signable={identity && data.signersOk}
           external
         />

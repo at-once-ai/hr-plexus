@@ -9,6 +9,7 @@ import { type Envelope, unseal } from "./crypto";
 import { ContractDocuments } from "./documents";
 import { pageView } from "./drafts";
 import { IDENTITY_TRIES, LINK_MINUTES, sameIdentity } from "./external-party";
+import type { KakaoSender } from "./kakao";
 import { notifyContract } from "./mail";
 import { type Client, ContractSigning, identityAvailable } from "./signing";
 import type { Snapshot } from "./snapshot";
@@ -20,7 +21,7 @@ const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const ended = () =>
   new ContractError(
     "NOT_FOUND",
-    "링크가 만료됐거나 새 링크로 바뀌었습니다. 가장 최근에 받은 메일의 링크를 여세요. 그래도 안 되면 계약을 보낸 회사에 문의하세요.",
+    "링크가 만료됐거나 새 링크로 바뀌었습니다. 가장 최근에 받은 메일이나 카카오톡(문자)의 링크를 여세요. 그래도 안 되면 계약을 보낸 회사에 문의하세요.",
   );
 const locked = () =>
   new ContractError(
@@ -28,11 +29,14 @@ const locked = () =>
     `본인 확인을 ${IDENTITY_TRIES}번 틀려 링크를 잠갔습니다. 계약을 보낸 회사에 새 링크를 요청하세요.`,
   );
 const expired = () =>
-  new ContractError("NOT_FOUND", "본인 확인 시간이 끝났습니다. 메일의 링크를 다시 여세요.");
+  new ContractError(
+    "NOT_FOUND",
+    "본인 확인 시간이 끝났습니다. 메일이나 카카오톡(문자)의 링크를 다시 여세요.",
+  );
 const otherContract = () =>
   new ContractError(
     "CONFLICT",
-    "다른 창에서 다른 계약을 열어 이 화면의 확인이 끝났습니다. 이 계약의 메일 링크를 다시 여세요.",
+    "다른 창에서 다른 계약을 열어 이 화면의 확인이 끝났습니다. 이 계약의 메일이나 카카오톡(문자) 링크를 다시 여세요.",
   );
 const mismatch = (left: number) =>
   left > 0
@@ -200,6 +204,7 @@ export class ContractExternal {
     } & Identity,
     client: Client,
     sender?: EmailSender,
+    kakaoSender?: KakaoSender,
   ) {
     const result = await this.as(
       session,
@@ -210,13 +215,14 @@ export class ContractExternal {
       { write: true, shown: String(input.id) },
     );
     if (result instanceof ContractError) throw result;
-    // 새 링크를 담은 완료 메일을 두 사람에게 보낸다. 지금 화면의 인증은 이어진다.
+    // 완료본 메일과(선택 시) 카카오톡 완료 안내를 보낸다. 지금 화면의 인증은 이어진다.
     const mail = await notifyContract(
       (fn) => this.as(session, (tx) => fn(tx), { shown: result.id }),
       result.id,
       {
         keys: this.keys,
         sender,
+        kakaoSender,
       },
     );
     return { completed: result.completed, mail };

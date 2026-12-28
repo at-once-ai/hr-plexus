@@ -2,7 +2,14 @@
 
 import { useRouter } from "next/navigation";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
-import { drawnEnough, PAD, type Party, REASON_MAX, strokePath } from "@/modules/econtract/client";
+import {
+  drawnEnough,
+  PAD,
+  type Party,
+  parsePhone,
+  REASON_MAX,
+  strokePath,
+} from "@/modules/econtract/client";
 import { signApi } from "../../../../sign/api";
 import { IdentityFields } from "../../../../sign/identity";
 import { PasswordField } from "../../../../ui-feedback";
@@ -76,6 +83,7 @@ export function SignForm({
   batch,
   external = false,
   email = "",
+  kakao = false,
 }: {
   id: string;
   revision: number;
@@ -91,6 +99,8 @@ export function SignForm({
   external?: boolean;
   // 서명본을 받을 메일. 직원은 바꿀 수 있고, 외부인은 회사가 적은 주소다.
   email?: string;
+  // 외부인 계약에서 카카오톡 완료 안내도 함께 보내는지
+  kakao?: boolean;
 }) {
   const router = useRouter();
   // 결과는 누른 단추 옆에 보여 준다.
@@ -129,6 +139,17 @@ export function SignForm({
   const [mailAgain, setMailAgain] = useState("");
   const mailChanged = mail.trim() !== email;
   const mailWrong = mailAgain.trim() !== "" && mail.trim() !== mailAgain.trim();
+  const [wantsKakao, setWantsKakao] = useState(false);
+  const [kakaoPhone, setKakaoPhone] = useState("");
+  let kakaoPhoneError = "";
+  if (chooses && wantsKakao) {
+    try {
+      parsePhone(kakaoPhone);
+    } catch (error) {
+      kakaoPhoneError = error instanceof Error ? error.message : "휴대폰 번호를 확인하세요.";
+    }
+  }
+  const kakaoPhoneWrong = wantsKakao && kakaoPhone.trim() !== "" && Boolean(kakaoPhoneError);
   const [reason, setReason] = useState("");
   // 화면을 열어 둔 채 10분이 지나면 번호 칸을 다시 보여 준다.
   const [recent, setRecent] = useState(recentFor !== null);
@@ -143,6 +164,7 @@ export function SignForm({
     !signed && (how === "typed" ? "이름 입력" : "서명 그리기"),
     chooses && !mail.trim() && "서명본을 받을 메일",
     chooses && mailChanged && mail.trim() !== mailAgain.trim() && "바꾼 메일 한 번 더 입력",
+    chooses && wantsKakao && Boolean(kakaoPhoneError) && "카카오톡을 받을 휴대폰 번호",
     !phone && !external && "시험용 휴대폰 인증",
   ].filter(Boolean);
   return (
@@ -184,6 +206,7 @@ export function SignForm({
                     phoneCheck: phone ? "mock" : null,
                     code: party === "company" && !recent ? String(data.get("code") ?? "") : null,
                     ...(chooses && { deliverTo: mail.trim() }),
+                    ...(chooses && wantsKakao && { kakaoPhone: kakaoPhone.trim() }),
                   });
                 } catch (error) {
                   // 번호는 한 번만 쓸 수 있어 비우고 다시 받는다.
@@ -299,12 +322,46 @@ export function SignForm({
                     </p>
                   </div>
                 )}
+                <label className="consent">
+                  <input
+                    type="checkbox"
+                    checked={wantsKakao}
+                    onChange={(event) => setWantsKakao(event.target.checked)}
+                  />
+                  완료 안내를 카카오톡으로도 받기 (시험용)
+                </label>
+                {wantsKakao && (
+                  <div className="field">
+                    <label htmlFor="deliver-kakao-phone">카카오톡을 받을 휴대폰 번호</label>
+                    <input
+                      id="deliver-kakao-phone"
+                      type="tel"
+                      inputMode="tel"
+                      value={kakaoPhone}
+                      maxLength={20}
+                      autoComplete="tel"
+                      placeholder="010-1234-5678"
+                      aria-describedby="deliver-kakao-note"
+                      aria-invalid={kakaoPhoneWrong}
+                      required
+                      onChange={(event) => setKakaoPhone(event.target.value)}
+                    />
+                    <p id="deliver-kakao-note" className="hint">
+                      {kakaoPhoneWrong && <strong>{kakaoPhoneError} </strong>}
+                      모두 서명하면 카카오톡 알림톡(보내지 못하면 문자)으로 완료 안내를 보냅니다.
+                      알림에는 회사명과 계약 이름만 들어가며 금액은 넣지 않습니다. 버튼을 누르면
+                      로그인 뒤 계약서를 보고 PDF를 받을 수 있습니다. 완료본 메일은 항상 보냅니다.
+                      이 번호는 이 계약에만 쓰며 계약 담당자가 볼 수 있습니다.
+                    </p>
+                  </div>
+                )}
               </>
             )}
             {external && email && (
               <p>
-                모두 서명하면 서명본 PDF를 <strong>{email}</strong>로 보냅니다. 주소가 다르면
-                서명하지 말고 계약을 보낸 회사에 알려 주세요.
+                모두 서명하면 서명본 PDF를 <strong>{email}</strong>로 보냅니다
+                {kakao && " (카카오톡 알림톡으로도 완료 안내를 보냅니다)"}. 주소가 다르면 서명하지
+                말고 계약을 보낸 회사에 알려 주세요.
               </p>
             )}
             {external && (
