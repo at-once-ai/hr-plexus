@@ -6,6 +6,13 @@ export { ContractDocuments, type DocumentInfo } from "./documents";
 export { ContractDrafts, requireBusiness } from "./drafts";
 export { ContractExternal } from "./external";
 export {
+  contractKakaoMessage,
+  type KakaoDeliveryResult,
+  type KakaoMessage,
+  type KakaoSender,
+  sendKakao,
+} from "./kakao";
+export {
   type MailStatus,
   notifyBatchEmployees,
   notifyBatchSigner,

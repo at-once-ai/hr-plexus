@@ -319,7 +319,7 @@ export async function contractPdf(input: {
     room(70);
     write(`${partyName(s.party, external)} ${s.name}`, { size: 10 });
     const checks = [
-      s.link ? "메일 링크" : "비밀번호",
+      s.link ? "안내 링크" : "비밀번호",
       s.link ? "시험용 본인 확인(이름·휴대폰 번호 대조)" : "시험용 휴대폰 인증",
       ...(s.secondFactor ? ["인증 앱 번호"] : []),
     ];

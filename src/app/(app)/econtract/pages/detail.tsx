@@ -14,12 +14,14 @@ import {
   BASE,
   bodyChanges,
   counterpart,
+  externalChannel,
   externalLabel,
   externalListName,
   isEditable,
   isWaiting,
   personLabel,
   REOPENABLE,
+  showPhone,
 } from "@/modules/econtract/client";
 import { formatAt, loadShell } from "../../shell";
 import { DraftActions, RecallAction } from "../[id]/actions";
@@ -82,6 +84,30 @@ export async function ContractView({
   const title = values["회사 서명자 직함"];
   const changes = bodyChanges(content, snapshot.base);
   const current = data.rounds.find((r) => r.revision === data.currentRevision);
+  const employeeSign = current?.signatures.find((s) => s.party === "employee");
+  const employeeInactive = Boolean(!external && data.document?.reasonRequired);
+  const completedRecipients =
+    data.status === "completed"
+      ? [
+          "회사 서명자 (메일): 로그인 메일",
+          external
+            ? `상대방 (메일): ${external.email}`
+            : employeeInactive
+              ? employeeSign?.deliverTo
+                ? `직원 (메일): ${employeeSign.deliverTo} (로그인 메일과 같으면 발송 안 함)`
+                : "직원 (메일): 계정 중지·퇴사로 자동 발송 안 함 (직접 전달)"
+              : `직원 (메일): ${employeeSign?.deliverTo ?? "로그인 메일"}`,
+          ...(external && externalChannel(external) !== "email"
+            ? [`상대방 (카카오톡): ${showPhone(external.phone)}`]
+            : !external && employeeSign?.kakaoPhone
+              ? [
+                  employeeInactive
+                    ? "직원 (카카오톡): 계정 중지·퇴사로 발송 안 함"
+                    : `직원 (카카오톡): ${showPhone(employeeSign.kakaoPhone)}`,
+                ]
+              : []),
+        ]
+      : null;
   return (
     <>
       <div className="workspace-section-head">
@@ -196,16 +222,7 @@ export async function ContractView({
           id={data.id}
           batchId={data.batchId}
           external={outside}
-          recipients={
-            data.status === "completed"
-              ? [
-                  "회사 서명자: 로그인 메일",
-                  external
-                    ? `상대방: ${external.email}`
-                    : `직원: ${current?.signatures.find((s) => s.party === "employee")?.deliverTo ?? "로그인 메일"}`,
-                ]
-              : null
-          }
+          recipients={completedRecipients}
           rows={data.history.deliveries.map((d) => ({ ...d, at: formatAt(d.at, shell.timezone) }))}
           sendable={
             data.factor === "ready" &&

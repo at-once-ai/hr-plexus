@@ -34,7 +34,8 @@ export function EntryForm({ finished }: { finished: boolean }) {
   if (!token)
     return token === null || finished ? null : (
       <p role="status">
-        메일로 받은 링크를 다시 열어 주세요. 이 화면만으로는 계약서를 볼 수 없습니다.
+        메일이나 카카오톡(문자)으로 받은 링크를 다시 열어 주세요. 이 화면만으로는 계약서를 볼 수
+        없습니다.
       </p>
     );
   return (
@@ -95,8 +96,8 @@ export function EntryForm({ finished }: { finished: boolean }) {
               </button>
               <p className="hint">
                 {IDENTITY_TRIES}번 틀리면 링크가 잠깁니다. 확인한 뒤 {LINK_MINUTES}분 동안 볼 수
-                있고, 시간이 지나면 메일의 링크를 다시 여세요. 모두 서명한 뒤에는 {DOWNLOAD_DAYS}일
-                동안 완료된 계약서를 받을 수 있습니다.
+                있고, 시간이 지나면 메일이나 카카오톡(문자)의 링크를 다시 여세요. 모두 서명한 뒤에는{" "}
+                {DOWNLOAD_DAYS}일 동안 완료된 계약서를 받을 수 있습니다.
               </p>
             </form>
           )}

@@ -18,7 +18,7 @@ import type { ContractStatus, ReceivedContract } from "./client";
 import { type Envelope, seal, unseal } from "./crypto";
 import { ContractDocuments } from "./documents";
 import { pageView } from "./drafts";
-import { parseEmail } from "./external-party";
+import { parseEmail, parsePhone } from "./external-party";
 import { closureAddress, hashOf, type SignatureRecord, signatureAddress } from "./records";
 import { contractClosures, contractRequests, contractSignatures } from "./schema";
 import { type Party, parseReason, parseSignature, type Signature } from "./signature";
@@ -229,15 +229,19 @@ export class ContractSigning {
       expectedRevision: number;
       // 서명본을 받을 메일. 직원만 정한다(D3).
       deliverTo?: unknown;
+      // 완료 안내를 카카오톡으로도 받을 휴대폰 번호. 직원만 정한다(D6).
+      kakaoPhone?: unknown;
     } & SignInput,
     client: Client,
   ): Promise<AuthError | { id: string; completed: boolean }> {
     return this.finish(tx, input, async ({ contract: { party }, name }) => {
       const chosen = party === "employee" && (input.deliverTo ?? null) !== null;
       const deliverTo = chosen ? { deliverTo: parseEmail(input.deliverTo) } : {};
+      const wantsKakao = party === "employee" && (input.kakaoPhone ?? null) !== null;
+      const kakaoPhone = wantsKakao ? { kakaoPhone: parsePhone(input.kakaoPhone) } : {};
       const signature = await this.confirm(tx, session, party, name, input);
       return "type" in signature
-        ? { ...signed(party, name, signature, client), ...deliverTo }
+        ? { ...signed(party, name, signature, client), ...deliverTo, ...kakaoPhone }
         : signature;
     });
   }

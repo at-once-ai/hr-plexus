@@ -112,6 +112,16 @@ export function identityCheckMode(source: Source = process.env): "mock" | "disab
   return mode;
 }
 
+// 전자계약 카카오톡 알림톡 발송(D8). 발송 업체 가입과 카카오 심사 전에는 시험용(mock)뿐이며 운영 기본은 차단이다.
+export function kakaoDeliveryMode(source: Source = process.env): "mock" | "disabled" {
+  const mode = source.ECONTRACT_KAKAO_MODE?.trim() || (isProduction(source) ? "disabled" : "mock");
+  if (mode !== "mock" && mode !== "disabled")
+    throw new EnvError(["ECONTRACT_KAKAO_MODE (mock/disabled만 허용)"]);
+  if (mode === "mock" && isProduction(source))
+    throw new EnvError(["ECONTRACT_KAKAO_MODE (운영에서는 disabled만 허용)"]);
+  return mode;
+}
+
 export function operatorNetworkConfig(source: Source = process.env) {
   const names = ["OPERATOR_PROXY_TOKEN", "OPERATOR_RATE_LIMIT_KEY"] as const;
   const values = names.map((name) => source[name] ?? "");

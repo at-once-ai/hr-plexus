@@ -1,6 +1,11 @@
 "use client";
 
-import { EXTERNAL_TYPES, type External } from "@/modules/econtract/client";
+import {
+  EXTERNAL_CHANNELS,
+  EXTERNAL_TYPES,
+  type External,
+  type ExternalChannel,
+} from "@/modules/econtract/client";
 
 export type ExternalDraft = {
   type: External["type"];
@@ -10,6 +15,7 @@ export type ExternalDraft = {
   name: string;
   email: string;
   phone: string;
+  channel: ExternalChannel;
 };
 export const BLANK_EXTERNAL: ExternalDraft = {
   type: "person",
@@ -19,8 +25,9 @@ export const BLANK_EXTERNAL: ExternalDraft = {
   name: "",
   email: "",
   phone: "",
+  channel: "email",
 };
-type Key = Exclude<keyof ExternalDraft, "type">;
+type Key = Exclude<keyof ExternalDraft, "type" | "channel">;
 
 // 회사 계정이 없는 계약 상대방의 정보(W3)
 export function ExternalForm({
@@ -82,14 +89,47 @@ export function ExternalForm({
         </>
       )}
       {field("name", value.type === "company" ? "서명할 사람 이름" : "이름", 80)}
-      {field("email", "이메일", 254, { type: "email" }, "서명 링크를 받을 주소입니다.")}
+      {field(
+        "email",
+        "이메일",
+        254,
+        { type: "email" },
+        value.channel === "kakao"
+          ? "완료된 서명본 PDF를 보낼 주소입니다. 서명 요청은 카카오톡으로 보냅니다."
+          : "서명 링크와 완료된 서명본 PDF를 받을 주소입니다.",
+      )}
       {field(
         "phone",
         "휴대폰",
         20,
         { inputMode: "tel" },
-        "본인 확인에 씁니다. 틀리면 상대방이 계약서를 열 수 없습니다.",
+        value.channel === "email"
+          ? "본인 확인에 씁니다. 틀리면 상대방이 계약서를 열 수 없습니다."
+          : "본인 확인과 카카오톡 알림톡 발송에 씁니다. 틀리면 상대방이 계약서를 열 수 없습니다.",
       )}
+      <fieldset>
+        <legend>안내 방법</legend>
+        <div>
+          {(Object.entries(EXTERNAL_CHANNELS) as [ExternalChannel, string][]).map(
+            ([channel, label]) => (
+              <label key={channel} className="contract-person">
+                <input
+                  type="radio"
+                  name="external-channel"
+                  checked={value.channel === channel}
+                  onChange={() => onChange({ ...value, channel })}
+                />
+                {label}
+              </label>
+            ),
+          )}
+        </div>
+        <p className="hint">
+          완료된 서명본 PDF는 메일로 항상 보냅니다. 카카오톡을 고르면 알림톡(보내지 못하면 문자)으로
+          안내하며, 알림에는 회사명과 계약 이름만 넣고 금액은 넣지 않습니다. 지금은 시험용이라
+          실제로 보내지 않습니다.
+        </p>
+      </fieldset>
     </fieldset>
   );
 }

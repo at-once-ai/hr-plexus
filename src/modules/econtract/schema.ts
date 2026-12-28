@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   date,
   integer,
   jsonb,
@@ -15,7 +16,7 @@ import type { AccessLevel, Area } from "./content";
 import type { Envelope } from "./crypto";
 import type { Party } from "./signature";
 
-// 고객사 포함 외래키·불변 이력·RLS는0036·0041~0050에서 정의한다.
+// 고객사 포함 외래키·불변 이력·RLS는0036·0041~0051에서 정의한다.
 export const contractDrafts = pgTable("econtract_drafts", {
   id: uuid("id").primaryKey(),
   tenantId: tenantId(),
@@ -111,6 +112,7 @@ export const contractDownloads = pgTable("econtract_downloads", {
   writeTransactionId: text("write_transaction_id"),
 });
 export type Attachment = "attached" | "too_large";
+export type DeliveryChannel = "email" | "kakao";
 export const contractDeliveries = pgTable("econtract_deliveries", {
   id: uuid("id").primaryKey().defaultRandom(),
   tenantId: tenantId(),
@@ -118,7 +120,9 @@ export const contractDeliveries = pgTable("econtract_deliveries", {
   revision: integer("revision").notNull(),
   kind: text("kind").$type<"turn" | "completed">().notNull(),
   party: text("party").$type<Party>().notNull(),
+  channel: text("channel").$type<DeliveryChannel>().notNull().default("email"),
   status: text("status").$type<"pending" | "mocked" | "sent" | "failed">().notNull(),
+  fallbackSms: boolean("fallback_sms").notNull().default(false),
   attemptedBy: uuid("attempted_by"),
   attemptedAt: timestamp("attempted_at", { withTimezone: true }).notNull().defaultNow(),
   // 완료 메일에 서명본을 첨부했는지. 첨부했으면 보낸 사본의 해시가 있다.

@@ -3,8 +3,10 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
+  EXTERNAL_CHANNELS,
   EXTERNAL_TYPES,
   type External,
+  externalChannel,
   externalLabel,
   showBizNo,
   showPhone,
@@ -45,10 +47,14 @@ export function ExternalPanel({
             {external.name} · {external.email} · {showPhone(external.phone)}
           </dd>
         </div>
+        <div>
+          <dt>안내 방법</dt>
+          <dd>{EXTERNAL_CHANNELS[externalChannel(external)]}</dd>
+        </div>
       </dl>
       {link?.locked && (
         <p className="alert danger">
-          본인 확인을 5번 틀려 링크가 잠겼습니다. 위 정보가 맞으면 안내 메일의 ‘다시 보내기’로 새
+          본인 확인을 5번 틀려 링크가 잠겼습니다. 위 정보가 맞으면 안내 발송의 ‘다시 보내기’로 새
           링크를 보내세요. 틀렸으면 요청을 취소하고 고쳐서 다시 요청하세요.
         </p>
       )}
