@@ -122,6 +122,65 @@ export function kakaoDeliveryMode(source: Source = process.env): "mock" | "disab
   return mode;
 }
 
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+const SUPPORT_EMAIL_PATTERN =
+  /^[A-Za-z0-9](?:[A-Za-z0-9._+-]{0,62}[A-Za-z0-9])?@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
+
+// 외부 고객지원 포털 주소는 https:// 만 허용한다(1-9 S2). javascript:/http:/자격정보/제어문자/공백/길이 초과를 차단한다.
+export function parseSafeSupportUrl(value: string | null | undefined): string | null {
+  if (!value || hasControlChar(value)) return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 2048 || /\s/.test(trimmed) || !/^https:\/\//i.test(trimmed)) {
+    return null;
+  }
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol !== "https:") return null;
+    if (!url.hostname || url.username || url.password) return null;
+    if (url.href.length > 2048) return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
+export function parseSafeSupportEmail(value: string | null | undefined): string | null {
+  if (!value || hasControlChar(value)) return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 254 || trimmed.includes("..")) return null;
+  if (!SUPPORT_EMAIL_PATTERN.test(trimmed)) return null;
+  return trimmed;
+}
+
+// 1-9 고객센터 외부 연결 설정(S2). 미설정이면 안내 모드로 동작하고 잘못된 형식은 거부한다.
+export function supportConfig(source: Source = process.env): {
+  portalUrl: string | null;
+  email: string | null;
+} {
+  const rawUrl = source.SUPPORT_PORTAL_URL ?? "";
+  const rawEmail = source.SUPPORT_EMAIL ?? "";
+  const invalid: string[] = [];
+  let portalUrl: string | null = null;
+  let email: string | null = null;
+  if (rawUrl.trim() || hasControlChar(rawUrl)) {
+    portalUrl = parseSafeSupportUrl(rawUrl);
+    if (!portalUrl) invalid.push("SUPPORT_PORTAL_URL (https:// 주소만 허용)");
+  }
+  if (rawEmail.trim() || hasControlChar(rawEmail)) {
+    email = parseSafeSupportEmail(rawEmail);
+    if (!email) invalid.push("SUPPORT_EMAIL (이메일 형식 오류)");
+  }
+  if (invalid.length > 0) throw new EnvError(invalid);
+  return { portalUrl, email };
+}
+
 export function operatorNetworkConfig(source: Source = process.env) {
   const names = ["OPERATOR_PROXY_TOKEN", "OPERATOR_RATE_LIMIT_KEY"] as const;
   const values = names.map((name) => source[name] ?? "");
