@@ -1,5 +1,6 @@
 import type { ContractSigning } from "@/modules/econtract";
 import {
+  CONSENT_CHOICE_NAMES,
   type ContractStatus,
   counterpart,
   isWaiting,
@@ -43,6 +44,16 @@ function RoundRecord({
                 <strong>
                   {partyName(s.party, external)} · {s.name}
                 </strong>
+                {s.consentChoice && (
+                  <>
+                    {" "}
+                    <span
+                      className={`badge ${s.consentChoice === "agreed" ? "success" : "warning"}`}
+                    >
+                      {CONSENT_CHOICE_NAMES[s.consentChoice]}
+                    </span>
+                  </>
+                )}
                 <span className="muted"> {formatAt(s.signedAt, timezone)}</span>
               </p>
               <SignatureView signature={s.signature} name={s.name} />

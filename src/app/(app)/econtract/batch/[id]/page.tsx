@@ -2,6 +2,7 @@ import { SecondFactor } from "@/modules/auth";
 import { contractBatchViews } from "@/modules/econtract";
 import {
   type ContractStatus,
+  isSoloTemplate,
   isWaiting,
   personLabel,
   STATUS_NAMES,
@@ -32,6 +33,7 @@ export default async function BatchPage({ params }: { params: Promise<{ id: stri
       </p>
     );
   const { rows, companyMail } = data;
+  const solo = isSoloTemplate(data.template);
   const counts = new Map<ContractStatus, number>();
   for (const row of rows) counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
   // 고쳐서 다시 요청한 계약(2판부터)은 묶음 처리에서 빠진다.
@@ -56,8 +58,10 @@ export default async function BatchPage({ params }: { params: Promise<{ id: stri
         <a href="/econtract/bulk">일괄 등록</a>
       </div>
       <p className="muted">
-        {data.createdOn} 등록 · 서명 기한 {data.dueOn} · 회사 서명자{" "}
-        {rows[0]?.signerName ?? "확인 필요"}
+        {data.createdOn} 등록 · 서명 기한 {data.dueOn} ·{" "}
+        {solo
+          ? "직원 단독 서명 (회사 서명자 없음)"
+          : `회사 서명자 ${rows[0]?.signerName ?? "확인 필요"}`}
       </p>
       {rows.length < data.size && (
         <p className="alert">
@@ -72,20 +76,28 @@ export default async function BatchPage({ params }: { params: Promise<{ id: stri
       )}
       <section className="panel" aria-labelledby="next-title">
         <h3 id="next-title">진행과 안내 메일</h3>
-        {requested.length > 0 && (
+        {!solo && requested.length > 0 && (
           <p>
             회사 서명자가 {requested.length}건을 한 번에 서명할 차례입니다. 지금은 시험용 메일이라
             실제로 발송되지 않으니 직접 알려 주세요.
           </p>
         )}
-        <p>
-          회사 서명자 안내:{" "}
-          {companyMail
-            ? `${MAIL_RESULTS[companyMail.status]} · ${formatAt(companyMail.at, shell.timezone)}`
-            : "보낸 기록 없음"}
-        </p>
-        {ready && requested.length > 0 && (
+        {!solo && (
+          <p>
+            회사 서명자 안내:{" "}
+            {companyMail
+              ? `${MAIL_RESULTS[companyMail.status]} · ${formatAt(companyMail.at, shell.timezone)}`
+              : "보낸 기록 없음"}
+          </p>
+        )}
+        {!solo && ready && requested.length > 0 && (
           <ResendMail id={data.id} party="company" label="회사 서명자에게 다시 안내" />
+        )}
+        {solo && waiting.length > 0 && (
+          <p>
+            직원 {waiting.length}명이 각자 서명할 차례입니다. 지금은 시험용 메일이라 실제로 발송되지
+            않으니 직접 알려 주세요.
+          </p>
         )}
         {unsent.length > 0 && (
           <p>
@@ -133,7 +145,9 @@ export default async function BatchPage({ params }: { params: Promise<{ id: stri
       {waiting.length > 0 && !ready && (
         <SecondFactorGate state={data.factor} purpose="메일을 다시 보내거나 요청을 취소하려면" />
       )}
-      {waiting.length > 0 && ready && <RecallBatch id={data.id} count={waiting.length} />}
+      {waiting.length > 0 && ready && (
+        <RecallBatch id={data.id} count={waiting.length} solo={solo} />
+      )}
     </>
   );
 }

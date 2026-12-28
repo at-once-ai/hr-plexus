@@ -7,7 +7,14 @@ import { recordAudits, todayOf } from "@/modules/auth";
 import { employeesByIds, getTenant } from "@/modules/core-hr";
 import type { BulkCheck, BulkProblem, BulkRow } from "./batch-view";
 import { bulkTemplate, readBulkSheet, type SheetRow } from "./bulk-sheet";
-import { checkFields, fillable, hasMoney, isExternalKind, parseFilled } from "./content";
+import {
+  checkFields,
+  fillable,
+  hasMoney,
+  isExternalKind,
+  isSoloKind,
+  parseFilled,
+} from "./content";
 import { seal } from "./crypto";
 import { companySigner, contractActor, dueOn, requireSize } from "./drafts";
 import { requirePrintable } from "./pdf";
@@ -42,7 +49,10 @@ export class ContractBulk {
   async sheet(tx: Tx, ref: string) {
     const template = await this.templates.read(tx, ref);
     requireInternal(template);
-    return { name: template.name, file: await bulkTemplate(template.name, template.content) };
+    return {
+      name: template.name,
+      file: await bulkTemplate(template.name, template.content, template.kind),
+    };
   }
 
   // 저장하지 않고 검사만 한다.
@@ -67,8 +77,14 @@ export class ContractBulk {
         "확인한 뒤 인사 정보나 서식이 바뀌었습니다. 파일을 다시 검사하세요.",
       );
     const { ready, template, signer, actor, tenant, days } = result;
+    const solo = signer === null;
     if (confirm.amounts !== true)
-      throw new ContractError("INPUT", "전원의 내용과 금액을 확인했는지 표시하세요.");
+      throw new ContractError(
+        "INPUT",
+        hasMoney(template.content)
+          ? "전원의 내용과 금액을 확인했는지 표시하세요."
+          : "전원의 내용을 확인했는지 표시하세요.",
+      );
     if (ready.some((r) => r.row.open) && confirm.duplicates !== true)
       throw new ContractError("INPUT", "이미 진행 중인 계약이 있는 직원을 확인하세요.");
     const batch = randomUUID();
@@ -82,11 +98,12 @@ export class ContractBulk {
         sealed: seal(r.snapshot, { tenant, document: id, revision: 1 }, this.keys()),
       };
     });
+    const nextStatus = solo ? "company_signed" : "requested";
     await tx.transaction(async (sp) => {
       await sp.insert(contractBatches).values({
         id: batch,
         template: kind,
-        companySignerId: signer.id,
+        companySignerId: signer?.id ?? null,
         size: items.length,
         dueOn: due,
         createdBy: actor,
@@ -106,8 +123,8 @@ export class ContractBulk {
             batchId: batch,
             employeeId: item.employeeId,
             employeeUserId: item.userId,
-            companySignerId: signer.id,
-            companySignerName: signer.typed,
+            companySignerId: signer?.id ?? null,
+            companySignerName: signer?.typed ?? null,
             template: kind,
             revision: 1,
             createdBy: actor,
@@ -150,31 +167,42 @@ export class ContractBulk {
       }
       await sp
         .update(contractDrafts)
-        .set({ status: "requested" })
+        .set({ status: nextStatus })
         .where(eq(contractDrafts.batchId, batch));
     });
-    return { id: batch, count: items.length };
+    return { id: batch, count: items.length, solo };
   }
 
   private async prepare(tx: Tx, file: Uint8Array, options: BulkOptions) {
     const { tenant, actor } = await contractActor(tx);
     const days = Number(options.days);
-    if (typeof options.companySignerId !== "string" || !UUID.test(options.companySignerId))
-      throw new ContractError("INPUT", "회사 서명자를 고르세요.");
-    const signerId = options.companySignerId.toLowerCase();
-    if (signerId === actor)
-      throw new ContractError(
-        "INPUT",
-        "일괄 등록에서는 요청하는 사람이 회사 서명자가 될 수 없습니다. 다른 사람을 고르세요.",
-      );
-    const signer = {
-      id: signerId,
-      ...(await companySigner(tx, signerId, options.companySignerName)),
-    };
     const template = await this.templates.resolve(tx, options.template);
     requireInternal(template);
+    const solo = isSoloKind(template.kind);
+    let signer: { id: string; name: string; typed: string | null } | null = null;
+    if (solo) {
+      if (
+        options.companySignerId !== undefined &&
+        options.companySignerId !== null &&
+        options.companySignerId !== ""
+      )
+        throw new ContractError("INPUT", "이 서식은 회사 서명자 없이 직원만 서명합니다.");
+    } else {
+      if (typeof options.companySignerId !== "string" || !UUID.test(options.companySignerId))
+        throw new ContractError("INPUT", "회사 서명자를 고르세요.");
+      const signerId = options.companySignerId.toLowerCase();
+      if (signerId === actor)
+        throw new ContractError(
+          "INPUT",
+          "일괄 등록에서는 요청하는 사람이 회사 서명자가 될 수 없습니다. 다른 사람을 고르세요.",
+        );
+      signer = {
+        id: signerId,
+        ...(await companySigner(tx, signerId, options.companySignerName)),
+      };
+    }
     const common = commonValues(template, options.common);
-    const sheet = await readBulkSheet(file, template.content);
+    const sheet = await readBulkSheet(file, template.content, template.kind);
     // 인사 정보를 읽기 전부터 저장할 때까지 발령과 겹치지 않게 한다.
     await lockTimeline(tx);
     await dueOn(tx, days);
@@ -184,7 +212,11 @@ export class ContractBulk {
     // 진행 중인 계약 수가 들어 있어, 같은 파일을 두 번 요청하면 두 번째는 달라진 것으로 본다.
     const digest = createHash("sha256")
       .update(
-        JSON.stringify([signerId, days, ready.map((r) => [r.employeeId, r.open, r.snapshot])]),
+        JSON.stringify([
+          signer?.id ?? null,
+          days,
+          ready.map((r) => [r.employeeId, r.open, r.snapshot]),
+        ]),
       )
       .digest("hex");
     return { ok: true as const, ready, digest, template, signer, actor, tenant, days };
@@ -194,7 +226,7 @@ export class ContractBulk {
   private async match(
     tx: Tx,
     template: Template,
-    signer: { id: string; name: string },
+    signer: { id: string; name: string } | null,
     common: Record<string, string>,
     rows: SheetRow[],
   ) {
@@ -230,13 +262,16 @@ export class ContractBulk {
       // 이름이 다르면 사번을 잘못 적은 것일 수 있어 등록하지 않는다.
       else if (detail.name !== name) bad("직원 이름", "이 사번의 이름과 다릅니다.");
       else if (!person.userId) bad("사번", "이 직원은 쓸 수 있는 계정이 없어 서명할 수 없습니다.");
-      else if (person.userId === signer.id)
+      else if (signer && person.userId === signer.id)
         bad("사번", "회사 서명자 본인의 계약은 함께 등록할 수 없습니다.");
       if (empNo && !first) lines.set(empNo, row);
       const raw = Object.fromEntries(
-        fillable(template.content).map((f) => [f.name, typed[f.name] || common[f.name] || ""]),
+        fillable(template.content, template.kind).map((f) => [
+          f.name,
+          typed[f.name] || common[f.name] || "",
+        ]),
       );
-      const checked = checkFields(template.content, raw);
+      const checked = checkFields(template.content, raw, template.kind);
       for (const p of checked.problems) bad(p.name, p.message);
       if (problems.length > before || unread.size || !person?.userId || !detail) continue;
       const system = {
@@ -245,7 +280,7 @@ export class ContractBulk {
         사번: detail.empNo,
         소속: detail.org ?? "소속 없음",
         입사일: detail.hireDate,
-        "회사 서명자": signer.name,
+        ...(signer && { "회사 서명자": signer.name }),
       };
       const snapshot: Snapshot = {
         format: 2,
@@ -254,10 +289,14 @@ export class ContractBulk {
         content: template.content,
         system,
         capturedOn: date,
-        ...parseFilled(template.content, {
-          values: checked.values,
-          confirmed: hasMoney(template.content),
-        }),
+        ...parseFilled(
+          template.content,
+          {
+            values: checked.values,
+            confirmed: hasMoney(template.content),
+          },
+          template.kind,
+        ),
       };
       try {
         requireSize(snapshot);
@@ -285,15 +324,19 @@ function requireInternal({ kind }: Template) {
 }
 // 모두 같은 내용. 비운 금액이 조용히 채워지지 않도록 금액 칸은 받지 않는다(B3).
 function commonValues(template: Template, input: unknown) {
-  const allowed = fillable(template.content);
+  const allowed = fillable(template.content, template.kind);
   const given = input && typeof input === "object" && !Array.isArray(input) ? input : {};
   const money = allowed.find(
     (f) => f.type === "money" && (given as Record<string, unknown>)[f.name],
   );
   if (money)
     throw new ContractError("INPUT", `${money.name}: 금액은 엑셀에 사람마다 적어야 합니다.`);
-  return parseFilled(template.content, {
-    values: { ...Object.fromEntries(allowed.map((f) => [f.name, ""])), ...given },
-    confirmed: false,
-  }).values;
+  return parseFilled(
+    template.content,
+    {
+      values: { ...Object.fromEntries(allowed.map((f) => [f.name, ""])), ...given },
+      confirmed: false,
+    },
+    template.kind,
+  ).values;
 }

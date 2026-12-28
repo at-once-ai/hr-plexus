@@ -139,6 +139,18 @@ test("정해진 항목만 업무로 넘기고 응답을 저장하지 않게 한�
     template: { id: null },
     content: { values: {} },
   });
+  // 직원 단독 서명 서식은 companySignerId: null을 허용한다(C2).
+  expect(
+    (
+      await call("create", {
+        employeeId: "a",
+        employeeUserId: "b",
+        companySignerId: null,
+        template: { id: null, kind: "privacy-consent", revision: 1 },
+        content: { values: {} },
+      })
+    ).status,
+  ).toBe(200);
 });
 
 test("서식 저장과 중지도 정해진 항목만 넘긴다", async () => {
@@ -163,6 +175,13 @@ const SIGN = {
 test("서명·거절·요청 취소도 정해진 항목만 넘기고 접속 정보는 서버가 붙인다", async () => {
   expect((await call("sign", SIGN)).status).toBe(200);
   expect(stubs.act).toHaveBeenLastCalledWith("sign", { userId: "synthetic" }, SIGN, {
+    ip: null,
+    browser: expect.any(String),
+  });
+  // 동의서 서명 시 consentChoice도 그대로 업무로 넘긴다(C4).
+  const consentSign = { ...SIGN, consentChoice: "declined" };
+  expect((await call("sign", consentSign)).status).toBe(200);
+  expect(stubs.act).toHaveBeenLastCalledWith("sign", { userId: "synthetic" }, consentSign, {
     ip: null,
     browser: expect.any(String),
   });

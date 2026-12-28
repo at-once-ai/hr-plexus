@@ -361,4 +361,78 @@ export async function econtractSigningPostgresCases(db: Db, race: Race) {
   refused(racedExpiry, "CONFLICT");
   assert.equal((await c.as("hrAll", (tx) => contractExpiry.history(tx, expId))).length, 1);
   console.log("전자계약 PG23 만료 계약 동시 갱신·종료 실제 잠금 경합은 먼저 끝난 하나만 통과");
+
+  // PG24: 동의서 직원 단독 서명('동의하지 않음' 완료·PDF·직접 SQL 제약 거부·단독 서명/요청 취소 동시 경합, C2·C4).
+  c.advance(30);
+  const { id: consentId } = await c.as("hrAll", (tx) =>
+    c.drafts.create(tx, {
+      employeeId: c.people.a1,
+      employeeUserId: c.users.a1,
+      companySignerId: null,
+      template: { id: null, kind: "privacy-consent", revision: BUILTIN_REVISION },
+      content: {
+        values: {
+          ...defaults(BUILTIN["privacy-consent"], "privacy-consent").values,
+          "수집·이용 목적": "사내 복지 안내 및 비상 연락망 운영",
+          "수집·이용 항목": "성명, 개인 이메일, 비상연락처",
+        },
+        confirmed: true,
+      },
+    }),
+  );
+  // 직접 SQL로 단독 서식에 company_signer_id 지정·미완료 consent_choice 기록 거부
+  await assert.rejects(
+    db.execute(
+      sql`update econtract_drafts set company_signer_id = ${c.users.exec} where id = ${consentId}`,
+    ),
+  );
+  await assert.rejects(
+    db.execute(sql`update econtract_drafts set consent_choice = 'agreed' where id = ${consentId}`),
+  );
+  await c.as("hrAll", (tx) => c.drafts.request(tx, consentId, 1, 7));
+  const consentMember = await c.open("a1");
+  // 동의 선택 없이 서명 거부
+  await assert.rejects(
+    consentMember.run((tx, s) =>
+      c.signing.sign(tx, s, c.input(consentId, { signature: drawn }), c.client),
+    ),
+    (error: { code?: string }) => error.code === "INPUT",
+  );
+  // '동의하지 않음'으로 정상 완료 + 1인 PDF 생성
+  const consentDone = await consentMember.run((tx, s) =>
+    c.signing.sign(
+      tx,
+      s,
+      c.input(consentId, { signature: drawn, consentChoice: "declined" }),
+      c.client,
+    ),
+  );
+  assert.equal(consentDone.completed, true);
+  const { pdf: consentPdf } = await c.as("a1", (tx) => documents.original(tx, consentId));
+  assert.equal(consentPdf.subarray(0, 5).toString(), "%PDF-");
+  const consentRead = await c.as("hrAll", (tx) => c.drafts.get(tx, consentId));
+  assert.equal(consentRead.consentChoice, "declined");
+  // 단독 서명 동시 경합: 직원 서명과 HR 요청 취소가 동시에 도착하면 하나만 성공한다.
+  const { id: raceSoloId } = await c.as("hrAll", (tx) =>
+    c.drafts.create(tx, {
+      employeeId: c.people.a1,
+      employeeUserId: c.users.a1,
+      companySignerId: null,
+      template: { id: null, kind: "nda-pledge", revision: BUILTIN_REVISION },
+      content: {
+        values: { ...defaults(BUILTIN["nda-pledge"], "nda-pledge").values },
+        confirmed: true,
+      },
+    }),
+  );
+  await c.as("hrAll", (tx) => c.drafts.request(tx, raceSoloId, 1, 7));
+  const racedSolo = await pair(
+    ["a1", (tx) => sign(tx, consentMember.session, { id: raceSoloId, signature: drawn })],
+    ["hrAll", (tx) => c.signing.recall(tx, raceSoloId, 1, "동시 취소")],
+  );
+  refused(racedSolo, "CONFLICT");
+  assert.equal(await statusOf(raceSoloId), "completed");
+  console.log(
+    "전자계약 PG24 동의서 단독 서명('동의하지 않음' 완료·PDF·DB제약·서명/취소 실제 잠금 경합) 통과",
+  );
 }

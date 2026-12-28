@@ -5,6 +5,7 @@ const stubs = vi.hoisted(() => ({
   live: vi.fn(),
   factor: vi.fn(),
   notify: vi.fn(),
+  notifyEmployees: vi.fn(),
   check: vi.fn(),
   request: vi.fn(),
   sheet: vi.fn(),
@@ -30,6 +31,7 @@ vi.mock("@/modules/econtract", async (importOriginal) => ({
     sheet = stubs.sheet;
   },
   notifyBatchSigner: stubs.notify,
+  notifyBatchEmployees: stubs.notifyEmployees,
 }));
 
 import { AuthError } from "@/modules/auth";
@@ -73,9 +75,10 @@ beforeEach(() => {
   stubs.live.mockImplementation(async (_db, _token, fn) => fn({}, { userId: "synthetic" }));
   stubs.factor.mockResolvedValue(undefined);
   stubs.check.mockResolvedValue({ ok: true, rows: [], digest: "d" });
-  stubs.request.mockResolvedValue({ id: "묶음", count: 2 });
+  stubs.request.mockResolvedValue({ id: "묶음", count: 2, solo: false });
   stubs.sheet.mockResolvedValue({ name: "합성/서식", file: Buffer.from([1]) });
   stubs.notify.mockResolvedValue("mocked");
+  stubs.notifyEmployees.mockResolvedValue({ sent: 2, failed: 0 });
 });
 
 test("검사는 메일 없이 결과만, 요청은 확인한 내용과 함께 넘기고 한 번 안내한다", async () => {
@@ -86,8 +89,25 @@ test("검사는 메일 없이 결과만, 요청은 확인한 내용과 함께 �
   expect(stubs.notify).not.toHaveBeenCalled();
   const confirm = { digest: "d", amounts: true, duplicates: false };
   const response = await call("request", { ...OPTIONS, ...confirm });
-  expect(await response.json()).toEqual({ result: { id: "묶음", count: 2, mail: "mocked" } });
+  expect(await response.json()).toEqual({
+    result: { id: "묶음", count: 2, solo: false, mail: "mocked" },
+  });
   expect(stubs.request).toHaveBeenCalledWith({}, new Uint8Array(3), OPTIONS, confirm);
+  expect(stubs.notify).toHaveBeenCalledOnce();
+  expect(stubs.notifyEmployees).not.toHaveBeenCalled();
+
+  // 직원 단독 서명 묶음(C6)은 회사 서명자 대신 직원들에게 바로 안내한다.
+  stubs.request.mockResolvedValueOnce({ id: "단독묶음", count: 2, solo: true });
+  const soloResponse = await call("request", {
+    ...OPTIONS,
+    template: { id: null, kind: "privacy-consent", revision: 1 },
+    companySignerId: null,
+    ...confirm,
+  });
+  expect(await soloResponse.json()).toEqual({
+    result: { id: "단독묶음", count: 2, solo: true, mails: { sent: 2, failed: 0 }, mail: "mocked" },
+  });
+  expect(stubs.notifyEmployees).toHaveBeenCalledOnce();
   expect(stubs.notify).toHaveBeenCalledOnce();
 });
 

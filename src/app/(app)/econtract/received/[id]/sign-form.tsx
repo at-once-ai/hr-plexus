@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import {
+  CONSENT_CHOICE_NAMES,
+  type ConsentChoice,
   drawnEnough,
   type KakaoPhoneCheck,
   PAD,
@@ -87,6 +89,8 @@ export function SignForm({
   hasPersonalEmail = false,
   hasHrisPhone = false,
   kakao = false,
+  solo = false,
+  consentKind = false,
 }: {
   id: string;
   revision: number;
@@ -108,6 +112,10 @@ export function SignForm({
   hasHrisPhone?: boolean;
   // 외부인 계약에서 카카오톡 완료 안내도 함께 보내는지
   kakao?: boolean;
+  // 직원 단독 서명 서식인지(C2)
+  solo?: boolean;
+  // 동의함/동의하지 않음 선택이 필요한 동의서인지(C4)
+  consentKind?: boolean;
 }) {
   const router = useRouter();
   // 결과는 누른 단추 옆에 보여 준다.
@@ -137,6 +145,8 @@ export function SignForm({
     };
   }, [read]);
   const [agreed, setAgreed] = useState(false);
+  // 동의서는 미리 선택하지 않고 직원이 직접 고른다(C4).
+  const [consentChoice, setConsentChoice] = useState<ConsentChoice | null>(null);
   const [how, setHow] = useState<"drawn" | "typed">("drawn");
   const [strokes, setStrokes] = useState<number[][]>([]);
   const [typed, setTyped] = useState("");
@@ -189,7 +199,8 @@ export function SignForm({
   }, [recentFor]);
   const signed = how === "typed" ? typed.trim() === name.trim() : drawnEnough(strokes);
   const waiting = [
-    !agreed && "내용 확인과 동의",
+    consentKind && !consentChoice && "동의 여부 선택",
+    !agreed && "내용 확인과 서명 동의",
     !signed && (how === "typed" ? "이름 입력" : "서명 그리기"),
     chooses && !mail.trim() && "서명본을 받을 메일",
     chooses && mailChanged && mail.trim() !== mailAgain.trim() && "바꾼 메일 한 번 더 입력",
@@ -234,6 +245,7 @@ export function SignForm({
                     password: String(data.get("password") ?? ""),
                     phoneCheck: phone ? "mock" : null,
                     code: party === "company" && !recent ? String(data.get("code") ?? "") : null,
+                    ...(consentKind && consentChoice && { consentChoice }),
                     ...(chooses && { deliverTo: mail.trim() }),
                     ...(chooses && wantsKakao && { kakaoPhone: kakaoPhone.trim() }),
                   });
@@ -248,6 +260,28 @@ export function SignForm({
               });
             }}
           >
+            {consentKind && (
+              <fieldset>
+                <legend>동의 여부 선택 (필수)</legend>
+                {(["agreed", "declined"] as const).map((choice) => (
+                  <label key={choice} className="contract-person">
+                    <input
+                      type="radio"
+                      name="consentChoice"
+                      value={choice}
+                      checked={consentChoice === choice}
+                      disabled={!ready}
+                      required
+                      onChange={() => setConsentChoice(choice)}
+                    />
+                    {CONSENT_CHOICE_NAMES[choice]}
+                  </label>
+                ))}
+                <p className="hint">
+                  어느 쪽을 고르셔도 서명은 정상 완료되며 선택하신 내용이 문서에 그대로 기록됩니다.
+                </p>
+              </fieldset>
+            )}
             <label className="consent">
               <input
                 type="checkbox"
@@ -258,11 +292,14 @@ export function SignForm({
               />
               {batch
                 ? `공통 본문과 ${batch.count}명의 내용을 모두 확인했고 ${batch.count}건에 서명하는 데 동의합니다.`
-                : "내용을 확인했고 서명에 동의합니다."}
+                : consentKind
+                  ? "위 내용을 확인했고 선택한 동의 여부로 서명하는 데 동의합니다."
+                  : "내용을 확인했고 서명에 동의합니다."}
             </label>
             {!ready && (
               <p className="hint">
-                {batch ? "공통 본문과 표를" : "계약서를"} 끝까지 내리면 동의할 수 있습니다.
+                {batch ? "공통 본문과 표를" : solo ? "문서를" : "계약서를"} 끝까지 내리면 동의할 수
+                있습니다.
                 {unseen && unseen.length > 0 && ` 아직 보지 않은 쪽: ${unseen.join(", ")}쪽.`}
               </p>
             )}
@@ -309,7 +346,11 @@ export function SignForm({
                   autoComplete="off"
                   onChange={(event) => setTyped(event.target.value)}
                 />
-                <p className="hint">계약서에 적힌 이름과 똑같이 입력하세요.</p>
+                <p className="hint">
+                  {solo
+                    ? "문서에 적힌 이름과 똑같이 입력하세요."
+                    : "계약서에 적힌 이름과 똑같이 입력하세요."}
+                </p>
               </div>
             )}
             {chooses && (
@@ -327,8 +368,9 @@ export function SignForm({
                     onChange={(event) => setMail(event.target.value)}
                   />
                   <p id="deliver-note" className="hint">
-                    모두 서명하면 임금이 적힌 계약서가 이 주소로 갑니다. 퇴사한 뒤에도 보려면 개인
-                    메일을 적으세요. 이 계약에만 쓰며 계약 담당자가 볼 수 있습니다.
+                    {solo
+                      ? "서명을 마치면 완료본 문서가 이 주소로 갑니다. 퇴사한 뒤에도 보려면 개인 메일을 적으세요. 이 문서에만 쓰며 계약 담당자가 볼 수 있습니다."
+                      : "모두 서명하면 임금이 적힌 계약서가 이 주소로 갑니다. 퇴사한 뒤에도 보려면 개인 메일을 적으세요. 이 계약에만 쓰며 계약 담당자가 볼 수 있습니다."}
                   </p>
                   {hasPersonalEmail && (
                     <button
@@ -395,10 +437,9 @@ export function SignForm({
                     />
                     <p id="deliver-kakao-note" className="hint">
                       {kakaoPhoneWrong && <strong>{kakaoPhoneError} </strong>}
-                      모두 서명하면 카카오톡 알림톡(보내지 못하면 문자)으로 완료 안내를 보냅니다.
-                      알림에는 회사명과 계약 이름만 들어가며 금액은 넣지 않습니다. 버튼을 누르면
-                      로그인 뒤 계약서를 보고 PDF를 받을 수 있습니다. 완료본 메일은 항상 보냅니다.
-                      이 번호는 이 계약에만 쓰며 계약 담당자가 볼 수 있습니다.
+                      {solo
+                        ? "서명을 마치면 카카오톡 알림톡(보내지 못하면 문자)으로 완료 안내를 보냅니다. 알림에는 회사명과 문서 이름만 들어갑니다. 버튼을 누르면 로그인 뒤 문서를 보고 PDF를 받을 수 있습니다. 완료본 메일은 항상 보냅니다. 이 번호는 이 문서에만 쓰며 계약 담당자가 볼 수 있습니다."
+                        : "모두 서명하면 카카오톡 알림톡(보내지 못하면 문자)으로 완료 안내를 보냅니다. 알림에는 회사명과 계약 이름만 들어가며 금액은 넣지 않습니다. 버튼을 누르면 로그인 뒤 계약서를 보고 PDF를 받을 수 있습니다. 완료본 메일은 항상 보냅니다. 이 번호는 이 계약에만 쓰며 계약 담당자가 볼 수 있습니다."}
                     </p>
                     {!hasHrisPhone && (
                       <p className="hint">
@@ -499,6 +540,12 @@ export function SignForm({
       {!batch && (
         <details className="workspace-help">
           <summary>서명하지 않고 거절하기</summary>
+          {consentKind && (
+            <p className="alert warning">
+              동의를 거부하시려면 위에서 ‘동의하지 않음’을 고르고 서명하세요. 이 기능은 문서 내용
+              오류 등으로 요청 자체를 돌려보낼 때만 사용합니다.
+            </p>
+          )}
           <p>거절하면 이 요청은 끝나며 되돌릴 수 없습니다. 사유는 계약 담당자만 봅니다.</p>
           <form
             method="post"

@@ -3,7 +3,12 @@ import { getDb } from "@/db/client";
 import { PRIVATE_HEADERS } from "@/lib/json-request";
 import { parseStrictJson } from "@/lib/strict-json";
 import { AuthError, SecondFactor, withLiveSession, withSession } from "@/modules/auth";
-import { ContractBulk, ContractError, notifyBatchSigner } from "@/modules/econtract";
+import {
+  ContractBulk,
+  ContractError,
+  notifyBatchEmployees,
+  notifyBatchSigner,
+} from "@/modules/econtract";
 import { BULK_FILE_MB } from "@/modules/econtract/client";
 import { SubscriptionError } from "@/modules/subscription";
 import { currentSession, sessionToken } from "../../../../session";
@@ -67,6 +72,23 @@ export async function POST(request: Request, { params }: { params: Promise<{ ste
     if (step === "check" || !("id" in result))
       return NextResponse.json({ result }, { headers: PRIVATE_HEADERS });
     // 메일 결과는 업무 결과와 따로 알린다. 실패해도 등록은 그대로다.
+    // 직원 단독 서명 묶음(C6)은 회사 서명이 없어 바로 직원들에게 안내를 보낸다.
+    if (result.solo) {
+      const mails = await notifyBatchEmployees(
+        (fn) => withSession(getDb(), session, fn),
+        result.id,
+      );
+      return NextResponse.json(
+        {
+          result: {
+            ...result,
+            mails,
+            mail: mails.failed ? "failed" : mails.sent ? "mocked" : null,
+          },
+        },
+        { headers: PRIVATE_HEADERS },
+      );
+    }
     const mail = await notifyBatchSigner((fn) => withSession(getDb(), session, fn), result.id);
     return NextResponse.json({ result: { ...result, mail } }, { headers: PRIVATE_HEADERS });
   } catch (error) {

@@ -11,6 +11,7 @@ import { isEditable } from "./client";
 import {
   allowsExternal,
   isExternalKind,
+  isSoloKind,
   type Kind,
   parseContent,
   parseFilled,
@@ -56,11 +57,14 @@ async function parties(
   tx: Tx,
   employee: string | null,
   employeeUser: string | null,
-  companySigner: string,
+  companySigner: string | null,
 ) {
-  // 외부인과의 계약은 직원 둘이 모두 비어 있다.
-  const ids = employee === null && employeeUser === null ? [] : [employee, employeeUser];
-  if (![...ids, companySigner].every((id) => typeof id === "string" && UUID.test(id)))
+  // 외부인과의 계약은 직원 둘이 모두 비어 있고, 직원 단독 서명 문서는 회사 서명자가 비어 있다(C2).
+  const ids = [
+    ...(employee === null && employeeUser === null ? [] : [employee, employeeUser]),
+    ...(companySigner === null ? [] : [companySigner]),
+  ];
+  if (!ids.length || !ids.every((id) => typeof id === "string" && UUID.test(id)))
     throw unavailable();
   const result = await tx.execute(
     sql`select app_econtract_parties(${employee}::uuid, ${employeeUser}::uuid, ${companySigner}::uuid) as ok`,
@@ -114,7 +118,13 @@ function requireSide(kind: Kind, external?: External) {
         : "이 서식은 회사 계정이 없는 외부인과만 쓸 수 있습니다.",
     );
 }
-async function employeeSystem(tx: Tx, id: string, date: string, company: string, signer: string) {
+async function employeeSystem(
+  tx: Tx,
+  id: string,
+  date: string,
+  company: string,
+  signer: string | null,
+) {
   const employee = await employeeAsOf(tx, id, date);
   if (!employee || employee.status === "terminated") throw unavailable();
   return {
@@ -123,7 +133,7 @@ async function employeeSystem(tx: Tx, id: string, date: string, company: string,
     사번: employee.empNo,
     소속: employee.org?.name ?? "소속 없음",
     입사일: employee.hireDate,
-    "회사 서명자": signer,
+    ...(signer !== null && { "회사 서명자": signer }),
   };
 }
 // 이 계약에서만 쓰는 본문. 서식과 같은 규칙으로 확인하고 원래 조항과 달라진 곳을 함께 남긴다.
@@ -168,7 +178,8 @@ export class ContractDrafts {
       employeeUserId?: string | null;
       // 회사 계정이 없는 상대방. 있으면 직원 ID는 받지 않는다.
       external?: unknown;
-      companySignerId: string;
+      // 서약서·동의서처럼 직원 단독 서명 문서(C2)이면 비어 있다.
+      companySignerId?: string | null;
       companySignerName?: unknown;
       template: unknown;
       content: unknown;
@@ -180,23 +191,32 @@ export class ContractDrafts {
     const c = await contractActor(tx);
     if (!input || typeof input !== "object" || Array.isArray(input))
       throw new ContractError("INPUT", "계약 입력을 확인하세요.");
+    const template = await this.templates.resolve(tx, input.template);
+    const solo = isSoloKind(template.kind);
     const outside = input.external ? parseExternal(input.external) : undefined;
+    requireSide(template.kind, outside);
     const employeeId = input.employeeId ?? null;
     const employeeUserId = input.employeeUserId ?? null;
     if (outside ? employeeId || employeeUserId : !employeeId || !employeeUserId)
       throw unavailable();
-    await parties(tx, employeeId, employeeUserId, input.companySignerId);
-    const signer = await companySigner(tx, input.companySignerId, input.companySignerName);
-    const template = await this.templates.resolve(tx, input.template);
-    requireSide(template.kind, outside);
+    const companySignerId = input.companySignerId ?? null;
+    if (solo ? companySignerId !== null : typeof companySignerId !== "string")
+      throw new ContractError(
+        "INPUT",
+        solo ? "이 서식은 회사 서명자 없이 직원만 서명합니다." : "회사 서명자를 고르세요.",
+      );
+    await parties(tx, employeeId, employeeUserId, companySignerId);
+    const signer = companySignerId
+      ? await companySigner(tx, companySignerId, input.companySignerName)
+      : { name: null, typed: null };
     const body = input.body
       ? editedBody(template.kind, template.content, input.body)
       : { content: template.content };
-    const filled = parseFilled(body.content, input.content);
+    const filled = parseFilled(body.content, input.content, template.kind);
     const date = await todayOf(tx);
     const company = (await getTenant(tx)).name;
     const system = outside
-      ? externalSystem(template.kind, outside, company, signer.name)
+      ? externalSystem(template.kind, outside, company, signer.name as string)
       : await employeeSystem(tx, employeeId as string, date, company, signer.name);
     const snapshot: Snapshot = {
       format: 2,
@@ -212,7 +232,7 @@ export class ContractDrafts {
     return this.insert(tx, c, {
       employeeId,
       employeeUserId,
-      companySignerId: input.companySignerId,
+      companySignerId,
       signerName: signer.typed,
       snapshot,
     });
@@ -284,7 +304,7 @@ export class ContractDrafts {
     if (row.status !== "completed")
       throw new ContractError("CONFLICT", "완료된 계약만 갱신 초안을 만들 수 있습니다.");
     const previous = await this.snapshot(tx, c.tenant, row.id, row.revision);
-    if (!contractEndDate(previous))
+    if (!contractEndDate(previous) || !row.companySignerId)
       throw new ContractError("CONFLICT", "종료일이 있는 계약만 갱신할 수 있습니다.");
     if (previous.upload)
       throw new ContractError("INPUT", "올린 PDF 계약은 새 PDF를 올려 갱신하세요.");
@@ -338,7 +358,7 @@ export class ContractDrafts {
     draft: {
       employeeId: string | null;
       employeeUserId: string | null;
-      companySignerId: string;
+      companySignerId: string | null;
       signerName: string | null;
       snapshot: Snapshot;
       renewal?: { sourceId: string; note: string | null };
@@ -450,6 +470,7 @@ export class ContractDrafts {
       employeeId: row.employeeId,
       batchId: row.batchId,
       status: summary.status,
+      consentChoice: row.consentChoice,
       revision: number,
       currentRevision: row.revision,
       expiresOn,
@@ -492,7 +513,7 @@ export class ContractDrafts {
         external: outside,
         system: externalSystem(previous.kind, outside, 회사명, signer),
       }),
-      ...parseFilled(body.content, input),
+      ...parseFilled(body.content, input, previous.kind),
     };
     return this.append(tx, c, row.id, revision, next);
   }
@@ -613,9 +634,11 @@ export class ContractDrafts {
     if (!summary?.partiesOk)
       throw new ContractError(
         "CONFLICT",
-        "직원이나 회사 서명자가 퇴사했거나 계정을 쓸 수 없습니다. 이 초안을 취소하고 새로 작성하세요.",
+        row.companySignerId
+          ? "직원이나 회사 서명자가 퇴사했거나 계정을 쓸 수 없습니다. 이 초안을 취소하고 새로 작성하세요."
+          : "직원이 퇴사했거나 계정을 쓸 수 없습니다. 이 초안을 취소하고 새로 작성하세요.",
       );
-    if (!summary.signerName)
+    if (row.companySignerId && !summary.signerName)
       throw new ContractError(
         "CONFLICT",
         "회사 서명자의 이름이 없는 예전 초안입니다. 이 초안을 취소하고 새로 작성하세요.",
@@ -628,6 +651,7 @@ export class ContractDrafts {
     // 빠지거나 바뀐 쪽이 있으면 요청하지 않는다. 마지막 서명에서야 알게 되는 일을 막는다.
     for (const page of snapshot.upload?.pages.keys() ?? [])
       await loadPage(tx, this.keys(), c.tenant, row.id, snapshot.upload, page + 1);
+    const nextStatus = row.companySignerId ? "requested" : "company_signed";
     await tx.transaction(async (sp) => {
       await sp
         .insert(contractRequests)
@@ -640,7 +664,7 @@ export class ContractDrafts {
       });
       await sp
         .update(contractDrafts)
-        .set({ status: "requested" })
+        .set({ status: nextStatus })
         .where(eq(contractDrafts.id, row.id));
     });
     return { id: row.id, dueOn: due };

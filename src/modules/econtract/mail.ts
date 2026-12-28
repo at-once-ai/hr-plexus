@@ -63,6 +63,7 @@ type Planned =
       email: string;
       company: string;
       external: boolean;
+      solo?: boolean;
       // 계정을 쓸 수 없고 따로 정한 메일도 없어 보낼 수 없는 내부 직원
       unreachable?: true;
     }
@@ -75,6 +76,7 @@ type Planned =
       company: string;
       contractName: string;
       external: boolean;
+      solo?: boolean;
     };
 type Attempt = Planned & { attempt: string; link?: string };
 // 외부인에게 보낼 때마다 링크를 새로 만든다. 앞 링크는 못 쓴다(X4). 값은 여기서만 알고 저장하지 않는다.
@@ -186,6 +188,8 @@ async function expand(
   cards: RecordCards,
 ) {
   const tenant = found.length ? await tenantOf(tx) : "";
+  const soloCompleted =
+    found.some((t) => t.kind === "completed") && !found.some((t) => t.party === "company");
   const planned: Planned[] = [];
   for (const target of found) {
     const { revision, kind, party, company, external } = target;
@@ -250,7 +254,16 @@ async function expand(
           unreachable: true,
         });
       else
-        planned.push({ channel: "email", revision, kind, party, email, company, external: false });
+        planned.push({
+          channel: "email",
+          revision,
+          kind,
+          party,
+          email,
+          company,
+          external: false,
+          solo: soloCompleted,
+        });
       // 계정을 쓸 수 있는 직원이 서명할 때 번호를 적었으면 완료 안내를 카카오톡으로도 보낸다(D6).
       // 단, 인사기록카드(basic.phone)와 불일치하거나 대조 오류(fail-closed)이면 자동 발송을 보류한다(PRD 5.8 v1.30.85).
       if (target.active && record.kakaoPhone) {
@@ -286,6 +299,7 @@ async function expand(
             company,
             contractName,
             external: false,
+            solo: soloCompleted,
           });
         }
       }
@@ -402,7 +416,9 @@ export async function notifyContract(
             if (!signed) throw new Error("서명본을 읽을 수 없음");
             file = await attach(run, documents, attempt, target.email, signed);
           }
-          status = await sender(contractLinkEmail(target.email, { id, kind, company, link, file }));
+          status = await sender(
+            contractLinkEmail(target.email, { id, kind, company, link, file, solo: target.solo }),
+          );
         } else {
           if (!target.phone) throw new Error("받을 휴대폰 번호를 읽을 수 없음");
           const sent = await kakaoSender(
@@ -412,6 +428,7 @@ export async function notifyContract(
               company,
               contractName: target.contractName,
               link,
+              solo: target.solo,
             }),
           );
           status = sent.status;

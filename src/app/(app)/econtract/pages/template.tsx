@@ -1,7 +1,16 @@
 import { redirect } from "next/navigation";
 import { SecondFactor } from "@/modules/auth";
 import { ContractTemplates } from "@/modules/econtract";
-import { type Area, areaOf, BASE, defaults } from "@/modules/econtract/client";
+import {
+  type Area,
+  areaOf,
+  BASE,
+  CONSENT_HR_NOTICE,
+  defaults,
+  isConsentKind,
+  isPerformanceDbKind,
+  PERFORMANCE_DB_NOTICE,
+} from "@/modules/econtract/client";
 import { loadShell } from "../../shell";
 import { mayEditTemplates, mayUse } from "../area";
 import { ContractPaper } from "../paper";
@@ -60,10 +69,13 @@ export async function TemplateView({
       {editable && factor !== "ready" && (
         <SecondFactorGate state={factor} purpose="서식을 고치려면" />
       )}
+      {isConsentKind(data.kind) && <p className="alert">{CONSENT_HR_NOTICE}</p>}
+      {isPerformanceDbKind(data.kind) && <p className="alert warning">{PERFORMANCE_DB_NOTICE}</p>}
       <ContractPaper
         title={data.name}
         content={data.content}
-        values={defaults(data.content).values}
+        kind={data.kind}
+        values={defaults(data.content, data.kind).values}
       />
     </>
   );

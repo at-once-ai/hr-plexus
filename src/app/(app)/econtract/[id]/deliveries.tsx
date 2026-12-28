@@ -28,6 +28,7 @@ export function Deliveries({
   batchId,
   external,
   recipients,
+  solo = false,
 }: {
   id: string;
   rows: Delivery[];
@@ -38,6 +39,8 @@ export function Deliveries({
   external: boolean;
   // 완료된 계약에서 서명본과 완료 안내를 받을 사람과 주소·번호
   recipients: string[] | null;
+  // 직원 단독 서명 문서인지(C2)
+  solo?: boolean;
 }) {
   const router = useRouter();
   const { busy, run, notice } = useTask();
@@ -48,7 +51,9 @@ export function Deliveries({
       <h3 id="mail-title">안내 발송 (메일·카카오톡)</h3>
       {batchId && (
         <p>
-          일괄 등록한 계약입니다. 회사 서명자에게는 묶음으로 한 번 안내합니다.{" "}
+          {solo
+            ? "일괄 등록한 문서입니다."
+            : "일괄 등록한 계약입니다. 회사 서명자에게는 묶음으로 한 번 안내합니다."}{" "}
           <a href={`/econtract/batch/${batchId}`}>묶음 보기</a>
         </p>
       )}
@@ -128,9 +133,9 @@ export function Deliveries({
       <p role="status">{news}</p>
       {notice}
       <p className="hint">
-        서명 차례에는 링크를 보내고, 모두 서명하면 두 사람에게 서명본 PDF를 첨부한 메일을 항상
-        보냅니다. 카카오톡 알림톡을 고른 경우 버튼으로 열어 본인 확인 뒤 PDF를 받으며, 보내지 못하면
-        문자로 대신 보냅니다. 발송이 접수됐어도 읽었다는 뜻은 아닙니다.
+        {solo
+          ? "서명 차례에는 링크를 보내고, 직원이 서명하면 서명본 PDF를 첨부한 메일을 보냅니다. 카카오톡 알림톡을 고른 경우 버튼으로 열어 로그인 뒤 PDF를 받으며, 보내지 못하면 문자로 대신 보냅니다. 발송이 접수됐어도 읽었다는 뜻은 아닙니다."
+          : "서명 차례에는 링크를 보내고, 모두 서명하면 두 사람에게 서명본 PDF를 첨부한 메일을 항상 보냅니다. 카카오톡 알림톡을 고른 경우 버튼으로 열어 본인 확인 뒤 PDF를 받으며, 보내지 못하면 문자로 대신 보냅니다. 발송이 접수됐어도 읽었다는 뜻은 아닙니다."}
         {external && " 다시 보내면 외부인에게 간 앞 메일·카카오톡 링크는 모두 쓸 수 없게 됩니다."}
       </p>
     </section>

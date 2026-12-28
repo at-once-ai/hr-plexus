@@ -57,7 +57,15 @@ export function ResendMail({
 }
 
 // 파일을 잘못 올렸을 때 하나씩 취소하지 않도록 한 번에 끝낸다(B9).
-export function RecallBatch({ id, count }: { id: string; count: number }) {
+export function RecallBatch({
+  id,
+  count,
+  solo = false,
+}: {
+  id: string;
+  count: number;
+  solo?: boolean;
+}) {
   const router = useRouter();
   const { busy, run, notice } = useTask();
   const [done, setDone] = useState(false);
@@ -66,8 +74,9 @@ export function RecallBatch({ id, count }: { id: string; count: number }) {
     <details className="workspace-help">
       <summary>아직 끝나지 않은 요청 {count}건 모두 취소</summary>
       <p>
-        이미 받은 회사 서명도 쓸 수 없게 됩니다. 두 사람이 모두 서명한 계약과 따로 진행하는 계약은
-        그대로 둡니다. 한 명만 취소하려면 표에서 그 계약을 여세요.
+        {solo
+          ? "이미 완료된 문서와 따로 진행하는 문서는 그대로 둡니다. 한 명만 취소하려면 표에서 그 문서를 여세요."
+          : "이미 받은 회사 서명도 쓸 수 없게 됩니다. 두 사람이 모두 서명한 계약과 따로 진행하는 계약은 그대로 둡니다. 한 명만 취소하려면 표에서 그 계약을 여세요."}
       </p>
       <form
         className="form"

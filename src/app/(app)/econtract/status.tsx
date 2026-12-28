@@ -1,4 +1,5 @@
 import {
+  CONSENT_CHOICE_NAMES,
   type ContractStatus,
   type ContractSummary,
   isWaiting,
@@ -23,6 +24,11 @@ export function StatusBadge({ contract }: { contract: ContractSummary }) {
   return (
     <>
       <span className={`badge ${TONES[status]}`}>{statusName(status, !contract.empNo)}</span>
+      {status === "completed" && contract.consentChoice && (
+        <span className={`badge ${contract.consentChoice === "agreed" ? "success" : "warning"}`}>
+          {CONSENT_CHOICE_NAMES[contract.consentChoice]}
+        </span>
+      )}
       {blocked && <span className="badge danger">서명자 확인 필요</span>}
     </>
   );

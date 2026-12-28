@@ -6,6 +6,7 @@ import {
   type Field,
   type Filled,
   fillable,
+  isSoloKind,
   type Kind,
   missingFields,
   type SystemValues,
@@ -60,9 +61,9 @@ function periodEndField(snapshot: Snapshot): Field | undefined {
   return snapshot.content.fields.find((f) => f.type === "date" && Boolean(f.after));
 }
 
-// 끝나는 날이 있는 계약의 종료일(E1·E2). 정규직과 종료일이 없는 계약은 null이다.
+// 끝나는 날이 있는 계약의 종료일(E1·E2). 정규직과 서약서·동의서·종료일이 없는 계약은 null이다.
 export function contractEndDate(snapshot: Snapshot): string | null {
-  if (snapshot.kind === "employment") return null;
+  if (snapshot.kind === "employment" || isSoloKind(snapshot.kind)) return null;
   if (snapshot.upload) {
     const end = snapshot.upload.expiresOn;
     return end && isCalendarDate(end) ? end : null;
@@ -79,7 +80,7 @@ export function periodFieldNames(snapshot: Snapshot): string[] {
 }
 // 요청하기 전에 채워야 할 것. 올린 계약은 서명 칸과 쪽 확인을 본다.
 export const missingOf = (snapshot: Snapshot) => [
-  ...missingFields(snapshot.content, snapshot),
+  ...missingFields(snapshot.content, snapshot, snapshot.kind),
   ...(snapshot.upload
     ? [...missingMarks(snapshot.upload.marks), ...(snapshot.confirmed ? [] : [PAGES_CHECK])]
     : []),

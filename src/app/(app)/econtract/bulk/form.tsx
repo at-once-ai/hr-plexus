@@ -6,12 +6,17 @@ import {
   BULK_FILE_MB,
   BULK_MAX,
   type BulkCheck,
+  CONSENT_HR_NOTICE,
   type Content,
   defaults,
   displayValue,
   fillable,
   hasMoney,
+  isConsentKind,
+  isPerformanceDbKind,
+  isSoloKind,
   type Kind,
+  PERFORMANCE_DB_NOTICE,
   personLabel,
   REQUEST_DAYS,
   type SignerOption,
@@ -63,10 +68,13 @@ export function BulkForm({ template }: { template: TemplateInfo }) {
   const [done, setDone] = useState(false);
   const busy = checking.busy || requesting.busy || done;
   const { content } = template;
-  const fields = fillable(content);
+  const solo = isSoloKind(template.kind);
+  const consent = isConsentKind(template.kind);
+  const perfDb = isPerformanceDbKind(template.kind);
+  const fields = fillable(content, template.kind);
   const shared = fields.filter((f) => f.type !== "money");
   const [common, setCommon] = useState<Record<string, string>>(() => {
-    const { values } = defaults(content);
+    const { values } = defaults(content, template.kind);
     return Object.fromEntries(shared.map((f) => [f.name, values[f.name] ?? ""]));
   });
   const [signer, setSigner] = useState<SignerOption | null>(null);
@@ -91,14 +99,14 @@ export function BulkForm({ template }: { template: TemplateInfo }) {
   };
   const options = {
     template: { id: template.id, kind: template.kind, revision: template.revision },
-    companySignerId: signer?.userId,
-    companySignerName: signer?.name ? null : signerName,
+    companySignerId: solo ? null : signer?.userId,
+    companySignerName: solo || signer?.name ? null : signerName,
     common,
     days: Number(days),
   };
   const missing = [
-    !signer && "회사 서명자",
-    signer && !signer.name && !signerName.trim() && "회사 서명자 이름",
+    !solo && !signer && "회사 서명자",
+    !solo && signer && !signer.name && !signerName.trim() && "회사 서명자 이름",
     !file && "엑셀 파일",
   ].filter(Boolean);
   const rows = result?.ok ? result.rows : [];
@@ -115,6 +123,8 @@ export function BulkForm({ template }: { template: TemplateInfo }) {
         </div>
         <a href="/econtract/bulk">다른 서식 고르기</a>
       </div>
+      {consent && <p className="alert">{CONSENT_HR_NOTICE}</p>}
+      {perfDb && <p className="alert warning">{PERFORMANCE_DB_NOTICE}</p>}
 
       <section className="panel" aria-labelledby="step-1">
         <h3 id="step-1">1. 엑셀 양식 받기</h3>
@@ -141,7 +151,7 @@ export function BulkForm({ template }: { template: TemplateInfo }) {
           {shared.map((field) => (
             <FieldInput
               key={field.name}
-              id={fieldId(content, field.name)}
+              id={fieldId(content, field.name, template.kind)}
               label={field.required ? field.name : `${field.name} (선택)`}
               field={field}
               value={common[field.name] ?? ""}
@@ -157,12 +167,14 @@ export function BulkForm({ template }: { template: TemplateInfo }) {
       </fieldset>
 
       <div className="contract-people">
-        <SignerPicker
-          signer={signer}
-          name={signerName}
-          onSelect={change(setSigner)}
-          onName={change(setSignerName)}
-        />
+        {!solo && (
+          <SignerPicker
+            signer={signer}
+            name={signerName}
+            onSelect={change(setSigner)}
+            onName={change(setSignerName)}
+          />
+        )}
         <section className="panel" aria-labelledby="step-days">
           <h3 id="step-days">서명 기한</h3>
           <label className="field">
@@ -178,13 +190,17 @@ export function BulkForm({ template }: { template: TemplateInfo }) {
             />
           </label>
           <p className="hint" id="days-note">
-            {REQUEST_DAYS.min}~{REQUEST_DAYS.max}일. 내일부터 셉니다. 회사 서명자와 직원이 모두 이
-            안에 서명해야 합니다.
+            {REQUEST_DAYS.min}~{REQUEST_DAYS.max}일. 내일부터 셉니다.{" "}
+            {solo
+              ? "직원이 이 안에 서명해야 합니다."
+              : "회사 서명자와 직원이 모두 이 안에 서명해야 합니다."}
           </p>
-          <p className="hint">
-            일괄 등록에서는 요청하는 사람(나)이 회사 서명자가 될 수 없습니다. 금액을 한 번 더
-            확인하기 위해서입니다.
-          </p>
+          {!solo && (
+            <p className="hint">
+              일괄 등록에서는 요청하는 사람(나)이 회사 서명자가 될 수 없습니다. 금액을 한 번 더
+              확인하기 위해서입니다.
+            </p>
+          )}
         </section>
       </div>
 
@@ -332,6 +348,7 @@ export function BulkForm({ template }: { template: TemplateInfo }) {
               <ContractPaper
                 title={`${template.name} · ${row.system["직원 이름"]}`}
                 content={content}
+                kind={template.kind}
                 values={{ ...row.system, ...row.values }}
               />
             </section>
@@ -380,8 +397,9 @@ export function BulkForm({ template }: { template: TemplateInfo }) {
               {rows.length}명의 내용{hasMoney(content) && "과 금액"}을 직접 확인했습니다.
             </label>
             <p>
-              {signer?.name ?? signerName}(회사)이 먼저 한 번에 서명한 뒤 직원이 각자 서명합니다.
-              요청하면 내용·서명자·기한이 고정됩니다.
+              {solo
+                ? "회사 서명 없이 직원에게 바로 서명 요청을 보냅니다. 요청하면 내용과 기한이 고정됩니다."
+                : `${signer?.name ?? signerName}(회사)이 먼저 한 번에 서명한 뒤 직원이 각자 서명합니다. 요청하면 내용·서명자·기한이 고정됩니다.`}
             </p>
             <button type="submit" disabled={busy}>
               {rows.length}명에게 서명 요청

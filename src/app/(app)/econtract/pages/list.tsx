@@ -4,6 +4,7 @@ import { contractViews } from "@/modules/econtract";
 import {
   type Area,
   BASE,
+  isSoloTemplate,
   personLabel,
   STATUS_NAMES,
   statusName,
@@ -120,7 +121,9 @@ export async function ContractsView({
                   <StatusBadge contract={row} />
                 </td>
                 <td className="nowrap">
-                  {personLabel(row.signerName, row.signerEmpNo) || "확인 필요"}
+                  {isSoloTemplate(row.template)
+                    ? "직원 단독"
+                    : personLabel(row.signerName, row.signerEmpNo) || "확인 필요"}
                 </td>
                 <td className="nowrap">{row.createdOn}</td>
                 <td className="nowrap">{row.dueOn ?? "-"}</td>

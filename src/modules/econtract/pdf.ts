@@ -19,7 +19,7 @@ import {
   showText,
 } from "pdf-lib";
 import { partyName } from "./client";
-import { renderClauses } from "./content";
+import { CONSENT_CHOICE_NAMES, type ConsentChoice, renderClauses } from "./content";
 import { PAD, type Party, type Signature, strokePath } from "./signature";
 import type { Snapshot } from "./snapshot";
 import { ContractError } from "./terms";
@@ -38,6 +38,8 @@ export type SignedParty = {
   link?: true;
   // 공통 본문과 변동 내용 표를 보고 여러 계약에 한 번에 서명했는지
   batch?: boolean;
+  // 동의서 서명 시 직원이 고른 동의·미동의(C4)
+  consentChoice?: ConsentChoice;
 };
 const TEST_MARK = "시험용 · 법적 효력 없음";
 const SIZE: [number, number] = [595.28, 841.89];
@@ -74,10 +76,12 @@ const CIRCLED = /[①-⑳]/;
 const printable = (char: string, characters: Set<number>) =>
   CIRCLED.test(char) || characters.has(char.codePointAt(0) ?? 0);
 const paragraphs = (snapshot: Snapshot) =>
-  renderClauses(snapshot.content, { ...snapshot.system, ...snapshot.values }).map((clause, i) => ({
-    title: snapshot.legacy ? clause.title : `제${i + 1}조 (${clause.title})`,
-    text: clause.parts.map((part) => ("text" in part ? part.text : part.value)).join(""),
-  }));
+  renderClauses(snapshot.content, { ...snapshot.system, ...snapshot.values }, snapshot.kind).map(
+    (clause, i) => ({
+      title: snapshot.legacy ? clause.title : `제${i + 1}조 (${clause.title})`,
+      text: clause.parts.map((part) => ("text" in part ? part.text : part.value)).join(""),
+    }),
+  );
 
 // 요청할 때 미리 확인한다. 마지막 서명에서야 PDF를 못 만드는 일을 막는다.
 export async function requirePrintable(snapshot: Snapshot) {
@@ -296,6 +300,8 @@ export async function contractPdf(input: {
     write(`${partyName(s.party, external)} · ${s.title ? `${s.title} ` : ""}${s.name}`, {
       size: 11.5,
     });
+    if (s.consentChoice)
+      write(`동의 선택: ${CONSENT_CHOICE_NAMES[s.consentChoice]}`, { size: 10.5 });
     write(`${s.at} (회사 시간)`, { size: 9, color: SOFT, gap: 2 });
     if (s.signature.type === "typed") write(s.signature.name, { size: 20, gap: 8 });
     else {
@@ -325,6 +331,7 @@ export async function contractPdf(input: {
     ];
     for (const row of [
       `서명 시각: ${s.at} (회사 시간)`,
+      ...(s.consentChoice ? [`동의 선택: ${CONSENT_CHOICE_NAMES[s.consentChoice]}`] : []),
       `확인 방법: ${checks.join(", ")}`,
       ...(s.batch ? ["서명 방식: 공통 본문과 변동 내용 표를 확인하고 일괄 서명"] : []),
       `브라우저: ${s.browser}`,

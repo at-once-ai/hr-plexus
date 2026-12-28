@@ -2,6 +2,7 @@ import {
   type Area,
   areaOf,
   isExternalKind,
+  isSoloKind,
   KINDS,
   type Kind,
   TEMPLATE_KINDS,
@@ -51,7 +52,11 @@ export function TemplateList({
           card(
             kind,
             KINDS[kind],
-            area === "hr" && isExternalKind(kind) ? "앱에서 제공 · 외부인과 계약" : "앱에서 제공",
+            area === "hr" && isExternalKind(kind)
+              ? "앱에서 제공 · 외부인과 계약"
+              : isSoloKind(kind)
+                ? "앱에서 제공 · 직원 단독 서명"
+                : "앱에서 제공",
           ),
         )}
       </ul>

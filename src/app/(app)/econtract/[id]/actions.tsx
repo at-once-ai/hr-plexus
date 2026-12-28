@@ -71,6 +71,7 @@ export function DraftActions({
   today,
   dropped,
   external,
+  solo = false,
 }: {
   // 구역별 화면 주소
   base: string;
@@ -86,6 +87,8 @@ export function DraftActions({
   // 필수 조항에서 빼거나 이름을 바꾼 칸. 빠진 항목 점검에 나오지 않아 따로 확인받는다.
   dropped: string[];
   external: boolean;
+  // 회사 서명자 없이 직원만 단독 서명하는 서식인지(C2)
+  solo?: boolean;
 }) {
   const router = useRouter();
   const { busy: running, run, notice } = useTask();
@@ -113,12 +116,13 @@ export function DraftActions({
         <section className="panel" aria-labelledby="request-title">
           <h3 id="request-title">서명 요청</h3>
           <p>
-            {signer}(회사) → {employee}({counterpart(external)}) 순서로 서명합니다. 요청하면
-            내용·서명자·기한이 고정됩니다.
+            {solo
+              ? `${employee}(직원)이 단독으로 서명합니다. 요청하면 내용·서명자·기한이 고정됩니다.`
+              : `${signer}(회사) → ${employee}(${counterpart(external)}) 순서로 서명합니다. 요청하면 내용·서명자·기한이 고정됩니다.`}
           </p>
           <p className="muted">
             완료 전까지는 사유를 적고 취소할 수 있습니다. 안내 메일은 시험용이라 실제로 발송되지
-            않으니 회사 서명자에게 직접 알려 주세요.
+            않으니 {solo ? "직원에게" : "회사 서명자에게"} 직접 알려 주세요.
           </p>
           <form
             className="form"
@@ -146,7 +150,9 @@ export function DraftActions({
             </p>
             <label className="consent">
               <input type="checkbox" required />
-              계약 내용과 두 서명자를 확인했습니다.
+              {solo
+                ? "문서 내용과 서명할 직원을 확인했습니다."
+                : "계약 내용과 두 서명자를 확인했습니다."}
             </label>
             {dropped.length > 0 && (
               <label className="consent">
