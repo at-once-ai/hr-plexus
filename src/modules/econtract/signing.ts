@@ -7,18 +7,20 @@ import { lockTimeline } from "@/db/timeline-lock";
 import {
   type AuthError,
   confirmPassword,
+  myEmployeeId,
   recordAudit,
   recordAudits,
   recordView,
   SecondFactor,
   type Session,
 } from "@/modules/auth";
+import { type RecordCards, recordCards } from "@/modules/hris";
 import { requireSubscribed } from "@/modules/subscription";
 import type { ContractStatus, ReceivedContract } from "./client";
 import { type Envelope, seal, unseal } from "./crypto";
 import { ContractDocuments } from "./documents";
 import { pageView } from "./drafts";
-import { parseEmail, parsePhone } from "./external-party";
+import { compareKakaoPhone, type KakaoPhoneCheck, parseEmail, parsePhone } from "./external-party";
 import { closureAddress, hashOf, type SignatureRecord, signatureAddress } from "./records";
 import { contractClosures, contractRequests, contractSignatures } from "./schema";
 import { type Party, parseReason, parseSignature, type Signature } from "./signature";
@@ -137,7 +139,50 @@ export class ContractSigning {
   constructor(
     private readonly keys: () => RecordKeys = econtractKeys,
     private readonly secondFactor: SecondFactor = new SecondFactor(),
+    private readonly cards: RecordCards = recordCards,
   ) {}
+
+  // 직원이 서명 화면에서 입력한 카카오톡 번호를 본인의 인사기록카드(basic.phone)와 대조한다(PRD 5.8 v1.30.85).
+  // 서명 차례인 본인 계약에서만 허용하며, 원문 번호는 돌려주지 않고 대조 결과만 돌려준다.
+  async checkEmployeePhone(
+    tx: Tx,
+    id: string,
+    phoneInput: unknown,
+  ): Promise<{ match: KakaoPhoneCheck }> {
+    await tenantOf(tx);
+    if (typeof id !== "string" || !UUID.test(id)) throw unavailable();
+    const [contract] = await received(tx, id, 1);
+    if (
+      contract?.party !== "employee" ||
+      contract.external ||
+      !contract.turn ||
+      !contract.signersOk
+    )
+      throw unavailable();
+    const phone = parsePhone(phoneInput);
+    const empId = await myEmployeeId(tx);
+    const lookup = empId ? await this.cards.contactFor(tx, empId, ["phone"]) : null;
+    if (!lookup || lookup.status === "unavailable") return { match: "unregistered" };
+    if (lookup.status === "error") return { match: "unverified" };
+    return { match: compareKakaoPhone(phone, lookup.phone) };
+  }
+
+  // 직원이 서명 화면에서 명시적으로 요청할 때만 본인의 인사기록 개인 이메일을 불러온다(SSR 선노출 방지).
+  async employeePersonalEmail(tx: Tx, id: string): Promise<{ email: string | null }> {
+    await tenantOf(tx);
+    if (typeof id !== "string" || !UUID.test(id)) throw unavailable();
+    const [contract] = await received(tx, id, 1);
+    if (
+      contract?.party !== "employee" ||
+      contract.external ||
+      !contract.turn ||
+      !contract.signersOk
+    )
+      throw unavailable();
+    const empId = await myEmployeeId(tx);
+    const lookup = empId ? await this.cards.contactFor(tx, empId, ["personalEmail"]) : null;
+    return { email: lookup?.status === "ok" ? lookup.personalEmail : null };
+  }
 
   async list(tx: Tx, page = 1) {
     await tenantOf(tx);
@@ -238,10 +283,23 @@ export class ContractSigning {
       const chosen = party === "employee" && (input.deliverTo ?? null) !== null;
       const deliverTo = chosen ? { deliverTo: parseEmail(input.deliverTo) } : {};
       const wantsKakao = party === "employee" && (input.kakaoPhone ?? null) !== null;
-      const kakaoPhone = wantsKakao ? { kakaoPhone: parsePhone(input.kakaoPhone) } : {};
+      let kakao: { kakaoPhone: string; kakaoPhoneCheck: KakaoPhoneCheck } | Record<string, never> =
+        {};
+      if (wantsKakao) {
+        const phone = parsePhone(input.kakaoPhone);
+        const empId = await myEmployeeId(tx);
+        const lookup = empId ? await this.cards.contactFor(tx, empId, ["phone"]) : null;
+        const kakaoPhoneCheck: KakaoPhoneCheck =
+          !lookup || lookup.status === "unavailable"
+            ? "unregistered"
+            : lookup.status === "error"
+              ? "unverified"
+              : compareKakaoPhone(phone, lookup.phone);
+        kakao = { kakaoPhone: phone, kakaoPhoneCheck };
+      }
       const signature = await this.confirm(tx, session, party, name, input);
       return "type" in signature
-        ? { ...signed(party, name, signature, client), ...deliverTo, ...kakaoPhone }
+        ? { ...signed(party, name, signature, client), ...deliverTo, ...kakao }
         : signature;
     });
   }

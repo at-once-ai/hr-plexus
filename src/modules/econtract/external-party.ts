@@ -2,6 +2,23 @@ import { isExternalKind, type Kind, type SystemValues } from "./content";
 import { ContractError } from "./terms";
 
 // 회사 계정이 없는 계약 상대방(W3). 화면과 서버가 같은 규칙을 쓴다. 주민등록번호는 받지 않는다.
+// unverified: 저장된 인사기록의 키 누락·복호화 오류 등으로 대조할 수 없는 상태(fail-closed 보류).
+export type KakaoPhoneCheck = "matched" | "mismatch" | "unregistered" | "unverified";
+// 직원이 적은 카카오톡 번호와 인사기록카드(basic.phone) 대조 결과(PRD 5.8 v1.30.85).
+export function compareKakaoPhone(
+  kakaoPhone: string,
+  hrisPhoneDigits: string | null,
+): KakaoPhoneCheck {
+  if (!hrisPhoneDigits) return "unregistered";
+  return phoneDigits(kakaoPhone) === phoneDigits(hrisPhoneDigits) ? "matched" : "mismatch";
+}
+// 서명 당시 또는 현재 인사기록과 불일치하거나 대조 오류(unverified)이면 자동 발송을 보류한다(fail-closed).
+// 서명 당시 불일치·오류였더라도 HR이 확인 후 인사기록과 일치하게 되면 보류가 풀린다.
+export function isKakaoPhoneHeld(recorded: KakaoPhoneCheck | undefined, live: KakaoPhoneCheck) {
+  if (live === "mismatch" || live === "unverified") return true;
+  if (live === "matched") return false;
+  return recorded === "mismatch" || recorded === "unverified";
+}
 export type ExternalChannel = "email" | "kakao" | "both";
 export const EXTERNAL_CHANNELS: Record<ExternalChannel, string> = {
   email: "메일만",

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { KakaoPhoneCheck } from "./external-party";
 import type { Party, Signature } from "./signature";
 
 // 서명 기록의 형식과 암호화 주소. 서명과 완료 문서가 함께 쓴다.
@@ -18,6 +19,8 @@ export type SignatureRecord = {
   deliverTo?: string;
   // 직원이 서명할 때 정한, 완료 안내를 카카오톡으로 받을 휴대폰 번호(D6). 없으면 보내지 않는다.
   kakaoPhone?: string;
+  // 서명 시점 인사기록카드(basic.phone) 대조 결과. 원문과 함께 암호화 서명 기록 안에만 보관한다.
+  kakaoPhoneCheck?: KakaoPhoneCheck;
   // 공통 본문과 변동 내용 표를 보고 한 번에 서명한 묶음(X16)
   batch?: string;
 };

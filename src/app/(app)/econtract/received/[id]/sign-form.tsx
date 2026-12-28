@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import {
   drawnEnough,
+  type KakaoPhoneCheck,
   PAD,
   type Party,
   parsePhone,
@@ -83,6 +84,8 @@ export function SignForm({
   batch,
   external = false,
   email = "",
+  hasPersonalEmail = false,
+  hasHrisPhone = false,
   kakao = false,
 }: {
   id: string;
@@ -99,6 +102,10 @@ export function SignForm({
   external?: boolean;
   // 서명본을 받을 메일. 직원은 바꿀 수 있고, 외부인은 회사가 적은 주소다.
   email?: string;
+  // 직원의 인사기록카드에 개인 이메일이 등록돼 있는지(원문은 버튼 클릭 시 서버 POST로만 조회)
+  hasPersonalEmail?: boolean;
+  // 직원의 인사기록카드에 휴대폰 번호가 등록돼 있는지(번호 원문은 브라우저로 보내지 않음)
+  hasHrisPhone?: boolean;
   // 외부인 계약에서 카카오톡 완료 안내도 함께 보내는지
   kakao?: boolean;
 }) {
@@ -150,6 +157,28 @@ export function SignForm({
     }
   }
   const kakaoPhoneWrong = wantsKakao && kakaoPhone.trim() !== "" && Boolean(kakaoPhoneError);
+  const [loadingEmail, setLoadingEmail] = useState(false);
+  const [phoneMatch, setPhoneMatch] = useState<KakaoPhoneCheck | null>(null);
+  const validKakaoPhone =
+    chooses && wantsKakao && hasHrisPhone && !kakaoPhoneError ? kakaoPhone.trim() : "";
+  useEffect(() => {
+    setPhoneMatch(null);
+    if (!validKakaoPhone) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      void contractApi<{ match: KakaoPhoneCheck }>("check-phone", { id, phone: validKakaoPhone })
+        .then((res) => {
+          if (active) setPhoneMatch(res.match);
+        })
+        .catch(() => {
+          if (active) setPhoneMatch(null);
+        });
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [id, validKakaoPhone]);
   const [reason, setReason] = useState("");
   // 화면을 열어 둔 채 10분이 지나면 번호 칸을 다시 보여 준다.
   const [recent, setRecent] = useState(recentFor !== null);
@@ -301,6 +330,24 @@ export function SignForm({
                     모두 서명하면 임금이 적힌 계약서가 이 주소로 갑니다. 퇴사한 뒤에도 보려면 개인
                     메일을 적으세요. 이 계약에만 쓰며 계약 담당자가 볼 수 있습니다.
                   </p>
+                  {hasPersonalEmail && (
+                    <button
+                      type="button"
+                      className="secondary small"
+                      disabled={busy || loadingEmail}
+                      onClick={() => {
+                        setLoadingEmail(true);
+                        void contractApi<{ email: string | null }>("personal-email", { id })
+                          .then((res) => {
+                            if (res.email) setMail(res.email);
+                          })
+                          .catch(() => undefined)
+                          .finally(() => setLoadingEmail(false));
+                      }}
+                    >
+                      {loadingEmail ? "불러오는 중..." : "인사기록 개인 이메일 쓰기"}
+                    </button>
+                  )}
                 </div>
                 {mailChanged && (
                   <div className="field">
@@ -353,6 +400,30 @@ export function SignForm({
                       로그인 뒤 계약서를 보고 PDF를 받을 수 있습니다. 완료본 메일은 항상 보냅니다.
                       이 번호는 이 계약에만 쓰며 계약 담당자가 볼 수 있습니다.
                     </p>
+                    {!hasHrisPhone && (
+                      <p className="hint">
+                        인사기록에 등록된 휴대폰 번호가 없어 자동 대조하지 않습니다. 오타가 없는지
+                        직접 확인해 주세요.
+                      </p>
+                    )}
+                    {phoneMatch === "matched" && (
+                      <p className="hint" role="status">
+                        인사기록에 등록된 휴대폰 번호와 일치합니다.
+                      </p>
+                    )}
+                    {phoneMatch === "mismatch" && (
+                      <p className="alert warning" role="alert">
+                        <strong>인사기록에 등록된 휴대폰 번호와 다릅니다.</strong> 오타가 없는지
+                        확인해 주세요. 번호가 바뀌어 그대로 서명하면 계약은 정상 완료되지만 카카오톡
+                        자동 발송은 보류되며, 담당 HR이 개별 확인 후 안내합니다.
+                      </p>
+                    )}
+                    {phoneMatch === "unverified" && (
+                      <p className="alert warning" role="alert">
+                        <strong>인사기록 번호와 대조할 수 없습니다.</strong> 서명은 정상 완료되지만
+                        카카오톡 자동 발송은 보류되며, 담당 HR이 확인 후 안내합니다.
+                      </p>
+                    )}
                   </div>
                 )}
               </>

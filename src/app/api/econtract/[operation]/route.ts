@@ -69,6 +69,8 @@ const fields: Record<string, readonly string[]> = {
   "recall-batch": ["id", "reason"],
   "resend-batch": ["id", "party"],
   decline: ["id", "expectedRevision", "reason"],
+  "check-phone": ["id", "phone"],
+  "personal-email": ["id"],
   resend: ["id"],
   verify: ["hash"],
 };
@@ -81,6 +83,8 @@ const WITHOUT_SECOND_FACTOR = new Set([
   "sign",
   "sign-batch",
   "decline",
+  "check-phone",
+  "personal-email",
   "verify",
 ]);
 const inputError = (message: string) => new ContractError("INPUT", message);
@@ -205,6 +209,10 @@ export async function POST(
           return { id: (await contractBatchViews.get(tx, text("id"))).id };
         case "decline":
           return signing.decline(tx, text("id"), number("expectedRevision"), text("reason"));
+        case "check-phone":
+          return signing.checkEmployeePhone(tx, text("id"), input.phone);
+        case "personal-email":
+          return signing.employeePersonalEmail(tx, text("id"));
         case "resend":
           // 보낼 수 있는지는 시도를 남기는 트랜잭션에서 함께 확인한다.
           return { id: text("id") };

@@ -3,6 +3,7 @@ import {
   type ContractStatus,
   counterpart,
   isWaiting,
+  type KakaoPhoneCheck,
   partyName,
   showPhone,
 } from "@/modules/econtract/client";
@@ -11,14 +12,23 @@ import { SignatureView } from "../signature-view";
 
 type Round = Awaited<ReturnType<ContractSigning["rounds"]>>[number];
 
+const PHONE_BADGE: Record<KakaoPhoneCheck, { label: string; tone: string }> = {
+  matched: { label: "인사기록 번호 일치", tone: "success" },
+  mismatch: { label: "인사기록 번호 불일치 · 개별 확인 필요", tone: "danger" },
+  unverified: { label: "인사기록 번호 대조 불가 · 개별 확인 필요", tone: "danger" },
+  unregistered: { label: "인사기록 휴대폰 번호 미등록", tone: "" },
+};
+
 function RoundRecord({
   round,
   timezone,
   external,
+  kakaoPhoneStatus,
 }: {
   round: Round;
   timezone: string;
   external: boolean;
+  kakaoPhoneStatus?: KakaoPhoneCheck;
 }) {
   return (
     <>
@@ -45,9 +55,23 @@ function RoundRecord({
                 {s.ip ?? "확인 안 됨"}
               </p>
               {s.deliverTo && <p className="hint">서명본을 받을 메일 {s.deliverTo}</p>}
-              {s.kakaoPhone && (
-                <p className="hint">완료 안내를 받을 카카오톡 번호 {showPhone(s.kakaoPhone)}</p>
-              )}
+              {s.kakaoPhone &&
+                (() => {
+                  const check = kakaoPhoneStatus ?? s.kakaoPhoneCheck;
+                  return (
+                    <p className="hint">
+                      완료 안내를 받을 카카오톡 번호 {showPhone(s.kakaoPhone)}
+                      {check && (
+                        <>
+                          {" "}
+                          <span className={`badge ${PHONE_BADGE[check].tone}`}>
+                            {PHONE_BADGE[check].label}
+                          </span>
+                        </>
+                      )}
+                    </p>
+                  );
+                })()}
               <p className="hint contract-hash">내용 해시 {s.hash}</p>
             </li>
           ))}
@@ -72,12 +96,14 @@ export function ContractRounds({
   status,
   timezone,
   external,
+  kakaoPhoneStatus,
 }: {
   rounds: Round[];
   revision: number;
   status: ContractStatus;
   timezone: string;
   external: boolean;
+  kakaoPhoneStatus?: KakaoPhoneCheck;
 }) {
   const current = rounds.find((r) => r.revision === revision);
   const past = rounds.filter((r) => r !== current);
@@ -86,7 +112,12 @@ export function ContractRounds({
       {current && (
         <section className="panel" aria-labelledby="progress-title">
           <h3 id="progress-title">서명 진행</h3>
-          <RoundRecord round={current} timezone={timezone} external={external} />
+          <RoundRecord
+            round={current}
+            timezone={timezone}
+            external={external}
+            kakaoPhoneStatus={kakaoPhoneStatus}
+          />
           {isWaiting(status) && (
             <p>
               지금은{" "}

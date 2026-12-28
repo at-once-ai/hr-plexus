@@ -42,6 +42,8 @@ vi.mock("@/modules/econtract", async (importOriginal) => {
     ContractSigning: class {
       sign = record("sign");
       decline = record("decline");
+      checkEmployeePhone = record("checkEmployeePhone");
+      employeePersonalEmail = record("employeePersonalEmail");
       recall = record("recall");
       signBatch = record("signBatch");
       recallBatch = record("recallBatch");
@@ -166,6 +168,10 @@ test("서명·거절·요청 취소도 정해진 항목만 넘기고 접속 정�
   });
   await call("decline", { id: "x", expectedRevision: 1, reason: "합성" });
   expect(stubs.act).toHaveBeenLastCalledWith("decline", "x", 1, "합성");
+  expect((await call("check-phone", { id: "x", phone: "010-1234-5678" })).status).toBe(200);
+  expect(stubs.act).toHaveBeenLastCalledWith("checkEmployeePhone", "x", "010-1234-5678");
+  expect((await call("personal-email", { id: "x" })).status).toBe(200);
+  expect(stubs.act).toHaveBeenLastCalledWith("employeePersonalEmail", "x");
   await call("recall", { id: "x", expectedRevision: 1, reason: "합성" });
   expect(stubs.act).toHaveBeenLastCalledWith("recall", "x", 1, "합성");
   expect((await call("expiry-renew", { id: "x", note: "갱신" })).status).toBe(200);

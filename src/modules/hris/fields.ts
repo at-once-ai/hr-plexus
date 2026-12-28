@@ -5,7 +5,14 @@ export const SECTIONS = {
     label: "기본 인적사항",
     single: true,
     identity: null,
-    fields: { birthDate: "생년월일", sex: "성별" },
+    fields: {
+      birthDate: "생년월일",
+      sex: "성별",
+      phone: "휴대폰 번호",
+      address: "주소",
+      personalEmail: "개인 이메일",
+      emergencyContact: "비상연락처",
+    },
   },
   education: {
     label: "학력",
@@ -52,6 +59,24 @@ export const FIELD_KEYS = Object.entries(SECTIONS).flatMap(([section, value]) =>
   Object.keys(value.fields).map((field) => `${section}.${field}`),
 );
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// 기본 인적사항 중 연락처·주소 등 민감 항목은 계좌·가족과 같이 기본 마스킹한다(PRD 5.1 v1.30.85).
+export const BASIC_SENSITIVE_FIELDS = [
+  "phone",
+  "address",
+  "personalEmail",
+  "emergencyContact",
+] as const;
+export function sectionNeedsReveal(section: Section, settings: Settings) {
+  if (section === "family" || section === "bank") return true;
+  if (section === "basic")
+    return BASIC_SENSITIVE_FIELDS.some((field) => settings[`basic.${field}`]);
+  return false;
+}
+export function normalizePhoneDigits(value: string) {
+  return value.replace(/[\s().-]/g, "").replace(/^\+820?/, "0");
+}
+const formatPhone = (digits: string) => digits.replace(/^(\d{3})(\d{3,4})(\d{4})$/, "$1-$2-$3");
+const EMAIL = /^[\w%+'-]+(\.[\w%+'-]+)*@([a-z\d]([a-z\d-]*[a-z\d])?\.)+[a-z\d-]{2,}$/i;
 export const OPTIONS: Record<string, readonly string[]> = {
   "basic.sex": ["남성", "여성", "응답하지 않음"],
   "education.state": ["재학", "휴학", "졸업", "중퇴", "수료"],
@@ -120,9 +145,13 @@ export function mergeRows(
       if (!settings[`${section}.${field}`])
         throw new CardError("DISABLED", "수집하지 않는 항목은 수정할 수 없습니다.");
       const value = raw[field];
-      if (typeof value !== "string" || value.length > (field === "duty" ? 200 : 100))
+      const maxLen =
+        field === "personalEmail" ? 254 : field === "duty" || field === "address" ? 200 : 100;
+      if (typeof value !== "string" || value.length > maxLen)
         throw new CardError("INPUT", `${label}의 글자 수를 확인하세요.`);
       let text = value.trim();
+      if (text && /\p{Cc}/u.test(text))
+        throw new CardError("INPUT", `${label}에 사용할 수 없는 문자가 있습니다.`);
       if (text && field === "number") {
         if (!/^[0-9-]+$/.test(text))
           throw new CardError("INPUT", "계좌번호는 숫자와 하이픈만 입력하세요.");
@@ -130,6 +159,14 @@ export function mergeRows(
         if (!text || text.length > 30)
           throw new CardError("INPUT", "계좌번호는 30자리 이내로 입력하세요.");
       }
+      if (text && field === "phone") {
+        const digits = normalizePhoneDigits(text);
+        if (!/^01[016789]\d{7,8}$/.test(digits))
+          throw new CardError("INPUT", "휴대폰 번호는 010으로 시작하는 번호로 입력하세요.");
+        text = formatPhone(digits);
+      }
+      if (text && field === "personalEmail" && !EMAIL.test(text))
+        throw new CardError("INPUT", "개인 이메일은 name@example.com 형식으로 입력하세요.");
       if (text && OPTIONS[`${section}.${field}`] && !OPTIONS[`${section}.${field}`].includes(text))
         throw new CardError("INPUT", `${label}을 목록에서 고르세요.`);
       if (text && ["birthDate", "acquiredOn", "expiresOn"].includes(field) && !isCalendarDate(text))
@@ -161,11 +198,11 @@ export function visibleRows(section: Section, rows: CardRow[], settings: Setting
     const result: CardRow = { id: row.id };
     for (const field of Object.keys(SECTIONS[section].fields)) {
       if (!settings[`${section}.${field}`] || !row[field]) continue;
-      result[field] =
-        !reveal &&
-        ((section === "family" && field === "name") || (section === "bank" && field === "number"))
-          ? "••••"
-          : row[field];
+      const masked =
+        (section === "family" && field === "name") ||
+        (section === "bank" && field === "number") ||
+        (section === "basic" && (BASIC_SENSITIVE_FIELDS as readonly string[]).includes(field));
+      result[field] = !reveal && masked ? "••••" : row[field];
     }
     return result;
   });
