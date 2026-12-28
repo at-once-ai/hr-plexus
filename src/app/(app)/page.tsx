@@ -2,8 +2,13 @@ import { getDb } from "@/db/client";
 import { withSession } from "@/modules/auth";
 import { contractConsents, contractExpiry } from "@/modules/econtract";
 import { BASE, type ConsentCounts, type ExpiringCounts } from "@/modules/econtract/client";
+import {
+  ANNOUNCEMENT_KIND_LABEL,
+  listPublishedAnnouncements,
+  type PublishedAnnouncement,
+} from "@/modules/support";
 import { WorkspaceIcon } from "../workspace-icon";
-import { loadShell, ROLE_NAMES } from "./shell";
+import { formatAt, loadShell, ROLE_NAMES } from "./shell";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +20,15 @@ export default async function Home({
 }) {
   const shell = await loadShell();
   const { changed } = await searchParams;
+  // 게시 중인 운영사 점검·장애 공지는 모든 로그인 사용자에게 보인다(1-9 S3).
+  let announcements: PublishedAnnouncement[] = [];
+  try {
+    announcements = await withSession(getDb(), shell.session, (tx) =>
+      listPublishedAnnouncements(tx, 4),
+    );
+  } catch {
+    announcements = [];
+  }
   // 곧 끝나는 계약 건수와 동의 철회 요청 건수는 담당자에게만 보인다(E4·E5·C9).
   let expiring: ExpiringCounts | null = null;
   let consentCounts: ConsentCounts | null = null;
@@ -64,6 +78,49 @@ export default async function Home({
           <span>{shell.roles.map((r) => ROLE_NAMES[r]).join(" · ") || "역할 없음"}</span>
         </p>
       </header>
+      {announcements.length > 0 && (
+        <section
+          className="panel support-banner"
+          aria-labelledby="operator-announcements-home-title"
+        >
+          <div className="workspace-section-head">
+            <div>
+              <h2 id="operator-announcements-home-title">운영사 점검·장애 공지</h2>
+              <p className="muted">서비스 이용에 참고해야 할 현재 게시 중인 공지입니다.</p>
+            </div>
+            <a className="btn secondary" href="/support">
+              공지 자세히 보기
+            </a>
+          </div>
+          <ul className="support-banner-list">
+            {announcements.slice(0, 3).map((item) => (
+              <li key={item.id} className="support-banner-item">
+                <span className={item.kind === "incident" ? "badge danger" : "badge warning"}>
+                  {ANNOUNCEMENT_KIND_LABEL[item.kind]}
+                </span>
+                <div className="support-banner-text">
+                  <strong>{item.title}</strong>
+                  {item.kind === "maintenance" && item.maintenanceStart && item.maintenanceEnd ? (
+                    <span className="muted">
+                      점검 예정: {formatAt(item.maintenanceStart, shell.timezone)} ~{" "}
+                      {formatAt(item.maintenanceEnd, shell.timezone)}
+                    </span>
+                  ) : (
+                    <span className="muted">
+                      게시: {formatAt(item.publishedAt, shell.timezone)}
+                    </span>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+          {announcements.length > 3 && (
+            <p className="muted">
+              게시 중인 공지가 더 있습니다. <a href="/support">고객센터에서 전체 보기</a>
+            </p>
+          )}
+        </section>
+      )}
       <div className="workspace-home-grid">
         <section className="workspace-home-feature">
           <p className="workspace-kicker">인사 기본</p>

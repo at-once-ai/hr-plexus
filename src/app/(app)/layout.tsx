@@ -70,6 +70,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           { label: "인사 기본", links: people },
           ...(work.length ? [{ label: "데이터 이관", links: work, collapsible: true }] : []),
           ...(settings.length ? [{ label: "설정", links: settings, collapsible: true }] : []),
+          { label: "지원", links: [{ href: "/support", label: "고객센터 · 공지" }] },
         ]}
       />
       <div className="content" id="content" tabIndex={-1}>

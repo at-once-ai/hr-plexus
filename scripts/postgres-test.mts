@@ -58,6 +58,7 @@ import { operatorFirstAdminRacePostgresCases } from "./operator-first-admin-race
 import { operatorPostgresCases } from "./operator-postgres-cases.mjs";
 import { operatorSubscriptionBoundaryPostgresCases } from "./operator-subscription-boundaries-postgres-cases.mjs";
 import { orgDiagramPostgresCases } from "./org-diagram-postgres-cases.mjs";
+import { supportAnnouncementPostgresCases } from "./support-announcements-postgres-cases.mjs";
 
 async function oneSucceeds(jobs: Promise<unknown>[], reason: RegExp) {
   const results = await Promise.allSettled(jobs);
@@ -726,6 +727,7 @@ try {
   await operatorArchiveSubscriptionRacePostgresCases(db, blockedRace);
   await operatorArchiveLoginRacePostgresCases(db, blockedRace);
   await operatorArchiveRenameRacePostgresCases(db, blockedRace);
+  await supportAnnouncementPostgresCases(db);
 } finally {
   await pool.end();
 }
