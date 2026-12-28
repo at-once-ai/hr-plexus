@@ -111,9 +111,12 @@ export async function consumeEmailToken(
     throw new AuthError("INVALID_EMAIL_TOKEN", "링크가 만료되었거나 이미 사용되었습니다.");
   const now = opts.now ?? new Date();
   const hash = hashToken(input.token);
-  const found = await db.execute(
-    sql`select * from auth_find_email_token(${hash}, ${input.purpose}, ${now.toISOString()}::timestamptz)`,
-  );
+  const found = await db.transaction(async (tx) => {
+    await tx.execute(sql`set local role app_user`);
+    return tx.execute(
+      sql`select * from auth_find_email_token(${hash}, ${input.purpose}, ${now.toISOString()}::timestamptz)`,
+    );
+  });
   const row = found.rows[0] as { tenant_id: string; user_id: string } | undefined;
   if (!row) throw new AuthError("INVALID_EMAIL_TOKEN", "링크가 만료되었거나 이미 사용되었습니다.");
 

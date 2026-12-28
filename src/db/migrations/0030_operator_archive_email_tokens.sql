@@ -1,11 +1,17 @@
 -- Email-link tokens are bootstrap/authentication artifacts, not customer business data.
+DO $$ BEGIN
+  IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    EXECUTE format('GRANT operator_archive_check_owner TO %I WITH INHERIT TRUE, SET TRUE', current_user);
+  END IF;
+END $$;
+--> statement-breakpoint
 CREATE OR REPLACE FUNCTION operator_tenant_has_nonbootstrap_rows(p_tenant uuid)
 RETURNS boolean
 LANGUAGE plpgsql STABLE SECURITY DEFINER
-SET search_path = pg_catalog, public, pg_temp SET row_security = off AS $$
+SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE r record; found_rows boolean;
 BEGIN
-  IF p_tenant IS DISTINCT FROM public.app_tenant_id() THEN
+  IF p_tenant IS NULL OR p_tenant IS DISTINCT FROM public.app_tenant_id() THEN
     RAISE EXCEPTION 'tenant context mismatch' USING ERRCODE = '42501';
   END IF;
   FOR r IN
@@ -28,6 +34,13 @@ BEGIN
 END $$;
 --> statement-breakpoint
 ALTER FUNCTION operator_tenant_has_nonbootstrap_rows(uuid) OWNER TO operator_archive_check_owner;
+--> statement-breakpoint
+DO $$ BEGIN
+  IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    EXECUTE format('REVOKE INHERIT OPTION FOR operator_archive_check_owner FROM %I', current_user);
+    EXECUTE format('REVOKE SET OPTION FOR operator_archive_check_owner FROM %I', current_user);
+  END IF;
+END $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION operator_tenant_has_nonbootstrap_rows(uuid) FROM PUBLIC;
 --> statement-breakpoint

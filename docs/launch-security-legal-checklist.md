@@ -1,6 +1,6 @@
 # 1단계 출시 전 보안·법무 최종 점검표 (PRD 11장 기준)
 
-작성일: 2026-12-28 (`PRD v1.30.89`, 1단계 `1-1`~`1-10` 완료 시점)  
+작성일: 2026-12-28 (`PRD v1.30.90`, 1단계 `1-1`~`1-10` 완료 + Amazon RDS 비슈퍼유저 호환 정비)  
 이 문서는 법률·보안 자문이 아니며, **이미 코드·DB·테스트로 확보된 기술적 증빙**과 **첫 실제 고객 출시 전 전문가 검토·외부 계약으로 확정해야 할 게이트**를 1:1 대조하는 승인 체크리스트다.
 
 > **출시 원칙(PRD 11장):** 아래 "출시 전 필수 외부 검토" 항목이 확정되기 전에는 실제 고객·실제 개인정보를 운영 DB에 넣거나 유료 외부 연동을 열지 않는다.
@@ -13,7 +13,7 @@
 |---|---|---|---|
 | **개인정보 처리** | 민감정보 수집 근거, 저장·전송 암호화, 접근 권한 | • 주민등록번호 미수집(1-3 확정)<br>• 5개 도메인별 별도 32바이트 AES-GCM 인증 암호화(HRIS·운영사·헬프데스크·전자계약·2FA) + 키 교체/검증 CLI<br>• 전 고객사 업무표 64개 RLS + 역할·범위 DB 강제(`app_user`)<br>• HTTPS·HSTS·`DATABASE_SSL_MODE=verify-full` TLS 강제 | • 계좌·가족·연락처·전자계약 서명 기록의 수집 근거 및 개인정보 처리방침·위탁 계약서 확정 |
 | **인증 제도** | ISMS-P 인증 필요 시점, 클라우드 보안 요건 | • 보안 기본 규칙(`security-check.mts`), 의존성 0취약점(`deps:check`), 감사 로그 불변 트리거, CI 실제 PostgreSQL 18 격리·동시성 회귀 | • 매출·이용자 규모에 따른 ISMS-P 의무 시점 확인<br>• 고객사 보안 설문/인증 요구 확인 |
-| **클라우드** | 클라우드·리전, 국내 보관, 백업·복구 주기 | • 기준 아키텍처 확정: AWS 서울(`ap-northeast-2`) PostgreSQL 18 + 컨테이너(ALB HTTPS), 코드는 클라우드 중립<br>• `prod:preflight` + 소유자 보존 `pg_dump`/`pg_restore` 복구 리허설(`db:backup:verify`) 검증 완료 | • **Amazon RDS 선택 시 선행 필수:** 기존 마이그레이션(`0020`~`0027`)의 `BYPASSRLS`·`pg_auth_members` 제약 호환성 정비 및 스테이징 RDS 실측(또는 EC2 자체 관리형 PG 18 선택)<br>• 실제 AWS 계정·VPC·Secrets Manager·백업 보관 기간(7~35일) 최종 승인 |
+| **클라우드** | 클라우드·리전, 국내 보관, 백업·복구 주기 | • 기준 아키텍처 확정: AWS 서울(`ap-northeast-2`) PostgreSQL 18 + 컨테이너(ALB HTTPS), 코드는 클라우드 중립<br>• `0056_rds_rls_compat.sql`로 `BYPASSRLS`·`row_security=off` 제거 및 실제 PG 18 비슈퍼유저(`NOSUPERUSER NOBYPASSRLS CREATEROLE`) 부트스트랩·최소 권한 런타임 검증 완료<br>• `prod:preflight` + 소유자 보존 `pg_dump`/`pg_restore` 복구 리허설(`db:backup:verify`) 검증 완료 | • 실제 AWS 계정·VPC·Secrets Manager·백업 보관 기간(7~35일) 최종 승인 및 스테이징 RDS 1회 실측(`db:migrate`·`prod:preflight`·`db:backup:verify`·`REVOKE TEMP`) |
 | **LLM 처리** | 학습 미사용 계약, 국외 이전 고지·동의, 프롬프트·로그 보관 | • 운영 기본 `HELPDESK_MODEL_MODE=disabled`(mock 차단), 원문 무료 근거 안내 분리, 크레딧 예약/한도 통제 구현 | • OpenAI API(`gpt-5.4-mini-2026-03-17`) 상용 계약(학습 미사용·보존 기간 ZDR 여부) 및 국외 이전 고지·동의 문구 확정 후 실연동 승인 |
 | **접근 통제** | 운영자(우리 직원)의 고객 데이터 접근 절차와 기록 | • 운영사 콘솔 별도 호스트(`OPERATOR_ORIGIN`)·별도 인증·TOTP·재인증·`operator_audit` 불변 기록<br>• 운영사 계정은 고객사 인사 데이터 열람 불가(`app_user`·`operator_auth` 분리)<br>• `0055` 고객사 공지 조회는 `app_published_announcements` 최소 7컬럼만 허용 | • 운영사 승인 열람(4.3) 기능 도입 시 접근 승인 절차 확정<br>• 운영사 계정 발급·퇴사 회수·복구코드 보관 내부 규정 확정 |
 | **사고 대응** | 침해사고 탐지·신고·고객 통지 절차 | • Runbook(`docs/phase1-10-ops-runbook.md` 4장)에 72시간 신고·통지 및 도메인별 키 로테이션 절차 문서화<br>• 운영사 장애 공지 → 고객사 홈 배너·`/support` 즉시 반영 검증 | • 실제 담당자(CPO/보안책임자) 지정, 모니터링·알람(CloudWatch/Sentry 등) 연동 및 모의훈련 |
@@ -36,7 +36,7 @@
 
 ## 3. 실환경 전환 직전 최종 체크리스트 (요약)
 - [ ] AWS 서울 리전 RDS PostgreSQL 18 + 컨테이너(HTTPS/ALB) 프로비저닝 완료
-- [ ] `npm run db:migrate` (`0000`~`0055`) 적용 완료
+- [ ] `npm run db:migrate` (`0000`~`0056`) 적용 및 운영 DB `REVOKE TEMP ON DATABASE <db> FROM PUBLIC, app_user;` 실행 완료
 - [ ] `npm run prod:preflight` 전 항목 통과 확인
 - [ ] Amazon SES 서울 리전 도메인 인증(SPF/DKIM/DMARC)·프로덕션 해제 및 `EMAIL_DELIVERY_MODE=ses` 실발송 검증
 - [ ] 외부 고객지원 서비스 선정(미결 14) 시 `SUPPORT_PORTAL_URL`(`https://`)·`SUPPORT_EMAIL` 설정

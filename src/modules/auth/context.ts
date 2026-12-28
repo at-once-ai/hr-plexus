@@ -24,6 +24,7 @@ export async function withContext<T>(
   opts: ContextOptions = {},
 ) {
   return db.transaction(async (tx) => {
+    await tx.execute(sql`set local role app_user`);
     await tx.execute(sql`
       select set_config('app.tenant_id', ${tenantId}, true),
         set_config('app.actor', ${actor?.kind ?? ""}, true),
@@ -38,7 +39,6 @@ export async function withContext<T>(
         from tenants t where t.id = ${tenantId}
       `);
     }
-    await tx.execute(sql`set local role app_user`);
     return fn(tx);
   });
 }

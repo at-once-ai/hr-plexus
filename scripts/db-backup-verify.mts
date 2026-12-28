@@ -68,7 +68,7 @@ async function main() {
   let restorePool: pg.Pool | null = null;
 
   try {
-    // 1) 원본 시험 DB 초기화 및 전체 마이그레이션(0000~0055) 적용
+    // 1) 원본 시험 DB 초기화 및 전체 마이그레이션(0000~0056) 적용
     await sourcePool.query("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await sourcePool.query("DROP SCHEMA IF EXISTS drizzle CASCADE;");
     await migrate(drizzle(sourcePool), { migrationsFolder: MIGRATIONS_FOLDER });

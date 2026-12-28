@@ -278,35 +278,174 @@ export async function checkProdDb(handle: AppDbHandle): Promise<PreflightItem[]>
       rolname: string;
       rolsuper: boolean;
       rolbypassrls: boolean;
+      rolcanlogin: boolean;
+      rolcreatedb: boolean;
+      rolcreaterole: boolean;
+      rolinherit: boolean;
+      rolreplication: boolean;
+      is_member_of_any: boolean;
+      has_inherit_grant: boolean;
+      has_set_grant: boolean;
+      has_unprivileged_admin_grant: boolean;
       can_temp: boolean;
     }>(sql`
-      select r.rolname, r.rolsuper, r.rolbypassrls,
+      select r.rolname, r.rolsuper, r.rolbypassrls, r.rolcanlogin,
+        r.rolcreatedb, r.rolcreaterole, r.rolinherit, r.rolreplication,
+        exists (select 1 from pg_auth_members m where m.member = r.oid) as is_member_of_any,
+        exists (
+          select 1 from pg_auth_members m where m.roleid = r.oid and m.inherit_option
+        ) as has_inherit_grant,
+        exists (
+          select 1 from pg_auth_members m where m.roleid = r.oid and m.set_option
+        ) as has_set_grant,
+        exists (
+          select 1 from pg_auth_members m
+          join pg_roles gm on gm.oid = m.member
+          where m.roleid = r.oid and m.admin_option and not gm.rolsuper and not gm.rolcreaterole
+        ) as has_unprivileged_admin_grant,
         has_database_privilege(r.rolname, current_database(), 'TEMP') as can_temp
       from pg_roles r
-      where r.rolname in ('app_user', 'operator_auth')
+      where r.rolname in (
+        'app_user',
+        'operator_auth',
+        'operator_tenant_reader',
+        'operator_tenant_metrics_owner',
+        'operator_subscription_reader',
+        'operator_credit_reader',
+        'operator_archive_check_owner'
+      )
       order by r.rolname
     `);
     const rows = roleFlags.rows;
-    const ok = rows.length === 2 && rows.every((row) => !row.rolsuper && !row.rolbypassrls);
+    const readerRoleNames = new Set([
+      "operator_tenant_reader",
+      "operator_tenant_metrics_owner",
+      "operator_subscription_reader",
+      "operator_credit_reader",
+      "operator_archive_check_owner",
+    ]);
+    const ok =
+      rows.length === 7 &&
+      rows.every((row) => {
+        if (
+          row.rolsuper ||
+          row.rolbypassrls ||
+          row.rolcanlogin ||
+          row.rolcreatedb ||
+          row.rolcreaterole ||
+          row.rolreplication ||
+          row.is_member_of_any ||
+          row.has_inherit_grant ||
+          row.has_unprivileged_admin_grant
+        ) {
+          return false;
+        }
+        if (readerRoleNames.has(row.rolname)) {
+          return !row.rolinherit && !row.has_set_grant;
+        }
+        return true;
+      });
     const appTemp = rows.find((row) => row.rolname === "app_user")?.can_temp;
     items.push({
-      name: "app_user·operator_auth 최소 권한(비슈퍼·비BYPASSRLS)",
+      name: "DB 내부 역할 7종 최소 권한(비슈퍼·비BYPASSRLS·RDS 호환)",
       ok,
       detail: ok
-        ? `rolsuper=false, rolbypassrls=false (참고: app_user TEMP=${appTemp ? "허용(운영 축소 검토)" : "차단"})`
-        : "app_user·operator_auth 역할이 누락되었거나 과도한 권한을 가졌습니다.",
+        ? `7종 모두 비슈퍼·비BYPASSRLS·비로그인·INHERIT 부여 0, 운영사 소유 역할 5종 SET/비권한 ADMIN 0 (참고: app_user TEMP=${appTemp ? "허용(운영 축소 검토)" : "차단"})`
+        : "내부 역할 7종 중 누락되었거나 과도한 권한·멤버십이 있습니다.",
     });
   } catch {
     items.push({
-      name: "app_user·operator_auth 최소 권한(비슈퍼·비BYPASSRLS)",
+      name: "DB 내부 역할 7종 최소 권한(비슈퍼·비BYPASSRLS·RDS 호환)",
       ok: false,
       detail: "역할 권한 속성을 확인하지 못했습니다.",
     });
   }
 
   try {
+    const rlsIntegrity = await handle.db.execute<{
+      public_policies: number;
+      row_security_fns: number;
+      archive_gap_tables: number;
+    }>(sql`
+      with archive_targets as (
+        select c.oid as relid, c.relname
+        from pg_class c
+        join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public'
+          and c.relkind in ('r', 'p')
+          and c.relrowsecurity
+          and c.relname not in (
+            'tenants', 'users', 'user_roles', 'sessions', 'auth_email_tokens',
+            'module_subscriptions', 'organizations', 'org_facts', 'changes',
+            'audit_logs', 'credit_usages', 'operator_action_requests'
+          )
+          and exists (
+            select 1 from pg_attribute a
+            where a.attrelid = c.oid and a.attname = 'tenant_id' and not a.attisdropped
+          )
+      ), archive_role as (
+        select oid from pg_roles where rolname = 'operator_archive_check_owner'
+      )
+      select
+        (
+          select count(*)::int from pg_policy p
+          join pg_class c on c.oid = p.polrelid
+          join pg_namespace n on n.oid = c.relnamespace
+          where n.nspname = 'public' and p.polroles = array[0::oid]
+        ) as public_policies,
+        (
+          select count(*)::int from pg_proc p
+          join pg_namespace n on n.oid = p.pronamespace
+          where n.nspname = 'public'
+            and exists (
+              select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg
+              where cfg like 'row_security=%'
+            )
+        ) as row_security_fns,
+        (
+          select count(*)::int from archive_targets t
+          cross join archive_role ar
+          where not has_column_privilege(ar.oid, t.relid, 'tenant_id', 'SELECT')
+             or not exists (
+               select 1 from pg_policy p
+               where p.polrelid = t.relid
+                 and p.polpermissive
+                 and p.polcmd in ('r', '*')
+                 and ar.oid = any(p.polroles)
+             )
+             or exists (
+               select 1 from pg_policy p
+               where p.polrelid = t.relid
+                 and not p.polpermissive
+                 and p.polcmd in ('r', '*')
+                 and (ar.oid = any(p.polroles) or p.polroles = array[0::oid])
+             )
+        ) as archive_gap_tables
+    `);
+    const row = rlsIntegrity.rows[0];
+    const ok =
+      Boolean(row) &&
+      Number(row.public_policies) === 0 &&
+      Number(row.row_security_fns) === 0 &&
+      Number(row.archive_gap_tables) === 0;
+    items.push({
+      name: "RLS 정책 한정·row_security 미사용·보관 검사 표 무결성",
+      ok,
+      detail: ok
+        ? "PUBLIC 대상 RLS 정책 0, row_security 재정의 함수 0, 비초기 표 보관 검사 정책 누락 0"
+        : `PUBLIC 정책=${row?.public_policies ?? "?"}, row_security 함수=${row?.row_security_fns ?? "?"}, 보관 검사 누락 표=${row?.archive_gap_tables ?? "?"}`,
+    });
+  } catch {
+    items.push({
+      name: "RLS 정책 한정·row_security 미사용·보관 검사 표 무결성",
+      ok: false,
+      detail: "RLS 정책 및 보관 검사 무결성을 확인하지 못했습니다.",
+    });
+  }
+
+  try {
     let deniedAnnouncements = false;
-    let operatorRoleOk = false;
+    let deniedOperatorTenants = false;
     const client = await handle.pool.connect();
     try {
       await client.query("BEGIN");
@@ -322,7 +461,14 @@ export async function checkProdDb(handle: AppDbHandle): Promise<PreflightItem[]>
         }
         await client.query("RESET ROLE");
         await client.query("SET LOCAL ROLE operator_auth");
-        operatorRoleOk = true;
+        await client.query("SAVEPOINT sp_ten");
+        try {
+          await client.query("SELECT 1 FROM public.tenants LIMIT 1");
+        } catch (err) {
+          const code = (err as { code?: string })?.code;
+          if (code === "42501") deniedOperatorTenants = true;
+          await client.query("ROLLBACK TO SAVEPOINT sp_ten");
+        }
       } finally {
         await client.query("ROLLBACK").catch(() => {});
       }
@@ -330,16 +476,16 @@ export async function checkProdDb(handle: AppDbHandle): Promise<PreflightItem[]>
       client.release();
     }
     items.push({
-      name: "DB 역할 전환·운영사 표 격리",
-      ok: deniedAnnouncements && operatorRoleOk,
+      name: "DB 역할 전환·양방향 표 격리",
+      ok: deniedAnnouncements && deniedOperatorTenants,
       detail:
-        deniedAnnouncements && operatorRoleOk
-          ? "app_user/operator_auth 전환 정상, operator_announcements 직접 조회 42501 차단 확인"
-          : "app_user·operator_auth 역할 전환 또는 운영사 표 격리를 확인하세요.",
+        deniedAnnouncements && deniedOperatorTenants
+          ? "app_user→operator_announcements 및 operator_auth→tenants 양방향 42501 차단 확인"
+          : "app_user·operator_auth 역할 전환 또는 양방향 표 격리를 확인하세요.",
     });
   } catch {
     items.push({
-      name: "DB 역할 전환·운영사 표 격리",
+      name: "DB 역할 전환·양방향 표 격리",
       ok: false,
       detail: "연결 계정이 app_user·operator_auth로 SET LOCAL ROLE 할 수 있는지 확인하세요.",
     });

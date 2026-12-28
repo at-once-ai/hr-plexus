@@ -168,7 +168,7 @@ export async function operatorPostgresCases(db: Db, blockedRace: Race, coreTenan
   assert.equal(ownerRows.length, 1);
   assert.deepEqual(ownerRows[0], {
     rolcanlogin: false,
-    rolbypassrls: true,
+    rolbypassrls: false,
     owner: "operator_tenant_reader",
     security_definer: true,
     can_tenant_id: true,
@@ -188,7 +188,7 @@ export async function operatorPostgresCases(db: Db, blockedRace: Race, coreTenan
   assert.equal(metricsOwnerRows.length, 1);
   assert.deepEqual(metricsOwnerRows[0], {
     rolcanlogin: false,
-    rolbypassrls: true,
+    rolbypassrls: false,
     owner: "operator_tenant_metrics_owner",
     security_definer: true,
     can_fact_key: true,
@@ -209,7 +209,7 @@ export async function operatorPostgresCases(db: Db, blockedRace: Race, coreTenan
   assert.equal(subscriptionOwnerRows.length, 1);
   assert.deepEqual(subscriptionOwnerRows[0], {
     rolcanlogin: false,
-    rolbypassrls: true,
+    rolbypassrls: false,
     owner: "operator_subscription_reader",
     security_definer: true,
     can_start_date: true,
@@ -235,7 +235,7 @@ export async function operatorPostgresCases(db: Db, blockedRace: Race, coreTenan
   for (const row of creditOwnerRows) {
     assert.deepEqual(row, {
       rolcanlogin: false,
-      rolbypassrls: true,
+      rolbypassrls: false,
       owner: "operator_credit_reader",
       security_definer: true,
       can_feature: false,
@@ -246,6 +246,97 @@ export async function operatorPostgresCases(db: Db, blockedRace: Race, coreTenan
       function_name: row.function_name,
     });
   }
+  const { rows: archiveOwnerRows } = await db.execute(sql`
+    select r.rolcanlogin, r.rolbypassrls, pg_get_userbyid(p.proowner) as owner,
+      p.prosecdef as security_definer,
+      exists (
+        select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg
+        where cfg like 'row_security=%'
+      ) as has_row_security_override
+    from pg_roles r cross join pg_proc p
+    where r.rolname = 'operator_archive_check_owner'
+      and p.proname = 'operator_tenant_has_nonbootstrap_rows'
+  `);
+  assert.equal(archiveOwnerRows.length, 1);
+  assert.deepEqual(archiveOwnerRows[0], {
+    rolcanlogin: false,
+    rolbypassrls: false,
+    owner: "operator_archive_check_owner",
+    security_definer: true,
+    has_row_security_override: false,
+  });
+  const { rows: activeMemberships } = await db.execute(sql`
+    select r.rolname
+    from pg_roles r
+    join pg_auth_members m on m.member = r.oid or (m.roleid = r.oid and (m.inherit_option or m.set_option))
+    where r.rolname in (
+      'operator_tenant_reader',
+      'operator_tenant_metrics_owner',
+      'operator_subscription_reader',
+      'operator_credit_reader',
+      'operator_archive_check_owner'
+    )
+  `);
+  assert.deepEqual(activeMemberships, []);
+  const { rows: rowSecurityOffFns } = await db.execute(sql`
+    select p.proname
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and exists (
+        select 1 from unnest(coalesce(p.proconfig, array[]::text[])) cfg
+        where cfg like 'row_security=%'
+      )
+  `);
+  assert.deepEqual(rowSecurityOffFns, []);
+  const { rows: publicPolicies } = await db.execute(sql`
+    select c.relname, p.polname
+    from pg_policy p
+    join pg_class c on c.oid = p.polrelid
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and p.polroles = array[0::oid]
+  `);
+  assert.deepEqual(publicPolicies, []);
+  const { rows: archiveGapTables } = await db.execute(sql`
+    with archive_targets as (
+      select c.oid as relid, c.relname
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public'
+        and c.relkind in ('r', 'p')
+        and c.relrowsecurity
+        and c.relname not in (
+          'tenants', 'users', 'user_roles', 'sessions', 'auth_email_tokens',
+          'module_subscriptions', 'organizations', 'org_facts', 'changes',
+          'audit_logs', 'credit_usages', 'operator_action_requests'
+        )
+        and exists (
+          select 1 from pg_attribute a
+          where a.attrelid = c.oid and a.attname = 'tenant_id' and not a.attisdropped
+        )
+    ), archive_role as (
+      select oid from pg_roles where rolname = 'operator_archive_check_owner'
+    )
+    select t.relname
+    from archive_targets t
+    cross join archive_role ar
+    where not has_column_privilege(ar.oid, t.relid, 'tenant_id', 'SELECT')
+       or not exists (
+         select 1 from pg_policy p
+         where p.polrelid = t.relid
+           and p.polpermissive
+           and p.polcmd in ('r', '*')
+           and ar.oid = any(p.polroles)
+       )
+       or exists (
+         select 1 from pg_policy p
+         where p.polrelid = t.relid
+           and not p.polpermissive
+           and p.polcmd in ('r', '*')
+           and (ar.oid = any(p.polroles) or p.polroles = array[0::oid])
+       )
+  `);
+  assert.deepEqual(archiveGapTables, []);
   const subscriptionEmail = `${randomUUID()}@operator-pg.test`;
   const subscriptionUser = await provisionOperator(db, subscriptionEmail, now);
   const subscriptionHeaders = headers();

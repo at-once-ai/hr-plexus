@@ -3,17 +3,24 @@
 -- 업무/개인정보 테이블은 조회하지 않으며 입력은 검색어·상태·페이지 상한으로 제한한다.
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'operator_tenant_reader') THEN
-    CREATE ROLE operator_tenant_reader NOLOGIN BYPASSRLS;
+    CREATE ROLE operator_tenant_reader NOLOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
   END IF;
 END $$;
 --> statement-breakpoint
 ALTER ROLE operator_tenant_reader
-  NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOLOGIN NOREPLICATION BYPASSRLS;
+  NOCREATEDB NOCREATEROLE NOINHERIT NOLOGIN;
 --> statement-breakpoint
-DO $$ DECLARE reader_oid oid; BEGIN
-  SELECT oid INTO reader_oid FROM pg_roles WHERE rolname = 'operator_tenant_reader';
-  IF EXISTS (SELECT 1 FROM pg_auth_members WHERE roleid = reader_oid OR member = reader_oid) THEN
-    RAISE EXCEPTION 'operator_tenant_reader must not have role memberships';
+DO $$ DECLARE r record; BEGIN
+  SELECT oid, rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolcanlogin, rolreplication, rolbypassrls
+    INTO r FROM pg_roles WHERE rolname = 'operator_tenant_reader';
+  IF r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolinherit OR r.rolcanlogin OR r.rolreplication OR r.rolbypassrls THEN
+    RAISE EXCEPTION 'operator_tenant_reader must not have elevated role attributes';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_auth_members
+    WHERE member = r.oid OR (roleid = r.oid AND (inherit_option OR set_option))
+  ) THEN
+    RAISE EXCEPTION 'operator_tenant_reader must not have active role memberships';
   END IF;
 END $$;
 --> statement-breakpoint
@@ -28,6 +35,10 @@ GRANT USAGE, CREATE ON SCHEMA public TO operator_tenant_reader;
 GRANT SELECT (id, name, created_at, timezone) ON tenants TO operator_tenant_reader;
 --> statement-breakpoint
 GRANT SELECT (tenant_id, module, start_date, end_date) ON module_subscriptions TO operator_tenant_reader;
+--> statement-breakpoint
+CREATE POLICY operator_tenant_reader_select ON tenants FOR SELECT TO operator_tenant_reader USING (true);
+--> statement-breakpoint
+CREATE POLICY operator_tenant_reader_select ON module_subscriptions FOR SELECT TO operator_tenant_reader USING (true);
 --> statement-breakpoint
 CREATE FUNCTION operator_list_tenants(
   p_search text,
@@ -48,7 +59,6 @@ LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
-SET row_security = off
 AS $$
 BEGIN
   IF p_search IS NULL OR char_length(p_search) > 100
@@ -106,7 +116,19 @@ BEGIN
   ) page ON true;
 END $$;
 --> statement-breakpoint
+DO $$ BEGIN
+  IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    EXECUTE format('GRANT operator_tenant_reader TO %I WITH SET TRUE, INHERIT FALSE', current_user);
+  END IF;
+END $$;
+--> statement-breakpoint
 ALTER FUNCTION operator_list_tenants(text, text, integer, integer) OWNER TO operator_tenant_reader;
+--> statement-breakpoint
+DO $$ BEGIN
+  IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    EXECUTE format('REVOKE SET OPTION FOR operator_tenant_reader FROM %I', current_user);
+  END IF;
+END $$;
 --> statement-breakpoint
 REVOKE CREATE ON SCHEMA public FROM operator_tenant_reader;
 --> statement-breakpoint

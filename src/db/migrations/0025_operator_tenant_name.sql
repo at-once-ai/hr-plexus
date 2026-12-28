@@ -5,6 +5,12 @@ GRANT SELECT (name_version) ON tenants TO operator_tenant_reader;
 --> statement-breakpoint
 GRANT CREATE ON SCHEMA public TO operator_tenant_reader;
 --> statement-breakpoint
+DO $$ BEGIN
+  IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    EXECUTE format('GRANT operator_tenant_reader TO %I WITH SET TRUE, INHERIT FALSE', current_user);
+  END IF;
+END $$;
+--> statement-breakpoint
 CREATE FUNCTION operator_tenant_name_version(p_tenant uuid)
 RETURNS integer
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -27,6 +33,12 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
 $$;
 --> statement-breakpoint
 ALTER FUNCTION operator_duplicate_tenant_name(text, uuid) OWNER TO operator_tenant_reader;
+--> statement-breakpoint
+DO $$ BEGIN
+  IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    EXECUTE format('REVOKE SET OPTION FOR operator_tenant_reader FROM %I', current_user);
+  END IF;
+END $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION operator_duplicate_tenant_name(text, uuid) FROM PUBLIC, app_user;
 --> statement-breakpoint

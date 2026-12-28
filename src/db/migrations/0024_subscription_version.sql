@@ -3,6 +3,12 @@ ALTER TABLE module_subscriptions
 --> statement-breakpoint
 GRANT CREATE ON SCHEMA public TO operator_subscription_reader;
 --> statement-breakpoint
+DO $$ BEGIN
+  IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    EXECUTE format('GRANT operator_subscription_reader TO %I WITH INHERIT TRUE, SET TRUE', current_user);
+  END IF;
+END $$;
+--> statement-breakpoint
 DROP FUNCTION operator_tenant_subscriptions(uuid);
 --> statement-breakpoint
 GRANT SELECT (version) ON module_subscriptions TO operator_subscription_reader;
@@ -18,6 +24,13 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
 $$;
 --> statement-breakpoint
 ALTER FUNCTION operator_tenant_subscriptions(uuid) OWNER TO operator_subscription_reader;
+--> statement-breakpoint
+DO $$ BEGIN
+  IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    EXECUTE format('REVOKE INHERIT OPTION FOR operator_subscription_reader FROM %I', current_user);
+    EXECUTE format('REVOKE SET OPTION FOR operator_subscription_reader FROM %I', current_user);
+  END IF;
+END $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION operator_tenant_subscriptions(uuid) FROM PUBLIC, app_user;
 --> statement-breakpoint

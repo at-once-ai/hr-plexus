@@ -65,7 +65,10 @@ export class ContractExternal {
   ): Promise<T> {
     if (typeof token !== "string" || !TOKEN.test(token)) throw missing();
     const hash = hashToken(token);
-    const found = await this.db.execute(sql`select app_econtract_link_tenant(${hash}) as tenant`);
+    const found = await this.db.transaction(async (tx) => {
+      await tx.execute(sql`set local role app_user`);
+      return tx.execute(sql`select app_econtract_link_tenant(${hash}) as tenant`);
+    });
     const { tenant } = found.rows[0] as { tenant: string | null };
     if (!tenant) throw missing();
     return withContext(this.db, tenant, { kind: "system" }, (tx) => fn(tx, hash, tenant), {
