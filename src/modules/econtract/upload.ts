@@ -1,3 +1,4 @@
+import { isCalendarDate } from "@/lib/input";
 import type { Party } from "./signature";
 import { ContractError } from "./terms";
 
@@ -30,6 +31,8 @@ export type Upload = {
   marks: Mark[];
   // 원본에는 있지만 그림에 들어가지 않은 것. 올린 사람에게 알린다.
   omitted?: string[];
+  // 올린 사람이 직접 적은 계약 종료일(선택, E2).
+  expiresOn?: string;
 };
 export const PAGES_CHECK = "모든 쪽 확인";
 
@@ -41,6 +44,13 @@ export function parseTitle(input: unknown) {
   return title && title.length <= 60 && !/[\p{Cc}{}]/u.test(title)
     ? title
     : fail("계약 이름을 60자 이내로 입력하세요.");
+}
+export function parseOptionalDate(input: unknown, label = "계약 종료일") {
+  if (input === undefined || input === null || input === "") return undefined;
+  if (typeof input !== "string") return fail(`${label}: YYYY-MM-DD 형식으로 입력하세요.`);
+  const text = input.trim();
+  if (!text) return undefined;
+  return isCalendarDate(text) ? text : fail(`${label}: 올바른 날짜(YYYY-MM-DD)를 입력하세요.`);
 }
 export function parseMarks(input: unknown, pages: number): Mark[] {
   if (!Array.isArray(input) || input.length > MAX_MARKS)

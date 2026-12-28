@@ -10,6 +10,7 @@ import {
   ContractTemplates,
   clientOf,
   contractBatchViews,
+  contractExpiry,
   contractViews,
   notifyBatchEmployees,
   notifyBatchSigner,
@@ -41,9 +42,13 @@ const fields: Record<string, readonly string[]> = {
     "title",
     "signerTitle",
     "external",
+    "expiresOn",
     "marks",
     "confirmed",
   ],
+  "expiry-renew": ["id", "note"],
+  "expiry-end": ["id", "note"],
+  "expiry-snooze": ["id", "remindOn", "note"],
   cancel: ["id", "expectedRevision"],
   request: ["id", "expectedRevision", "days"],
   recall: ["id", "expectedRevision", "reason"],
@@ -140,9 +145,16 @@ export async function POST(
             title: input.title,
             signerTitle: input.signerTitle,
             external: input.external,
+            ...("expiresOn" in input ? { expiresOn: input.expiresOn } : {}),
             marks: input.marks,
             confirmed: input.confirmed,
           });
+        case "expiry-renew":
+          return drafts.renew(tx, text("id"), input.note);
+        case "expiry-end":
+          return contractExpiry.end(tx, text("id"), input.note);
+        case "expiry-snooze":
+          return contractExpiry.snooze(tx, text("id"), input.remindOn, input.note);
         case "test-link":
           return testLink(tx, text("id"));
         case "cancel":

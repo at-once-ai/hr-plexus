@@ -33,6 +33,11 @@ vi.mock("@/modules/econtract", async (importOriginal) => {
       revise = record("revise");
       cancel = record("cancel");
       request = record("request");
+      renew = record("renew");
+    },
+    contractExpiry: {
+      end: record("expiryEnd"),
+      snooze: record("expirySnooze"),
     },
     ContractSigning: class {
       sign = record("sign");
@@ -163,6 +168,14 @@ test("서명·거절·요청 취소도 정해진 항목만 넘기고 접속 정�
   expect(stubs.act).toHaveBeenLastCalledWith("decline", "x", 1, "합성");
   await call("recall", { id: "x", expectedRevision: 1, reason: "합성" });
   expect(stubs.act).toHaveBeenLastCalledWith("recall", "x", 1, "합성");
+  expect((await call("expiry-renew", { id: "x", note: "갱신" })).status).toBe(200);
+  expect(stubs.act).toHaveBeenLastCalledWith("renew", "x", "갱신");
+  expect((await call("expiry-end", { id: "x", note: "종료" })).status).toBe(200);
+  expect(stubs.act).toHaveBeenLastCalledWith("expiryEnd", "x", "종료");
+  expect(
+    (await call("expiry-snooze", { id: "x", remindOn: "2027-01-10", note: "보류" })).status,
+  ).toBe(200);
+  expect(stubs.act).toHaveBeenLastCalledWith("expirySnooze", "x", "2027-01-10", "보류");
 });
 
 test("쓰기는 2단계 인증 전에 거부하고, 검색·서명·거절만 예외다", async () => {
@@ -177,6 +190,9 @@ test("쓰기는 2단계 인증 전에 거부하고, 검색·서명·거절만 �
     ["save-template", id],
     ["stop-template", id],
     ["resend", { id: "x" }],
+    ["expiry-renew", { id: "x" }],
+    ["expiry-end", { id: "x" }],
+    ["expiry-snooze", { id: "x", remindOn: "2027-01-10" }],
   ] as const) {
     const refused = await call(operation, input);
     expect([refused.status, await refused.json()], operation).toEqual([

@@ -1,4 +1,4 @@
-# 기존 앱 DB와 분리된 일회용 PostgreSQL 18 클러스터에서 검증한다.
+﻿# 기존 앱 DB와 분리된 일회용 PostgreSQL 18 클러스터에서 검증한다.
 $ErrorActionPreference = 'Stop'
 $pgBin = 'C:/Program Files/PostgreSQL/18/bin'
 if (-not (Test-Path "$pgBin/pg_ctl.exe")) { throw 'PostgreSQL 18 설치가 필요합니다. 설치되지 않은 PC에서는 CI PostgreSQL 시험을 사용하세요.' }
@@ -27,7 +27,7 @@ try {
     if ($LASTEXITCODE) { throw '시험 DB 생성 실패' }
     $env:POSTGRES_TEST_URL = "postgresql://postgres@127.0.0.1:${pgPort}/hr_plexus_test"
     $env:BCRYPT_COST = '4'
-    npm.cmd run test:postgres
+    npm run test:postgres
     $result = $LASTEXITCODE
 } finally {
     if ($started) { & "$pgBin/pg_ctl.exe" -D $pgData -w stop }

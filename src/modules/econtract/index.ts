@@ -4,6 +4,7 @@ export { type BatchRow, contractBatchViews } from "./batches";
 export { type BulkOptions, ContractBulk } from "./bulk";
 export { ContractDocuments, type DocumentInfo } from "./documents";
 export { ContractDrafts, requireBusiness } from "./drafts";
+export { contractExpiry } from "./expiry";
 export { ContractExternal } from "./external";
 export {
   contractKakaoMessage,
@@ -21,6 +22,7 @@ export {
   testLinkAvailable,
 } from "./mail";
 export { type Client, ContractSigning, clientOf, identityAvailable } from "./signing";
+export { contractEndDate } from "./snapshot";
 export { ContractTemplates, type Template } from "./templates";
 export { ContractError } from "./terms";
 export { convertPdf } from "./upload-pages";

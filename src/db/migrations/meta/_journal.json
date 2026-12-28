@@ -365,6 +365,13 @@
       "when": 1798222800000,
       "tag": "0051_econtract_kakao",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1798309200000,
+      "tag": "0052_econtract_expiry",
+      "breakpoints": true
     }
   ]
 }

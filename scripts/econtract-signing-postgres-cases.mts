@@ -3,7 +3,9 @@ import { eq, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db/client";
 import { AuthError, resetSecondFactor, type Session } from "@/modules/auth";
 import { auditLogs, secondFactors, users } from "@/modules/auth/schema";
-import { ContractDocuments, notifyContract } from "@/modules/econtract";
+import { ContractDocuments, contractExpiry, notifyContract } from "@/modules/econtract";
+import { BUILTIN, BUILTIN_REVISION } from "@/modules/econtract/builtin";
+import { defaults } from "@/modules/econtract/content";
 import {
   contractClosures,
   contractDrafts,
@@ -313,4 +315,50 @@ export async function econtractSigningPostgresCases(db: Db, race: Race) {
   console.log(
     "전자계약 PG16 만료 뒤 서명 거부·새 판 재요청·옛 서명 분리 통과(신규6종/실제잠금경합7건)",
   );
+
+  // PG23: 만료 계약에 갱신과 종료가 동시에 도착하면 먼저 끝난 하나만 남고 두 번째는 거부된다(E6).
+  c.advance(30);
+  const { id: expId } = await c.as("hrAll", (tx) =>
+    c.drafts.create(tx, {
+      employeeId: c.people.a1,
+      employeeUserId: c.users.a1,
+      companySignerId: c.users.exec,
+      template: { id: null, kind: "fixed-term", revision: BUILTIN_REVISION },
+      content: {
+        values: {
+          ...defaults(BUILTIN["fixed-term"]).values,
+          "회사 서명자 직함": "대표이사",
+          "계약 시작일": "2026-01-01",
+          "계약 종료일": "2026-11-20",
+          "근무 장소": "합성 사업장",
+          "담당 업무": "합성 개발",
+          "월 임금": "3500000",
+          "임금 구성과 계산 방법": "기본급 3,500,000원",
+          "회사 주소": "합성 회사 주소",
+          "직원 주소": "합성 직원 주소",
+          "회사 대표자": "합성 대표",
+        },
+        confirmed: true,
+      },
+    }),
+  );
+  await c.as("hrAll", (tx) => c.drafts.request(tx, expId, 1, 7));
+  c.advance(30);
+  const lateExec = await c.open("exec");
+  await lateExec.run((tx, s) =>
+    c.signing.sign(
+      tx,
+      s,
+      c.input(expId, { signature: drawn, code: renewed.code(), password: PASSWORD }),
+      c.client,
+    ),
+  );
+  await lateMember.run((tx, s) => c.signing.sign(tx, s, c.input(expId), c.client));
+  const racedExpiry = await pair(
+    ["hrAll", (tx) => c.drafts.renew(tx, expId, "동시 갱신")],
+    ["hrSales", (tx) => contractExpiry.end(tx, expId, "동시 종료")],
+  );
+  refused(racedExpiry, "CONFLICT");
+  assert.equal((await c.as("hrAll", (tx) => contractExpiry.history(tx, expId))).length, 1);
+  console.log("전자계약 PG23 만료 계약 동시 갱신·종료 실제 잠금 경합은 먼저 끝난 하나만 통과");
 }

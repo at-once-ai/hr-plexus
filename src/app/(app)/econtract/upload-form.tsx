@@ -4,25 +4,38 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   BASE,
+  type External,
   parseExternal,
   type SignerOption,
   UPLOAD_MB,
   UPLOAD_PAGES,
 } from "@/modules/econtract/client";
 import { useLeaveWarning, useTask } from "../client-task";
-import { BLANK_EXTERNAL, ExternalForm } from "./external-form";
+import { BLANK_EXTERNAL, type ExternalDraft, ExternalForm } from "./external-form";
 import { SignerPicker } from "./signer-picker";
 import { sendPdf } from "./upload-send";
 
 // 회사 양식이나 상대방이 보낸 계약서 PDF로 계약을 시작한다(X10).
-export function UploadForm() {
+export function UploadForm({
+  renewal,
+}: {
+  renewal?: {
+    id: string;
+    title: string;
+    signerTitle: string;
+    external: External;
+  };
+} = {}) {
   const router = useRouter();
   const { busy: running, run, notice } = useTask();
   const [done, setDone] = useState(false);
   const busy = running || done;
-  const [title, setTitle] = useState("");
-  const [signerTitle, setSignerTitle] = useState("");
-  const [external, setExternal] = useState(BLANK_EXTERNAL);
+  const [title, setTitle] = useState(renewal?.title ?? "");
+  const [signerTitle, setSignerTitle] = useState(renewal?.signerTitle ?? "");
+  const [expiresOn, setExpiresOn] = useState("");
+  const [external, setExternal] = useState<ExternalDraft>(
+    renewal ? { ...BLANK_EXTERNAL, ...renewal.external } : BLANK_EXTERNAL,
+  );
   const [signer, setSigner] = useState<SignerOption | null>(null);
   const [signerName, setSignerName] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -55,6 +68,12 @@ export function UploadForm() {
         </div>
         <a href={`${BASE.business}/new`}>서식으로 쓰기</a>
       </div>
+      {renewal && (
+        <p className="alert">
+          기존 계약의 정보를 불러왔습니다. 새 기간의 PDF와 새 종료일(선택)을 입력해 갱신 초안을
+          만드세요.
+        </p>
+      )}
       <section className="alert" aria-labelledby="upload-notes">
         <h3 id="upload-notes">올리기 전에</h3>
         <ul>
@@ -102,6 +121,19 @@ export function UploadForm() {
             상대방이 본인 확인 전에 회사명과 함께 보는 이름입니다. 금액은 적지 마세요.
           </p>
         </div>
+        <div className="field">
+          <label htmlFor="upload-expires-on">계약 종료일 (선택)</label>
+          <input
+            id="upload-expires-on"
+            type="date"
+            value={expiresOn}
+            onChange={(event) => setExpiresOn(event.target.value)}
+          />
+          <p className="hint">
+            적어 두면 끝나기 60일 전부터 ‘곧 끝나는 계약’에 표시됩니다. 기간이 정해지지 않은
+            계약이면 비워 두세요.
+          </p>
+        </div>
       </section>
       <ExternalForm personOnly={false} value={external} onChange={setExternal} />
       <div className="contract-people">
@@ -140,6 +172,8 @@ export function UploadForm() {
                 title,
                 signerTitle,
                 external,
+                ...(expiresOn ? { expiresOn } : {}),
+                ...(renewal ? { renewalOf: renewal.id } : {}),
                 companySignerId: signer?.userId,
                 companySignerName: signer?.name ? null : signerName,
               });
