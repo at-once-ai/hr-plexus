@@ -1,5 +1,5 @@
 // 화면에서 쓰는 형식과 입력 규칙. DB·키를 다루는 코드는 넣지 않는다.
-import { isKind, KINDS } from "./content";
+import { type ConsentChoice, isKind, KINDS } from "./content";
 import type { Party } from "./signature";
 
 export * from "./batch-view";
@@ -37,6 +37,10 @@ export const templateLabel = (stored: string) => {
   const kind = stored.replace(/-v\d$/, "");
   return isKind(kind) ? KINDS[kind] : "계약서";
 };
+export const isSoloTemplate = (stored: string) =>
+  /^(nda-pledge|privacy-consent|performance-db-consent)-v\d$/.test(stored);
+export const isConsentTemplate = (stored: string) =>
+  /^(privacy-consent|performance-db-consent)-v\d$/.test(stored);
 // 계약 상대를 부르는 말
 export const counterpart = (external: boolean) => (external ? "상대방" : "직원");
 export const statusName = (status: ContractStatus, external = false) =>
@@ -59,6 +63,8 @@ export type ContractSummary = {
   overdue: boolean;
   // 두 서명자가 지금도 서명할 수 있는 상태인지
   partiesOk: boolean;
+  // 동의서 완료 시 직원의 선택(C4). 그 외에는 null
+  consentChoice?: ConsentChoice | null;
 };
 // 서명자가 받은 계약. 임금 등 내용은 넣지 않는다.
 export type ReceivedContract = {

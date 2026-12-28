@@ -58,6 +58,7 @@ const fields: Record<string, readonly string[]> = {
     "id",
     "expectedRevision",
     "consent",
+    "consentChoice",
     "signature",
     "password",
     "phoneCheck",
@@ -129,7 +130,10 @@ export async function POST(
             employeeId: input.external ? null : text("employeeId"),
             employeeUserId: input.external ? null : text("employeeUserId"),
             external: input.external,
-            companySignerId: text("companySignerId"),
+            companySignerId:
+              input.companySignerId === undefined || input.companySignerId === null
+                ? null
+                : text("companySignerId"),
             companySignerName: input.companySignerName,
             template: input.template,
             content: input.content,
@@ -178,6 +182,7 @@ export async function POST(
               deliverTo: input.deliverTo,
               kakaoPhone: input.kakaoPhone,
               consent: input.consent,
+              consentChoice: input.consentChoice,
               signature: input.signature,
               password: text("password"),
               phoneCheck: input.phoneCheck,

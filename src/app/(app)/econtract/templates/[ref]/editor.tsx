@@ -5,9 +5,13 @@ import { useEffect, useRef, useState } from "react";
 import {
   areaOf,
   BASE,
+  CONSENT_HR_NOTICE,
   type Content,
+  isConsentKind,
+  isPerformanceDbKind,
   KINDS,
   type Kind,
+  PERFORMANCE_DB_NOTICE,
   parseContent,
 } from "@/modules/econtract/client";
 import { useLeaveWarning, useTask } from "../../../client-task";
@@ -90,6 +94,10 @@ export function TemplateEditor({
         본문의 <code>{"{칸 이름}"}</code>이 계약마다 바뀌는 칸입니다. 앱은 고친 문구가 법에 맞는지
         검토하지 않으므로, 실제로 쓰기 전에 노무사나 변호사의 확인을 받으세요.
       </p>
+      {isConsentKind(template.kind) && <p className="alert">{CONSENT_HR_NOTICE}</p>}
+      {isPerformanceDbKind(template.kind) && (
+        <p className="alert warning">{PERFORMANCE_DB_NOTICE}</p>
+      )}
       <div className="contract-split">
         <div className="contract-form">
           <section className="panel">
@@ -166,6 +174,7 @@ export function TemplateEditor({
           <ContractPaper
             title={name || template.name}
             content={content}
+            kind={template.kind}
             values={Object.fromEntries(body.fields.map((f) => [f.name, f.value]))}
           />
         </section>

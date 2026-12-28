@@ -8,6 +8,7 @@ import {
   type Field,
   type FieldType,
   fillable,
+  isSoloKind,
   type Kind,
   LIMITS,
   lockedFields,
@@ -44,9 +45,10 @@ function InsertField({
   fields: string[];
   onInsert: (field: string) => void;
 }) {
-  const [field, setField] = useState(fields[0]);
+  const first = fields[0] ?? system[0] ?? "";
+  const [field, setField] = useState(first);
   const known = fields.includes(field) || system.includes(field);
-  const value = known ? field : fields[0];
+  const value = known ? field : first;
   return (
     <>
       <select aria-label={label} value={value} onChange={(event) => setField(event.target.value)}>
@@ -163,7 +165,7 @@ export function BodyEditor({
       .split(",")
       .map((option) => option.trim())
       .filter(Boolean);
-    const taken = [...system, ...fillable(content).map((f) => f.name)] as string[];
+    const taken = [...system, ...fillable(content, kind).map((f) => f.name)] as string[];
     const error =
       !name || /[{}]/.test(name)
         ? "칸 이름을 중괄호 없이 적으세요."
@@ -259,7 +261,7 @@ export function BodyEditor({
             <InsertField
               system={system}
               label={`제${index + 1}조에 넣을 칸`}
-              fields={fillable(content).map((f) => f.name)}
+              fields={fillable(content, kind).map((f) => f.name)}
               onInsert={(field) => insert(row, field)}
             />
             <button
@@ -328,9 +330,9 @@ export function BodyEditor({
         <legend>계약마다 채우는 칸</legend>
         <p className="hint">
           {defaults
-            ? "기본값을 적어 두면 새 계약에 미리 채워집니다. "
-            : "값은 ‘칸 채우기’에서 적습니다. "}
-          회사 서명자 직함은 항상 있습니다.
+            ? "기본값을 적어 두면 새 계약에 미리 채워집니다."
+            : "값은 ‘칸 채우기’에서 적습니다."}
+          {!isSoloKind(kind) && " 회사 서명자 직함은 항상 있습니다."}
         </p>
         {fields.map((field, index) => (
           <div key={field.name} className="contract-field">

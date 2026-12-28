@@ -372,6 +372,13 @@
       "when": 1798309200000,
       "tag": "0052_econtract_expiry",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1798395600000,
+      "tag": "0053_econtract_consent",
+      "breakpoints": true
     }
   ]
 }

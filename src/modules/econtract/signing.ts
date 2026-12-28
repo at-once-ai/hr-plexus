@@ -17,6 +17,7 @@ import {
 import { type RecordCards, recordCards } from "@/modules/hris";
 import { requireSubscribed } from "@/modules/subscription";
 import type { ContractStatus, ReceivedContract } from "./client";
+import { type ConsentChoice, isConsentKind } from "./content";
 import { type Envelope, seal, unseal } from "./crypto";
 import { ContractDocuments } from "./documents";
 import { pageView } from "./drafts";
@@ -248,10 +249,13 @@ export class ContractSigning {
       snapshot: contract.party === "company" ? snapshot : { ...snapshot, base: undefined },
       notice: NOTICE,
       // 상대방의 접속 정보는 보여 주지 않는다.
+      consentChoice:
+        signatures.find((s) => s.record.party === "employee")?.record.consentChoice ?? null,
       signatures: signatures.map(({ signedAt, record }) => ({
         party: record.party,
         name: record.name,
         signature: record.signature,
+        consentChoice: record.consentChoice,
         signedAt,
       })),
     };
@@ -276,10 +280,12 @@ export class ContractSigning {
       deliverTo?: unknown;
       // 완료 안내를 카카오톡으로도 받을 휴대폰 번호. 직원만 정한다(D6).
       kakaoPhone?: unknown;
+      // 동의서 서명 시 동의함·동의하지 않음 선택(C4). 동의서에만 필수다.
+      consentChoice?: unknown;
     } & SignInput,
     client: Client,
   ): Promise<AuthError | { id: string; completed: boolean }> {
-    return this.finish(tx, input, async ({ contract: { party }, name }) => {
+    return this.finish(tx, input, async ({ contract: { party }, snapshot, name }) => {
       const chosen = party === "employee" && (input.deliverTo ?? null) !== null;
       const deliverTo = chosen ? { deliverTo: parseEmail(input.deliverTo) } : {};
       const wantsKakao = party === "employee" && (input.kakaoPhone ?? null) !== null;
@@ -297,9 +303,17 @@ export class ContractSigning {
               : compareKakaoPhone(phone, lookup.phone);
         kakao = { kakaoPhone: phone, kakaoPhoneCheck };
       }
+      let consent: { consentChoice: ConsentChoice } | Record<string, never> = {};
+      if (party === "employee" && isConsentKind(snapshot.kind)) {
+        if (input.consentChoice !== "agreed" && input.consentChoice !== "declined")
+          throw new ContractError("INPUT", "동의함 또는 동의하지 않음을 선택해 주세요.");
+        consent = { consentChoice: input.consentChoice };
+      } else if (input.consentChoice !== undefined && input.consentChoice !== null) {
+        throw new ContractError("INPUT", "이 문서에는 동의 선택 항목이 없습니다.");
+      }
       const signature = await this.confirm(tx, session, party, name, input);
       return "type" in signature
-        ? { ...signed(party, name, signature, client), ...deliverTo, ...kakao }
+        ? { ...signed(party, name, signature, client), ...deliverTo, ...kakao, ...consent }
         : signature;
     });
   }
@@ -400,7 +414,7 @@ export class ContractSigning {
     const { party } = record;
     const sealed = seal(record, signatureAddress(tenant, id, party, revision), this.keys());
     const result = await sp.execute(
-      sql`select app_econtract_sign(${id}::uuid, ${revision}::integer, ${party}, ${JSON.stringify(sealed)}::jsonb) as ok`,
+      sql`select app_econtract_sign(${id}::uuid, ${revision}::integer, ${party}, ${JSON.stringify(sealed)}::jsonb, ${record.consentChoice ?? null}) as ok`,
     );
     if (!(result.rows[0] as { ok: boolean }).ok) throw conflict();
   }

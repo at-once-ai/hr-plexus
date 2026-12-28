@@ -5,7 +5,17 @@ import {
   companyTime,
   identityAvailable,
 } from "@/modules/econtract";
-import { bodyChanges, counterpart, isWaiting, partyName } from "@/modules/econtract/client";
+import {
+  bodyChanges,
+  CONSENT_CHOICE_NAMES,
+  counterpart,
+  isConsentKind,
+  isPerformanceDbKind,
+  isSoloKind,
+  isWaiting,
+  PERFORMANCE_DB_NOTICE,
+  partyName,
+} from "@/modules/econtract/client";
 import { recordCards } from "@/modules/hris";
 import { formatAt, loadShell } from "../../../shell";
 import { ContractHeading } from "../../[id]/heading";
@@ -57,6 +67,9 @@ export default async function ReceivedContractPage({
     );
   const { snapshot, party, turn } = data;
   const { system, values, template, content } = snapshot;
+  const solo = isSoloKind(snapshot.kind);
+  const consent = isConsentKind(snapshot.kind);
+  const perfDb = isPerformanceDbKind(snapshot.kind);
   const identity = identityAvailable();
   const changes = bodyChanges(content, snapshot.base);
   const needsSetup = party === "company" && data.factor === "setup";
@@ -68,9 +81,18 @@ export default async function ReceivedContractPage({
           status={data.status}
         >
           <ReceivedBadge contract={data} />{" "}
+          {data.status === "completed" && data.consentChoice && (
+            <>
+              <span className={`badge ${data.consentChoice === "agreed" ? "success" : "warning"}`}>
+                {CONSENT_CHOICE_NAMES[data.consentChoice]}
+              </span>{" "}
+            </>
+          )}
           <span className="muted">
-            {system.회사명} · {data.employeeName} · {data.revision}판 · 회사 서명자{" "}
-            {values["회사 서명자 직함"]} {system["회사 서명자"]}
+            {system.회사명} · {data.employeeName} · {data.revision}판 ·{" "}
+            {solo
+              ? "직원 단독 서명"
+              : `회사 서명자 ${values["회사 서명자 직함"]} ${system["회사 서명자"]}`}
           </span>
         </ContractHeading>
         <a href="/econtract/received">받은 계약</a>
@@ -78,12 +100,15 @@ export default async function ReceivedContractPage({
 
       {data.status === "completed" && (
         <p className="alert success">
-          <strong>두 사람이 모두 서명했습니다.</strong> 완료된 계약은 바꿀 수 없습니다. 서명본 PDF를
-          두 사람의 메일로 보내며, 카카오톡 수신을 고른 경우 알림톡도 함께 보냅니다(지금은
-          시험용이라 실제로 보내지 않습니다). 안내가 오지 않거나 링크만 오면 여기서 내려받아
-          보관하세요.
+          <strong>{solo ? "서명을 완료했습니다." : "두 사람이 모두 서명했습니다."}</strong>{" "}
+          {data.consentChoice && `동의 선택: ${CONSENT_CHOICE_NAMES[data.consentChoice]}. `}
+          완료된 {solo ? "문서는" : "계약은"} 바꿀 수 없습니다. 서명본 PDF를{" "}
+          {solo ? "메일로 보내며" : "두 사람의 메일로 보내며"}, 카카오톡 수신을 고른 경우 알림톡도
+          함께 보냅니다(지금은 시험용이라 실제로 보내지 않습니다). 안내가 오지 않거나 링크만 오면
+          여기서 내려받아 보관하세요.
         </p>
       )}
+      {perfDb && <p className="alert warning">{PERFORMANCE_DB_NOTICE}</p>}
       {data.document && (
         <DocumentPanel
           id={data.id}
@@ -105,14 +130,14 @@ export default async function ReceivedContractPage({
       )}
       {isWaiting(data.status) && !data.signersOk && (
         <p className="alert danger">
-          {data.external ? "회사 서명자" : "회사 서명자나 직원"}의 계정을 쓸 수 없어 서명할 수
-          없습니다. 계약 담당자에게 알려 주세요.
+          {solo ? "직원의" : data.external ? "회사 서명자" : "회사 서명자나 직원"} 계정을 쓸 수 없어
+          서명할 수 없습니다. 계약 담당자에게 알려 주세요.
         </p>
       )}
       {turn && (
         <p>
-          기한은 {data.dueOn} 밤 12시(24:00, 회사 시간)까지입니다. 아래 계약서를 끝까지 읽은 뒤
-          서명하세요.
+          기한은 {data.dueOn} 밤 12시(24:00, 회사 시간)까지입니다. 아래{" "}
+          {solo ? "문서를" : "계약서를"} 끝까지 읽은 뒤 서명하세요.
         </p>
       )}
 
@@ -149,6 +174,7 @@ export default async function ReceivedContractPage({
           changes={changes}
           title={template.name}
           content={content}
+          kind={snapshot.kind}
           values={{ ...system, ...values }}
           marks={false}
           numbered={!snapshot.legacy}
@@ -166,6 +192,16 @@ export default async function ReceivedContractPage({
                   <strong>
                     {partyName(s.party, data.external)} · {s.name}
                   </strong>
+                  {s.consentChoice && (
+                    <>
+                      {" "}
+                      <span
+                        className={`badge ${s.consentChoice === "agreed" ? "success" : "warning"}`}
+                      >
+                        {CONSENT_CHOICE_NAMES[s.consentChoice]}
+                      </span>
+                    </>
+                  )}
                   <span className="muted"> {formatAt(s.signedAt, shell.timezone)}</span>
                 </p>
                 <SignatureView signature={s.signature} name={s.name} />
@@ -194,6 +230,8 @@ export default async function ReceivedContractPage({
           hasHrisPhone={data.hasHrisPhone}
           recentFor={data.recent ? data.recent.getTime() - Date.now() : null}
           signable={identity && data.signersOk && !needsSetup}
+          solo={solo}
+          consentKind={consent}
         />
       )}
     </>

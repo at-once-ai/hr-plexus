@@ -58,8 +58,26 @@ export const TOPICS = {
   confidential: "비밀정보의 범위와 목적",
   duty: "비밀 유지 의무",
   returning: "자료의 반환과 폐기",
+  // 비밀유지서약서(C1)
+  pledge_scope: "비밀정보의 범위",
+  pledge_duty: "비밀 유지 의무",
+  pledge_return: "자료 반환과 책임",
+  // 개인정보·성과 DB 동의서 필수 4요소(C3, 개인정보 보호법 제15조 제2항)
+  consent_purpose: "수집·이용 목적",
+  consent_items: "수집·이용 항목",
+  consent_retention: "보유·이용 기간",
+  consent_refusal: "거부할 권리와 불이익",
 } as const;
 export type Topic = keyof typeof TOPICS;
+export type ConsentChoice = "agreed" | "declined";
+export const CONSENT_CHOICE_NAMES: Record<ConsentChoice, string> = {
+  agreed: "동의함",
+  declined: "동의하지 않음",
+};
+export const CONSENT_HR_NOTICE =
+  "급여, 인사발령, 평가처럼 근로계약을 지키는 데 필요한 정보는 동의 없이 처리할 수 있습니다. 동의서는 꼭 필요한 선택 항목에만 쓰세요. 주민등록번호와 민감정보(건강·노조·지문 등) 동의는 받지 않습니다.";
+export const PERFORMANCE_DB_NOTICE =
+  "성과 DB 기능은 아직 개발 중이며, 지금 동의하셔도 실제 수집을 시작하지 않습니다.";
 export const KINDS = {
   employment: "근로계약서(정규직)",
   "fixed-term": "근로계약서(계약직)",
@@ -67,6 +85,9 @@ export const KINDS = {
   executive: "임원임용계약서",
   freelance: "프리랜서(업무위탁) 계약서",
   service: "용역계약서",
+  "nda-pledge": "비밀유지서약서",
+  "privacy-consent": "개인정보 수집·이용 동의서",
+  "performance-db-consent": "성과 DB 수집 동의서",
   // 업무 계약. 이름 앞의 business-로 DB도 구역을 나눈다.
   "business-service": "서비스 이용(제공)계약서",
   "business-outsourcing": "업무 용역계약서",
@@ -75,8 +96,14 @@ export const KINDS = {
 } as const;
 export type Kind = keyof typeof KINDS;
 // money와 period 조항에는 금액 칸과 날짜 칸이 꼭 있어야 한다. end는 끝나는 날이 필요한 서식이다.
-// 금액이 없는 계약은 money가 null이다.
-type Rule = { topics: Topic[]; money: Topic | null; period: Topic; end: boolean };
+// 금액이 없거나 기간이 없는 문서(서약서·동의서)는 null이다.
+type Rule = { topics: Topic[]; money: Topic | null; period: Topic | null; end: boolean };
+const CONSENT_TOPICS: Topic[] = [
+  "consent_purpose",
+  "consent_items",
+  "consent_retention",
+  "consent_refusal",
+];
 const OUTSOURCING: Rule = {
   topics: [
     "scope",
@@ -110,6 +137,14 @@ const RULES: Record<Kind, Rule> = {
     end: true,
   },
   service: OUTSOURCING,
+  "nda-pledge": {
+    topics: ["pledge_scope", "pledge_duty", "pledge_return"],
+    money: null,
+    period: null,
+    end: false,
+  },
+  "privacy-consent": { topics: CONSENT_TOPICS, money: null, period: null, end: false },
+  "performance-db-consent": { topics: CONSENT_TOPICS, money: null, period: null, end: false },
   "business-outsourcing": OUTSOURCING,
   "business-service": {
     topics: ["offering", "engagement", "fee", "support", "data", "termination"],
@@ -145,6 +180,7 @@ const EXTERNAL_FIELDS = [
   "상대방 서명자",
   "회사 서명자",
 ] as const;
+const SOLO_FIELDS = ["회사명", "직원 이름", "사번", "소속", "입사일"] as const;
 export type SystemValues = Record<string, string>;
 // 올린 PDF로 맺는 계약. 서식 목록에는 나오지 않는다.
 export const UPLOAD_KIND = "business-upload" satisfies Kind;
@@ -156,13 +192,20 @@ export const ACCESS_LEVELS = { author: "작성자", manager: "관리자" } as co
 export type AccessLevel = keyof typeof ACCESS_LEVELS;
 export const areaOf = (kind: Kind): Area => (kind.startsWith("business-") ? "business" : "hr");
 export const BASE: Record<Area, string> = { hr: "/econtract", business: "/business-contracts" };
+// 직원 혼자 서명하는 문서(C1·C2): 비밀유지서약서, 개인정보 수집·이용 동의서, 성과 DB 수집 동의서.
+export const isSoloKind = (kind: Kind) =>
+  kind === "nda-pledge" || kind === "privacy-consent" || kind === "performance-db-consent";
+// 동의함 / 동의하지 않음 선택이 있는 동의서(C4). 비밀유지서약서에는 없다.
+export const isConsentKind = (kind: Kind) =>
+  kind === "privacy-consent" || kind === "performance-db-consent";
+export const isPerformanceDbKind = (kind: Kind) => kind === "performance-db-consent";
 // 계약 상대(X1). 프리랜서·용역은 외부인만, 임원임용은 둘 다, 나머지는 직원만이다.
-// 업무 계약은 외부인하고만 맺는다(Z5).
+// 업무 계약은 외부인하고만 맺는다(Z5). 서약서·동의서는 직원 전용이다.
 export const isExternalKind = (kind: Kind) =>
   kind === "freelance" || kind === "service" || areaOf(kind) === "business";
 export const allowsExternal = (kind: Kind) => isExternalKind(kind) || kind === "executive";
 export const systemFields = (kind: Kind): readonly string[] =>
-  isExternalKind(kind) ? EXTERNAL_FIELDS : SYSTEM_FIELDS;
+  isSoloKind(kind) ? SOLO_FIELDS : isExternalKind(kind) ? EXTERNAL_FIELDS : SYSTEM_FIELDS;
 export const SIGNER_TITLE = "회사 서명자 직함";
 const TITLE: Field = {
   name: SIGNER_TITLE,
@@ -198,8 +241,9 @@ const plain = (value: unknown, label: string, max: number, lines = false) => {
   return value.trim();
 };
 
-// 계약마다 채우는 칸. 직함은 모든 계약에 필요하다.
-export const fillable = (content: Content): Field[] => [TITLE, ...content.fields];
+// 계약마다 채우는 칸. 회사 서명자가 있는 계약은 직함이 꼭 필요하고, 직원 단독 문서(C2)에는 없다.
+export const fillable = (content: Content, kind?: Kind): Field[] =>
+  kind && isSoloKind(kind) ? content.fields : [TITLE, ...content.fields];
 export const hasMoney = (content: Content) => content.fields.some((f) => f.type === "money");
 export const tokensOf = (text: string) => [...text.matchAll(TOKEN)].map((match) => match[1]);
 
@@ -260,14 +304,39 @@ function requireTopicFields(kind: Kind, { clauses, fields }: Content) {
   const { money, period, end } = RULES[kind];
   if (money && !inside(money).some((f) => f.type === "money"))
     return fail(`${TOPICS[money]} 조항에는 금액 칸이 있어야 합니다.`);
-  if (!inside(period).some((f) => f.type === "date" && !f.after))
-    return fail(`${TOPICS[period]} 조항에는 시작일 칸이 있어야 합니다.`);
-  // 끝나는 날은 같은 조항의 시작일과 비교해야 한다.
-  const starts = inside(period)
-    .filter((f) => f.type === "date" && !f.after)
-    .map((f) => f.name);
-  if (end && !inside(period).some((f) => f.after && starts.includes(f.after)))
-    return fail(`${TOPICS[period]} 조항에는 시작일보다 앞설 수 없는 종료일 칸이 있어야 합니다.`);
+  if (period) {
+    if (!inside(period).some((f) => f.type === "date" && !f.after))
+      return fail(`${TOPICS[period]} 조항에는 시작일 칸이 있어야 합니다.`);
+    // 끝나는 날은 같은 조항의 시작일과 비교해야 한다.
+    const starts = inside(period)
+      .filter((f) => f.type === "date" && !f.after)
+      .map((f) => f.name);
+    if (end && !inside(period).some((f) => f.after && starts.includes(f.after)))
+      return fail(`${TOPICS[period]} 조항에는 시작일보다 앞설 수 없는 종료일 칸이 있어야 합니다.`);
+  }
+  // 동의서(C3)는 법정 4요소(목적·항목·보유 기간·거부권과 불이익) 조항마다 서로 다른 고유 필수 입력 칸이 있어야 한다.
+  if (isConsentKind(kind)) {
+    const topicFields = CONSENT_TOPICS.map((topic) => {
+      const req = inside(topic).filter((f) => f.required);
+      if (!req.length) fail(`${TOPICS[topic]} 조항에는 필수 입력 칸이 있어야 합니다.`);
+      return req.map((f) => f.name);
+    });
+    // 홀의 결혼 정리(4개 조항 전체 부분집합): 같은 필수 칸을 여러 조항에 반복 배치해 4요소를 우회하는 것을 막는다.
+    for (let mask = 1; mask < 1 << topicFields.length; mask++) {
+      let count = 0;
+      const union = new Set<string>();
+      for (let i = 0; i < topicFields.length; i++) {
+        if (mask & (1 << i)) {
+          count++;
+          for (const name of topicFields[i]) union.add(name);
+        }
+      }
+      if (union.size < count)
+        return fail(
+          "동의서의 4가지 필수 조항(목적·항목·보유 기간·거부권과 불이익)에는 서로 다른 필수 입력 칸이 각각 있어야 합니다.",
+        );
+    }
+  }
 }
 export function parseContent(kind: Kind, input: unknown): Content {
   const v = object(input, ["clauses", "fields"], "서식 본문을");
@@ -276,7 +345,12 @@ export function parseContent(kind: Kind, input: unknown): Content {
   if (!Array.isArray(v.fields) || v.fields.length > LIMITS.fields)
     return fail(`변동 칸은 ${LIMITS.fields}개까지 만들 수 있습니다.`);
   const fields = v.fields.map(parseField);
-  const names = [...systemFields(kind), TITLE.name, CONFIRM, ...fields.map((f) => f.name)];
+  const names = [
+    ...systemFields(kind),
+    ...(isSoloKind(kind) ? [] : [TITLE.name]),
+    CONFIRM,
+    ...fields.map((f) => f.name),
+  ];
   const repeated = names.find((name, i) => names.indexOf(name) !== i);
   if (repeated) return fail(`같은 이름의 칸이 이미 있습니다: ${repeated}`);
   for (const f of fields)
@@ -316,9 +390,9 @@ export function parseContent(kind: Kind, input: unknown): Content {
 }
 
 // 초안은 빈 칸이 있어도 저장한다. 형식이 틀린 값과 서식에 없는 칸은 거부한다.
-export function parseFilled(content: Content, input: unknown): Filled {
+export function parseFilled(content: Content, input: unknown, kind?: Kind): Filled {
   const v = object(input, ["values", "confirmed"], "계약 내용을");
-  const fields = fillable(content);
+  const fields = fillable(content, kind);
   const raw = object(
     v.values,
     fields.map((f) => f.name),
@@ -332,19 +406,19 @@ export function parseFilled(content: Content, input: unknown): Filled {
   if (bytes(values) > 20_000) return fail("입력한 내용이 너무 깁니다. 문구를 줄이세요.");
   return { values, confirmed: v.confirmed };
 }
-export function missingFields(content: Content, filled: Filled): string[] {
+export function missingFields(content: Content, filled: Filled, kind?: Kind): string[] {
   return [
-    ...fillable(content)
+    ...fillable(content, kind)
       .filter((f) => f.required && !filled.values[f.name]?.trim())
       .map((f) => f.name),
     ...(hasMoney(content) && !filled.confirmed ? [CONFIRM] : []),
   ];
 }
 // 일괄 등록에서 고칠 곳을 한 번에 알려 주도록 모든 칸을 확인한다. 초안과 달리 빠진 칸도 문제로 본다.
-export function checkFields(content: Content, raw: Record<string, string>) {
+export function checkFields(content: Content, raw: Record<string, string>, kind?: Kind) {
   const values: Record<string, string> = {};
   const problems: { name: string; message: string }[] = [];
-  for (const field of fillable(content)) {
+  for (const field of fillable(content, kind)) {
     const { name, required, after } = field;
     try {
       values[name] = fieldValue(field, raw[name]);
@@ -358,8 +432,8 @@ export function checkFields(content: Content, raw: Record<string, string>) {
   }
   return { values, problems };
 }
-export const defaults = (content: Content): Filled => ({
-  values: Object.fromEntries(fillable(content).map((f) => [f.name, f.value])),
+export const defaults = (content: Content, kind?: Kind): Filled => ({
+  values: Object.fromEntries(fillable(content, kind).map((f) => [f.name, f.value])),
   confirmed: false,
 });
 
@@ -373,8 +447,8 @@ export function displayValue(type: FieldType, value: string) {
 }
 export type Part = { text: string } | { field: string; value: string; empty: boolean };
 // 본문을 글과 칸으로 나눈다. 꼭 채우지 않아도 되는 빈 칸은 "해당 없음"으로 보여 준다.
-export function renderClauses(content: Content, all: Record<string, string>) {
-  const fields = new Map(fillable(content).map((f) => [f.name, f]));
+export function renderClauses(content: Content, all: Record<string, string>, kind?: Kind) {
+  const fields = new Map(fillable(content, kind).map((f) => [f.name, f]));
   const part = (name: string): Part => {
     const field = fields.get(name);
     const type = field?.type ?? (name === "입사일" ? "date" : "text");

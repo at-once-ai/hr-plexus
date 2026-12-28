@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { ConsentChoice } from "./content";
 import type { KakaoPhoneCheck } from "./external-party";
 import type { Party, Signature } from "./signature";
 
@@ -21,6 +22,8 @@ export type SignatureRecord = {
   kakaoPhone?: string;
   // 서명 시점 인사기록카드(basic.phone) 대조 결과. 원문과 함께 암호화 서명 기록 안에만 보관한다.
   kakaoPhoneCheck?: KakaoPhoneCheck;
+  // 동의서 서명 시 직원이 고른 동의·미동의(C4). 서약서·계약서에는 없다.
+  consentChoice?: ConsentChoice;
   // 공통 본문과 변동 내용 표를 보고 한 번에 서명한 묶음(X16)
   batch?: string;
 };

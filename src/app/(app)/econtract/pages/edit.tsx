@@ -7,6 +7,7 @@ import {
   BASE,
   externalListName,
   isEditable,
+  isSoloKind,
   personLabel,
   SIGNER_TITLE,
   unpackBase,
@@ -36,11 +37,11 @@ export async function EditContractView({
   const { snapshot, summary } = data;
   const own = areaOf(snapshot.kind);
   if (own !== area) redirect(`${BASE[own]}/${data.id}/edit`);
-  const signer = personLabel(
-    snapshot.system["회사 서명자"] || summary.signerName,
-    summary.signerEmpNo,
-  );
-  if (!isEditable(data.status) || !summary.partiesOk || !signer)
+  const solo = isSoloKind(snapshot.kind);
+  const signer = solo
+    ? ""
+    : personLabel(snapshot.system["회사 서명자"] || summary.signerName, summary.signerEmpNo);
+  if (!isEditable(data.status) || !summary.partiesOk || (!solo && !signer))
     return (
       <p className="alert">
         지금은 고칠 수 없는 계약입니다. <a href={`${BASE[area]}/${data.id}`}>계약 상태 보기</a>

@@ -2,7 +2,7 @@ import ExcelJS from "exceljs";
 import { dateValue, openWorkbook, text } from "@/lib/workbook";
 import type { BulkProblem } from "./batch-view";
 import { BULK_MAX } from "./batch-view";
-import { type Content, FIELD_TYPES, type Field, fillable } from "./content";
+import { type Content, FIELD_TYPES, type Field, fillable, type Kind } from "./content";
 import { ContractError } from "./terms";
 
 // 일괄 등록 엑셀의 양식과 읽기(B1). 사번·직원 이름은 서식의 칸 이름으로 쓸 수 없는 말이라 겹치지 않는다.
@@ -24,10 +24,10 @@ const letter = (n: number): string =>
     ? letter(Math.floor((n - 1) / 26)) + letter(((n - 1) % 26) + 1)
     : String.fromCharCode(64 + n);
 
-export async function bulkTemplate(name: string, content: Content): Promise<Buffer> {
+export async function bulkTemplate(name: string, content: Content, kind?: Kind): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet(SHEET, { views: [{ state: "frozen", xSplit: 2, ySplit: 1 }] });
-  const fields = fillable(content);
+  const fields = fillable(content, kind);
   const rules = (
     ws as unknown as {
       dataValidations: { add(range: string, validation: ExcelJS.DataValidation): void };
@@ -139,7 +139,7 @@ function cellText(cell: ExcelJS.Cell, field?: Field): string {
   return shown.replace(/\r\n?|_x000D_\n?/g, "\n");
 }
 
-export async function readBulkSheet(file: Uint8Array, content: Content) {
+export async function readBulkSheet(file: Uint8Array, content: Content, kind?: Kind) {
   const wb = await openWorkbook(file, UNZIPPED_MB);
   if (typeof wb === "string") throw new ContractError("INPUT", wb);
   const ws = wb.getWorksheet(SHEET);
@@ -148,7 +148,7 @@ export async function readBulkSheet(file: Uint8Array, content: Content) {
       "INPUT",
       `"${SHEET}" 시트가 없습니다. 이 서식의 양식을 내려받아 적으세요.`,
     );
-  const fields = fillable(content);
+  const fields = fillable(content, kind);
   const expected: string[] = [...PEOPLE, ...fields.map((f) => f.name)];
   const at = new Map<string, number>();
   const wrong: string[] = [];

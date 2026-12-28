@@ -62,8 +62,8 @@ export class ContractDocuments {
           revision: number;
           content: Envelope;
           completed_on: string;
-          company_signature: Envelope;
-          company_at: string;
+          company_signature: Envelope | null;
+          company_at: string | null;
           employee_signature: Envelope;
           employee_at: string;
         }
@@ -93,19 +93,23 @@ export class ContractDocuments {
         secondFactor: record.checks.secondFactor,
         link: record.checks.link,
         batch: Boolean(record.batch),
+        consentChoice: record.consentChoice,
       };
     };
     const code = Array.from(randomBytes(8), (byte) => ALPHABET[byte % 32]).join("");
     const number = `EC-${source.completed_on}-${code}`;
+    const signatures: SignedParty[] = [
+      ...(source.company_signature && source.company_at
+        ? [signed("company", source.company_signature, source.company_at)]
+        : []),
+      signed("employee", source.employee_signature, source.employee_at),
+    ];
     const pdf = await contractPdf({
       snapshot,
       images: await this.images(tx, tenant, id, snapshot),
       number,
       hash,
-      signatures: [
-        signed("company", source.company_signature, source.company_at),
-        signed("employee", source.employee_signature, source.employee_at),
-      ],
+      signatures,
     });
     const sealed = JSON.stringify(sealBytes(pdf, fileAddress(tenant, id), keys));
     await tx.transaction(async (sp) => {

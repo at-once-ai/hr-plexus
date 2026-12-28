@@ -7,6 +7,7 @@ import {
   BASE,
   bodyChanges,
   CONFIRM,
+  CONSENT_HR_NOTICE,
   type Content,
   counterpart,
   defaults,
@@ -16,10 +17,14 @@ import {
   type Filled,
   fillable,
   hasMoney,
+  isConsentKind,
   isExternalKind,
+  isPerformanceDbKind,
+  isSoloKind,
   type Kind,
   missingFields,
   type Original,
+  PERFORMANCE_DB_NOTICE,
   packBase,
   parseContent,
   parseExternal,
@@ -69,6 +74,9 @@ export function ContractEditor({
   const router = useRouter();
   const area = areaOf(template.kind);
   const base = BASE[area];
+  const solo = isSoloKind(template.kind);
+  const consent = isConsentKind(template.kind);
+  const perfDb = isPerformanceDbKind(template.kind);
   const { busy: running, run, notice } = useTask();
   // 저장한 뒤 화면이 넘어갈 때까지 단추를 다시 켜지 않아 초안이 두 번 생기지 않는다.
   const [done, setDone] = useState(false);
@@ -78,12 +86,14 @@ export function ContractEditor({
   const [pending, setPending] = useState(false);
   const content = toContent(body);
   const edited = JSON.stringify(content) !== JSON.stringify(toContent(toBody(template.content)));
-  const [typed, setFilled] = useState<Filled>(saved?.filled ?? defaults(template.content));
+  const [typed, setFilled] = useState<Filled>(
+    saved?.filled ?? defaults(template.content, template.kind),
+  );
   // 지운 칸의 값은 버리고 새 칸은 비워 둔다.
   const filled: Filled = {
     confirmed: typed.confirmed,
     values: Object.fromEntries(
-      fillable(content).map((f) => [f.name, typed.values[f.name] ?? f.value]),
+      fillable(content, template.kind).map((f) => [f.name, typed.values[f.name] ?? f.value]),
     ),
   };
   const [templateName, setTemplateName] = useState(`${template.name} 수정본`.slice(0, 60));
@@ -116,8 +126,8 @@ export function ContractEditor({
     document.getElementById(window.location.hash.slice(1))?.focus();
   }, []);
 
-  const fields = fillable(content);
-  const missing = missingFields(content, filled);
+  const fields = fillable(content, template.kind);
+  const missing = missingFields(content, filled, template.kind);
   let bodyProblem = "";
   if (edited)
     try {
@@ -126,7 +136,7 @@ export function ContractEditor({
       bodyProblem = error instanceof Error ? error.message : "본문을 확인하세요.";
     }
   const changes = bodyChanges(content, packBase(original, content));
-  const same = Boolean(!external && signer && employee?.userId === signer.userId);
+  const same = Boolean(!solo && !external && signer && employee?.userId === signer.userId);
   const problem = pending
     ? "적던 칸을 적용하거나 지우세요. 그대로 두면 사라집니다."
     : bodyProblem
@@ -137,19 +147,23 @@ export function ContractEditor({
           ? ""
           : same
             ? "직원과 회사 서명자는 서로 다른 사람이어야 합니다."
-            : (!external && !employee?.userId) || !signer
-              ? external
-                ? "회사 서명자를 먼저 고르세요."
-                : "계약할 직원과 회사 서명자를 먼저 고르세요."
-              : !signer.name && !signerName.trim()
-                ? "회사 서명자의 이름을 적으세요."
-                : "";
+            : solo
+              ? !employee?.userId
+                ? "서명할 직원을 먼저 고르세요."
+                : ""
+              : (!external && !employee?.userId) || !signer
+                ? external
+                  ? "회사 서명자를 먼저 고르세요."
+                  : "계약할 직원과 회사 서명자를 먼저 고르세요."
+                : !signer.name && !signerName.trim()
+                  ? "회사 서명자의 이름을 적으세요."
+                  : "";
   const shown = {
     ...system,
     ...(!external && employee && { "직원 이름": employee.name, 사번: employee.empNo }),
     ...(outside &&
       externalSystem(template.kind, outside, system.회사명, system["회사 서명자"] ?? "")),
-    ...(signer && { "회사 서명자": signer.name ?? signerName }),
+    ...(!solo && signer && { "회사 서명자": signer.name ?? signerName }),
     ...filled.values,
   };
   const save = () =>
@@ -168,8 +182,8 @@ export function ContractEditor({
               employeeId: external ? null : employee?.id,
               employeeUserId: external ? null : employee?.userId,
               external: outside,
-              companySignerId: signer?.userId,
-              companySignerName: signer?.name ? null : signerName,
+              companySignerId: solo ? null : signer?.userId,
+              companySignerName: solo || signer?.name ? null : signerName,
               template: { id: template.id, kind: template.kind, revision: template.revision },
               content: filled,
               body: edited ? content : null,
@@ -203,6 +217,8 @@ export function ContractEditor({
           전문가에게 확인하세요.
         </p>
       )}
+      {consent && <p className="alert">{CONSENT_HR_NOTICE}</p>}
+      {perfDb && <p className="alert warning">{PERFORMANCE_DB_NOTICE}</p>}
       {!saved && template.kind === "executive" && (
         <fieldset className="panel">
           <legend>계약 상대</legend>
@@ -236,7 +252,9 @@ export function ContractEditor({
         <section className="panel">
           <h3>서명자</h3>
           <p>
-            회사 서명자 {saved.signer} → {counterpart(Boolean(external))} {saved.employee}
+            {solo
+              ? `직원 단독 서명 · ${saved.employee} (회사 서명자 없음)`
+              : `회사 서명자 ${saved.signer} → ${counterpart(Boolean(external))} ${saved.employee}`}
           </p>
           <p className="hint">
             {external
@@ -248,7 +266,7 @@ export function ContractEditor({
         <div className="contract-people">
           {!external && (
             <PersonPicker<EmployeeOption & { label: string; disabled?: string }>
-              title="계약할 직원"
+              title={solo ? "서명할 직원" : "계약할 직원"}
               hint="내 권한 범위의 재직·휴직자를 검색합니다. 비워 두고 검색하면 사번 순으로 나옵니다."
               inputLabel="이름·사번"
               minLength={0}
@@ -272,15 +290,17 @@ export function ContractEditor({
               }}
             />
           )}
-          <SignerPicker
-            signer={signer}
-            name={signerName}
-            onSelect={(row) => {
-              setDirty(true);
-              setSigner(row);
-            }}
-            onName={setSignerName}
-          />
+          {!solo && (
+            <SignerPicker
+              signer={signer}
+              name={signerName}
+              onSelect={(row) => {
+                setDirty(true);
+                setSigner(row);
+              }}
+              onName={setSignerName}
+            />
+          )}
         </div>
       )}
       <div className="contract-split">
@@ -322,8 +342,9 @@ export function ContractEditor({
               }}
             >
               <p className="alert">
-                이 계약의 본문만 바뀌고 원래 서식은 그대로입니다. 고친 조항은 회사 서명자에게
-                표시됩니다. 앱은 고친 문구가 법에 맞는지 검토하지 않습니다.
+                이 문서의 본문만 바뀌고 원래 서식은 그대로입니다.
+                {!solo && " 고친 조항은 회사 서명자에게 표시됩니다."} 앱은 고친 문구가 법에 맞는지
+                검토하지 않습니다.
               </p>
               <BodyEditor
                 kind={template.kind}
@@ -404,7 +425,7 @@ export function ContractEditor({
               {fields.map((field) => (
                 <FieldInput
                   key={field.name}
-                  id={fieldId(content, field.name)}
+                  id={fieldId(content, field.name, template.kind)}
                   label={field.required ? field.name : `${field.name} (선택)`}
                   field={field}
                   value={filled.values[field.name] ?? ""}
@@ -422,7 +443,7 @@ export function ContractEditor({
                 <label className="consent">
                   <input
                     type="checkbox"
-                    id={fieldId(content, CONFIRM)}
+                    id={fieldId(content, CONFIRM, template.kind)}
                     checked={filled.confirmed}
                     onChange={(event) => {
                       const { checked } = event.target;
@@ -445,14 +466,14 @@ export function ContractEditor({
                 {missing.map((name) => (
                   <li key={name}>
                     <a
-                      href={`#${fieldId(content, name)}`}
+                      href={`#${fieldId(content, name, template.kind)}`}
                       onClick={(event) => {
                         // 본문을 고치던 중이면 칸 채우기로 바꾼 뒤 그 칸으로 간다.
                         event.preventDefault();
                         if (pending) return;
                         setMode("fill");
                         requestAnimationFrame(() =>
-                          document.getElementById(fieldId(content, name))?.focus(),
+                          document.getElementById(fieldId(content, name, template.kind))?.focus(),
                         );
                       }}
                     >
@@ -486,6 +507,7 @@ export function ContractEditor({
             changes={changes}
             title={template.name}
             content={content}
+            kind={template.kind}
             values={shown}
             numbered={!saved?.legacy}
           />

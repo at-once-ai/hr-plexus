@@ -27,7 +27,8 @@ async function documents(
   const result = await tx.execute(
     sql`select id, employee_name as "employeeName", emp_no as "empNo", signer_name as "signerName",
       signer_emp_no as "signerEmpNo", template, status, revision, created_on as "createdOn",
-      requested_on as "requestedOn", due_on as "dueOn", overdue, parties_ok as "partiesOk"
+      requested_on as "requestedOn", due_on as "dueOn", overdue, parties_ok as "partiesOk",
+      consent_choice as "consentChoice"
       from app_econtract_documents(${area}, ${id}::uuid, ${status}, ${query}, ${SIZE + 1}, ${(page - 1) * SIZE})`,
   );
   return result.rows as ContractSummary[];

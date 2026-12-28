@@ -12,20 +12,23 @@ import {
 } from "drizzle-orm/pg-core";
 import { tenantId } from "@/db/tenants";
 import type { StoredStatus } from "./client";
-import type { AccessLevel, Area } from "./content";
+import type { AccessLevel, Area, ConsentChoice } from "./content";
 import type { Envelope } from "./crypto";
 import type { Party } from "./signature";
 
-// 고객사 포함 외래키·불변 이력·RLS는0036·0041~0052에서 정의한다.
+// 고객사 포함 외래키·불변 이력·RLS는0036·0041~0053에서 정의한다.
 export const contractDrafts = pgTable("econtract_drafts", {
   id: uuid("id").primaryKey(),
   tenantId: tenantId(),
   // 외부인과의 계약이면 둘 다 비어 있다.
   employeeId: uuid("employee_id"),
   employeeUserId: uuid("employee_user_id"),
-  companySignerId: uuid("company_signer_id").notNull(),
+  // 서약서·동의서처럼 직원 혼자 서명하는 문서(C2)이면 비어 있다.
+  companySignerId: uuid("company_signer_id"),
   // 사원과 연결되지 않은 서명자일 때만 있다.
   companySignerName: text("company_signer_name"),
+  // 동의서 완료 시 직원의 동의·미동의 선택(C4). 그 외에는 비어 있다.
+  consentChoice: text("consent_choice").$type<ConsentChoice>(),
   // 일괄 등록으로 만든 계약의 묶음
   batchId: uuid("batch_id"),
   // 서식 종류에서 계산하는 구역. DB만 정한다.
@@ -162,7 +165,8 @@ export const contractBatches = pgTable("econtract_batches", {
   id: uuid("id").primaryKey(),
   tenantId: tenantId(),
   template: text("template").notNull(),
-  companySignerId: uuid("company_signer_id").notNull(),
+  // 직원 단독 서명 문서 묶음(C6)에서는 비어 있다.
+  companySignerId: uuid("company_signer_id"),
   size: integer("size").notNull(),
   dueOn: date("due_on").notNull(),
   createdBy: uuid("created_by").notNull(),

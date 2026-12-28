@@ -14,6 +14,7 @@ import {
   areaOf,
   BASE,
   bodyChanges,
+  CONSENT_CHOICE_NAMES,
   compareKakaoPhone,
   counterpart,
   EXPIRY_ACTION_NAMES,
@@ -24,7 +25,10 @@ import {
   FIXED_TERM_NOTICE,
   isEditable,
   isKakaoPhoneHeld,
+  isPerformanceDbKind,
+  isSoloKind,
   isWaiting,
+  PERFORMANCE_DB_NOTICE,
   personLabel,
   REOPENABLE,
   showPhone,
@@ -96,13 +100,17 @@ export async function ContractView({
   const { system, content, values, template } = snapshot;
   const { external } = snapshot;
   const outside = Boolean(external);
+  const solo = isSoloKind(snapshot.kind);
+  const perfDb = isPerformanceDbKind(snapshot.kind);
   const employee = external
     ? externalListName(external)
     : personLabel(system["직원 이름"], system.사번);
   // 계약서 본문과 같은 이름을 보여 준다. 예전 형식에는 이름이 없어 현재 이름을 쓴다.
-  const signer = personLabel(system["회사 서명자"] || summary.signerName, summary.signerEmpNo);
-  const signable = summary.partiesOk && Boolean(signer);
-  const title = values["회사 서명자 직함"];
+  const signer = solo
+    ? ""
+    : personLabel(system["회사 서명자"] || summary.signerName, summary.signerEmpNo);
+  const signable = summary.partiesOk && (solo || Boolean(signer));
+  const title = solo ? "" : values["회사 서명자 직함"];
   const changes = bodyChanges(content, snapshot.base);
   const current = data.rounds.find((r) => r.revision === data.currentRevision);
   // DB에 저장된 종료일이 있는 완료 계약만 만료 처리 대상이다(E1·E2).
@@ -157,7 +165,7 @@ export async function ContractView({
   const completedRecipients =
     data.status === "completed"
       ? [
-          "회사 서명자 (메일): 로그인 메일",
+          ...(!solo ? ["회사 서명자 (메일): 로그인 메일"] : []),
           external
             ? `상대방 (메일): ${external.email}`
             : employeeInactive
@@ -196,9 +204,12 @@ export async function ContractView({
 
       {data.status === "completed" && (
         <p className="alert success">
-          <strong>두 사람이 모두 서명했습니다.</strong> 완료된 계약은 고치거나 취소할 수 없습니다.
+          <strong>{solo ? "직원이 서명을 완료했습니다." : "두 사람이 모두 서명했습니다."}</strong>{" "}
+          {data.consentChoice && `동의 선택: ${CONSENT_CHOICE_NAMES[data.consentChoice]}. `}
+          완료된 문서는 고치거나 취소할 수 없습니다.
         </p>
       )}
+      {perfDb && <p className="alert warning">{PERFORMANCE_DB_NOTICE}</p>}
       {kakaoPhoneHeld && employeeSign?.kakaoPhone && (
         <p className="alert danger" role="alert">
           <strong>
@@ -325,11 +336,13 @@ export async function ContractView({
       )}
       {(isEditable(data.status) || isWaiting(data.status)) && !signable && (
         <p className="alert danger">
-          {signer
-            ? outside
-              ? "회사 서명자가 퇴사했거나 계정을 쓸 수 없습니다."
-              : "직원이나 회사 서명자가 퇴사했거나 계정을 쓸 수 없습니다."
-            : "회사 서명자의 이름이 없는 예전 계약입니다."}
+          {solo
+            ? "직원이 퇴사했거나 계정을 쓸 수 없습니다."
+            : signer
+              ? outside
+                ? "회사 서명자가 퇴사했거나 계정을 쓸 수 없습니다."
+                : "직원이나 회사 서명자가 퇴사했거나 계정을 쓸 수 없습니다."
+              : "회사 서명자의 이름이 없는 예전 계약입니다."}
           {data.status === "draft"
             ? " 이 초안을 취소하고 새로 작성하세요."
             : isWaiting(data.status)
@@ -348,7 +361,7 @@ export async function ContractView({
                   href={
                     snapshot.upload
                       ? `${base}/${data.id}/edit`
-                      : `${base}/${data.id}/edit#${fieldId(content, name)}`
+                      : `${base}/${data.id}/edit#${fieldId(content, name, snapshot.kind)}`
                   }
                 >
                   {name}
@@ -391,6 +404,7 @@ export async function ContractView({
           id={data.id}
           batchId={data.batchId}
           external={outside}
+          solo={solo}
           recipients={completedRecipients}
           rows={data.history.deliveries.map((d) => ({ ...d, at: formatAt(d.at, shell.timezone) }))}
           sendable={
@@ -402,20 +416,28 @@ export async function ContractView({
       <section className="panel">
         <h3>서명자</h3>
         <dl className="workspace-facts">
+          {!solo && (
+            <div>
+              <dt>회사 (먼저 서명)</dt>
+              <dd>
+                {signer || "확인 필요"}
+                {title && ` · ${title}`}
+              </dd>
+            </div>
+          )}
           <div>
-            <dt>회사 (먼저 서명)</dt>
-            <dd>
-              {signer || "확인 필요"}
-              {title && ` · ${title}`}
-            </dd>
-          </div>
-          <div>
-            <dt>{counterpart(outside)} (나중에 서명)</dt>
+            <dt>{solo ? "직원 (단독 서명)" : `${counterpart(outside)} (나중에 서명)`}</dt>
             <dd>
               {employee}
               {!outside && ` · ${system.소속}`}
             </dd>
           </div>
+          {solo && (
+            <div>
+              <dt>회사 서명</dt>
+              <dd>없음 (직원 단독 서명 서식)</dd>
+            </div>
+          )}
         </dl>
         <p className="hint">
           {outside ? "회사명은" : "회사명과 직원의 이름·소속은"} 초안을 만든 {snapshot.capturedOn}{" "}
@@ -424,8 +446,8 @@ export async function ContractView({
       </section>
       {changes && (
         <p className="alert warning">
-          이 계약은 서식의 본문을 고쳤습니다. 고친 곳은 아래 계약서에 표시되며 회사 서명자에게도
-          보입니다.
+          이 문서는 서식의 본문을 고쳤습니다. 고친 곳은 아래 문서에 표시됩니다
+          {!solo && " (회사 서명자에게도 보입니다)"}.
           {changes.dropped.length > 0 && (
             <>
               {" "}
@@ -454,6 +476,7 @@ export async function ContractView({
           changes={changes}
           title={template.name}
           content={content}
+          kind={snapshot.kind}
           values={{ ...system, ...values }}
           marks={data.status === "draft"}
           numbered={!snapshot.legacy}
@@ -486,6 +509,7 @@ export async function ContractView({
           today={data.today}
           dropped={changes?.dropped ?? []}
           external={outside}
+          solo={solo}
         />
       )}
     </>

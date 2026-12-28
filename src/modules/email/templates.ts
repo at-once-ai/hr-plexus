@@ -39,6 +39,7 @@ export function contractLinkEmail(
     company: string;
     batch?: boolean;
     link?: string;
+    solo?: boolean;
     file?: { name: string; content: Uint8Array } | "too_large";
   },
 ): TransactionalEmail {
@@ -67,7 +68,9 @@ export function contractLinkEmail(
       ? "두 사람이 모두 서명했습니다. 아래 링크에서 본인 확인을 하면 30일 동안 완료된 계약서를 내려받을 수 있습니다."
       : "서명할 차례입니다. 회원가입 없이 아래 링크에서 본인 확인을 하고 계약서를 확인하세요. 이 링크를 다른 사람에게 전달하지 마세요."
     : done
-      ? "두 사람이 모두 서명했습니다. 로그인해 완료된 계약서를 확인하고 내려받으세요."
+      ? input.solo
+        ? "서명이 완료됐습니다. 로그인해 완료된 문서를 확인하고 내려받으세요."
+        : "두 사람이 모두 서명했습니다. 로그인해 완료된 계약서를 확인하고 내려받으세요."
       : input.batch
         ? "여러 명의 계약이 한 번에 요청됐습니다. 로그인해 전원의 내용을 확인하고 서명하세요."
         : "서명할 차례입니다. 로그인해 계약서를 확인하고 서명하거나 거절하세요.";

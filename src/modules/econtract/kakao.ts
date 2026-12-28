@@ -35,6 +35,7 @@ export function contractKakaoMessage(
     company: string;
     contractName: string;
     link?: string;
+    solo?: boolean;
   },
 ): KakaoMessage {
   // 실제 발송은 발송 업체 가입과 카카오 심사 뒤 별도 승인으로 연다(D8).
@@ -49,12 +50,18 @@ export function contractKakaoMessage(
   const company = clean(input.company, "회사");
   const contractName = clean(input.contractName, "계약서");
   const done = input.kind === "completed";
-  const buttonLabel = done ? "완료된 계약서 보기" : "계약서 확인";
+  const buttonLabel = done
+    ? input.solo
+      ? "완료된 문서 보기"
+      : "완료된 계약서 보기"
+    : "계약서 확인";
   const body = input.link
     ? done
       ? "두 사람이 모두 서명했습니다. 아래 버튼에서 본인 확인 뒤 계약서를 보고 PDF를 내려받을 수 있습니다."
       : "서명할 차례입니다. 아래 버튼에서 본인 확인 뒤 계약서를 확인하고 서명하세요. 이 링크를 다른 사람에게 전달하지 마세요."
-    : "두 사람이 모두 서명했습니다. 아래 버튼에서 로그인해 완료된 계약서를 보고 PDF를 내려받을 수 있습니다.";
+    : input.solo
+      ? "서명이 완료됐습니다. 아래 버튼에서 로그인해 완료된 문서를 보고 PDF를 내려받을 수 있습니다."
+      : "두 사람이 모두 서명했습니다. 아래 버튼에서 로그인해 완료된 계약서를 보고 PDF를 내려받을 수 있습니다.";
   const note =
     "시험용 안내이며 법적 효력이 없습니다. 요청한 기억이 없으면 계약을 보낸 회사에 확인하세요.";
   const text = `[${company}] ${contractName} ${done ? "계약 완료" : "서명 요청"} (시험용)\n\n${body}\n\n${note}`;
