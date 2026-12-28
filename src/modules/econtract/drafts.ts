@@ -447,6 +447,7 @@ export class ContractDrafts {
     });
     return {
       id: row.id,
+      employeeId: row.employeeId,
       batchId: row.batchId,
       status: summary.status,
       revision: number,

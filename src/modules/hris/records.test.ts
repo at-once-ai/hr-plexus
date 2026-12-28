@@ -113,7 +113,10 @@ describe("인사기록카드 권한·수집·정확성", () => {
       [{ birthDate: "0000-01-01" }],
       [{ birthDate: "2099-01-01" }],
       [{ sex: "constructor" }],
-      [{ address: "수집 제외" }],
+      [{ rrn: "수집 제외" }],
+      [{ phone: "02-1234-5678" }],
+      [{ personalEmail: "not-an-email" }],
+      [{ address: "제어문자\u0007포함" }],
     ]) {
       await expect(
         c.as("hrAll", (tx) => c.store.save(tx, c.people.a1, "basic", 0, rows, "시험")),
@@ -434,5 +437,128 @@ describe("암호화·교체·복구", () => {
     } finally {
       await restored.close();
     }
+  });
+  it("기본 인적사항 연락처 4항목은 정규화·암호화·마스킹되며 contactFor는 권한·구독·설정을 지킨다", async () => {
+    const c = await fresh();
+    await c.as("hrAll", (tx) =>
+      c.store.save(
+        tx,
+        c.people.a1,
+        "basic",
+        0,
+        [
+          {
+            birthDate: "1995-03-10",
+            phone: "+82 10-5555-6666",
+            address: "서울시 합성구 테스트로 12",
+            personalEmail: "personal@synthetic.test",
+            emergencyContact: "합성가족(배우자) 010-7777-8888",
+          },
+        ],
+        "연락처 등록",
+      ),
+    );
+    const masked = await c.as("a1", (tx) => c.store.card(tx, c.people.a1));
+    const maskedRow = masked.sections.find((s) => s.section === "basic")?.rows[0];
+    expect(maskedRow).toMatchObject({
+      birthDate: "1995-03-10",
+      phone: "••••",
+      address: "••••",
+      personalEmail: "••••",
+      emergencyContact: "••••",
+    });
+    expect(JSON.stringify(masked)).not.toMatch(/5555|테스트로|personal@synthetic|7777/);
+    const full = await c.as("a1", (tx) => c.store.card(tx, c.people.a1, "basic"));
+    expect(full.sections.find((s) => s.section === "basic")?.rows[0]).toMatchObject({
+      birthDate: "1995-03-10",
+      phone: "010-5555-6666",
+      address: "서울시 합성구 테스트로 12",
+      personalEmail: "personal@synthetic.test",
+      emergencyContact: "합성가족(배우자) 010-7777-8888",
+    });
+    const stored = await c.run((tx) =>
+      tx.execute(sql`select row_to_json(v) as data from hr_card_versions v`),
+    );
+    expect(JSON.stringify(stored.rows)).not.toMatch(/5555|테스트로|personal@synthetic|7777/);
+    // history도 기본 조회는 연락처 4항목을 마스킹하고 reveal: "basic"에서만 평문과 열람 감사를 남긴다.
+    const histMasked = await c.as("hrAll", (tx) => c.store.history(tx, c.people.a1));
+    expect(histMasked.find((h) => h.section === "basic")?.after[0]).toMatchObject({
+      phone: "••••",
+      address: "••••",
+      personalEmail: "••••",
+      emergencyContact: "••••",
+    });
+    const histFull = await c.as("hrAll", (tx) => c.store.history(tx, c.people.a1, "basic"));
+    expect(histFull.find((h) => h.section === "basic")?.after[0]).toMatchObject({
+      phone: "010-5555-6666",
+      personalEmail: "personal@synthetic.test",
+    });
+    await expect(
+      c.as("hrAll", (tx) => c.store.history(tx, c.people.a1, "invalid" as "basic")),
+    ).rejects.toMatchObject({ code: "INPUT" });
+    // contactFor: 본인·담당 HR만 읽고, HR 열람 시 감사를 남기며, 관리자·범위 밖 HR·미구독은 unavailable, 키 오류는 error(fail-closed).
+    expect(
+      await c.as("a1", (tx) => c.store.contactFor(tx, c.people.a1, ["phone", "personalEmail"])),
+    ).toEqual({
+      status: "ok",
+      phone: "01055556666",
+      personalEmail: "personal@synthetic.test",
+    });
+    expect(
+      await c.as("hrAll", (tx) => c.store.contactFor(tx, c.people.a1, ["phone", "personalEmail"])),
+    ).toEqual({
+      status: "ok",
+      phone: "01055556666",
+      personalEmail: "personal@synthetic.test",
+    });
+    const contactViews = await c.run((tx) =>
+      tx.execute(
+        sql`select action, detail from audit_logs where tenant_id = ${c.tenantId} and action in ('record.view', 'record.history')`,
+      ),
+    );
+    expect(JSON.stringify(contactViews.rows)).toContain('"source":"econtract"');
+    expect(JSON.stringify(contactViews.rows)).toContain('"section":"basic"');
+    expect(await c.as("admin", (tx) => c.store.contactFor(tx, c.people.a1))).toEqual({
+      status: "unavailable",
+    });
+    expect(await c.as("lead1", (tx) => c.store.contactFor(tx, c.people.a1))).toEqual({
+      status: "unavailable",
+    });
+    expect(await c.as("hrSales", (tx) => c.store.contactFor(tx, c.people.m1))).toEqual({
+      status: "unavailable",
+    });
+    // 저장된 카드 복호화 키가 잘못되면 unavailable이 아니라 error(fail-closed)를 돌려준다.
+    const wrongKeys = new RecordCards(() => ({
+      active: "other",
+      keys: new Map([["other", randomBytes(32)]]),
+    }));
+    expect(await c.as("a1", (tx) => wrongKeys.contactFor(tx, c.people.a1))).toEqual({
+      status: "error",
+    });
+    // 미구독 회사는 unavailable을 돌려준다.
+    const unsub = await setupAuthCompany(t.db);
+    expect(await unsub.as("a1", (tx) => c.store.contactFor(tx, unsub.people.a1))).toEqual({
+      status: "unavailable",
+    });
+    await c.as("admin", (tx) =>
+      c.store.configure(tx, 1, {
+        "basic.phone": false,
+        "basic.address": false,
+        "basic.personalEmail": false,
+        "basic.emergencyContact": false,
+      }),
+    );
+    expect(
+      await c.as("a1", (tx) => c.store.contactFor(tx, c.people.a1, ["phone", "personalEmail"])),
+    ).toEqual({
+      status: "ok",
+      phone: null,
+      personalEmail: null,
+    });
+    const plainOnly = await c.as("hrAll", (tx) => c.store.card(tx, c.people.a1));
+    expect(plainOnly.sections.find((s) => s.section === "basic")).toMatchObject({
+      revealed: true,
+      canEdit: true,
+    });
   });
 });

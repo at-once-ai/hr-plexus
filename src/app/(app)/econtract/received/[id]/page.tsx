@@ -1,4 +1,4 @@
-import { SecondFactor } from "@/modules/auth";
+import { myEmployeeId, SecondFactor } from "@/modules/auth";
 import {
   ContractDocuments,
   ContractSigning,
@@ -6,6 +6,7 @@ import {
   identityAvailable,
 } from "@/modules/econtract";
 import { bodyChanges, counterpart, isWaiting, partyName } from "@/modules/econtract/client";
+import { recordCards } from "@/modules/hris";
 import { formatAt, loadShell } from "../../../shell";
 import { ContractHeading } from "../../[id]/heading";
 import { DocumentPanel } from "../../document-panel";
@@ -27,13 +28,27 @@ export default async function ReceivedContractPage({
   const shell = await loadShell();
   if (!shell.modules.includes("econtract")) return null;
   const { id } = await params;
-  const { data, error } = await contractView(shell.session, async (tx) => ({
-    ...(await new ContractSigning().get(tx, id)),
-    factor: await new SecondFactor().state(tx, shell.session),
-    recent: await new SecondFactor().recentUntil(tx, shell.session),
-    document: await new ContractDocuments().info(tx, id),
-    at: await companyTime(tx),
-  }));
+  const { data, error } = await contractView(shell.session, async (tx) => {
+    const contract = await new ContractSigning().get(tx, id);
+    const empId =
+      contract.party === "employee" && !contract.external && contract.turn && contract.signersOk
+        ? await myEmployeeId(tx)
+        : null;
+    const lookup = empId
+      ? await recordCards.contactFor(tx, empId, ["phone", "personalEmail"])
+      : null;
+    return {
+      ...contract,
+      // 원문 번호·이메일은 SSR에 싣지 않고 유무(또는 대조 오류 여부)만 내려 필요 시 POST로 조회한다.
+      hasHrisPhone:
+        lookup?.status === "error" || (lookup?.status === "ok" && Boolean(lookup.phone)),
+      hasPersonalEmail: lookup?.status === "ok" && Boolean(lookup.personalEmail),
+      factor: await new SecondFactor().state(tx, shell.session),
+      recent: await new SecondFactor().recentUntil(tx, shell.session),
+      document: await new ContractDocuments().info(tx, id),
+      at: await companyTime(tx),
+    };
+  });
   if (!data)
     return (
       <p className="alert danger">
@@ -175,6 +190,8 @@ export default async function ReceivedContractPage({
           party={party}
           name={data.name}
           email={shell.session.email}
+          hasPersonalEmail={data.hasPersonalEmail}
+          hasHrisPhone={data.hasHrisPhone}
           recentFor={data.recent ? data.recent.getTime() - Date.now() : null}
           signable={identity && data.signersOk && !needsSetup}
         />

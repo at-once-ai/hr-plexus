@@ -20,6 +20,8 @@ export default async function CardHistoryPage({
       <h2>변경 이력</h2>
       <Link href={`/hris/cards/${id}`}>현재 카드</Link>
       <p>
+        <Link href="?reveal=basic">기본 인적사항 전체 보기</Link>
+        {" · "}
         <Link href="?reveal=family">가족 전체 보기</Link>
         {" · "}
         <Link href="?reveal=bank">계좌 전체 보기</Link>

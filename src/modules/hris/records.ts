@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
-import { type RecordKeys, recordKeys } from "@/config/env";
+import { EnvError, type RecordKeys, recordKeys } from "@/config/env";
 import type { Tx } from "@/db/client";
 import { lockTimeline } from "@/db/timeline-lock";
 import {
@@ -11,7 +11,7 @@ import {
   todayOf,
 } from "@/modules/auth";
 import { employeeAsOf } from "@/modules/core-hr";
-import { requireSubscribed } from "@/modules/subscription";
+import { requireSubscribed, SubscriptionError } from "@/modules/subscription";
 import { type Address, seal, unseal } from "./crypto";
 import {
   CardError,
@@ -19,10 +19,12 @@ import {
   editable,
   FIELD_KEYS,
   mergeRows,
+  normalizePhoneDigits,
   reasonOf,
   SECTIONS,
   type Section,
   type Settings,
+  sectionNeedsReveal,
   sectionOf,
   UUID,
   versionOf,
@@ -157,7 +159,7 @@ export class RecordCards {
         continue;
       }
       const current = await this.current(tx, scope, employee, section);
-      const revealed = !["family", "bank"].includes(section) || reveal === section;
+      const revealed = !sectionNeedsReveal(section, settings.enabled) || reveal === section;
       sections.push({
         section,
         version: current.version,
@@ -248,6 +250,7 @@ export class RecordCards {
 
   async history(tx: Tx, employee: string, reveal?: Section) {
     const scope = await target(tx, employee, "hr");
+    if (reveal !== undefined) sectionOf(reveal);
     const settings = await this.settings(tx);
     const versions = await tx
       .select()
@@ -268,7 +271,7 @@ export class RecordCards {
           address(scope, employee, section, version.version, "version"),
           this.keys(),
         );
-        const full = !["family", "bank"].includes(section) || reveal === section;
+        const full = !sectionNeedsReveal(section, settings.enabled) || reveal === section;
         const before = visibleRows(section, prior.get(section) ?? [], settings.enabled, full);
         prior.set(section, data.rows);
         return {
@@ -285,7 +288,12 @@ export class RecordCards {
           at: version.changedAt,
         };
       });
-    await recordView(tx, { action: "record.history", targetType: "employee", targetId: employee });
+    await recordView(tx, {
+      action: "record.history",
+      targetType: "employee",
+      targetId: employee,
+      detail: { ...(reveal ? { section: reveal } : {}) },
+    });
     return result.reverse();
   }
 
@@ -567,5 +575,55 @@ export class RecordCards {
       return { versions: versions.length, requests: requests.length };
     });
   }
+  // 전자계약이 현재 세션 권한(담당 HR 또는 본인) 안에서 직원의 기본 연락처(휴대폰·개인 이메일)만 최소한으로 읽는다.
+  // HRIS 미구독·권한 없음은 unavailable, 저장된 카드의 키 누락·복호화 오류는 error로 구분해 fail-closed 처리할 수 있게 한다.
+  async contactFor(
+    tx: Tx,
+    employee: string,
+    want: readonly ContactField[] = ["phone"],
+  ): Promise<ContactLookup> {
+    let scope: Scope;
+    let settings: Awaited<ReturnType<RecordCards["settings"]>>;
+    try {
+      scope = await target(tx, employee, "read");
+      settings = await this.settings(tx);
+    } catch (error) {
+      if (error instanceof SubscriptionError) return { status: "unavailable" };
+      if (error instanceof CardError && error.code === "NOT_FOUND")
+        return { status: "unavailable" };
+      throw error;
+    }
+    const wantPhone = want.includes("phone") && settings.enabled["basic.phone"] === true;
+    const wantEmail =
+      want.includes("personalEmail") && settings.enabled["basic.personalEmail"] === true;
+    if (!wantPhone && !wantEmail) return { status: "ok", phone: null, personalEmail: null };
+    try {
+      const current = await this.current(tx, scope, employee, "basic");
+      const row = current.rows[0];
+      if (current.version > 0)
+        await recordView(tx, {
+          action: "record.view",
+          targetType: "employee",
+          targetId: employee,
+          detail: { section: "basic", source: "econtract" },
+        });
+      return {
+        status: "ok",
+        phone: wantPhone && row?.phone ? normalizePhoneDigits(row.phone) : null,
+        personalEmail: wantEmail && row?.personalEmail ? row.personalEmail : null,
+      };
+    } catch (error) {
+      if (error instanceof EnvError || (error instanceof CardError && error.code === "CRYPTO"))
+        return { status: "error" };
+      if (error instanceof CardError && error.code === "NOT_FOUND")
+        return { status: "unavailable" };
+      return { status: "error" };
+    }
+  }
 }
+export type ContactField = "phone" | "personalEmail";
+export type ContactLookup =
+  | { status: "ok"; phone: string | null; personalEmail: string | null }
+  | { status: "unavailable" }
+  | { status: "error" };
 export const recordCards = new RecordCards();

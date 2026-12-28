@@ -1,18 +1,22 @@
+import { randomBytes } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { EnvError, kakaoDeliveryMode } from "@/config/env";
+import { EnvError, kakaoDeliveryMode, type RecordKeys } from "@/config/env";
 import { disableUser } from "@/modules/auth";
 import { auditLogs } from "@/modules/auth/schema";
 import type { TransactionalEmail } from "@/modules/email/sender";
+import { FIELD_KEYS, RecordCards } from "@/modules/hris";
 import { createTestDb } from "@/test/db";
 import { COMPANY, FREELANCE, freelanceContent, PERSON, tokenOf } from "@/test/external-fixture";
 import { setupSigning } from "@/test/signing-fixture";
+import { subscribeForTest } from "@/test/subscription-fixture";
 import { ContractDocuments } from "./documents";
 import { ContractExternal } from "./external";
 import { externalChannel, parseExternal, parsePhone } from "./external-party";
 import { contractKakaoMessage, type KakaoMessage, sendKakao } from "./kakao";
 import { notifyContract, testLinkAvailable } from "./mail";
 import { contractDeliveries, contractSignatures } from "./schema";
+import { ContractSigning } from "./signing";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 beforeAll(async () => {
@@ -483,5 +487,166 @@ describe("전자계약 카카오톡 알림톡 (D5~D8, 시험용)", () => {
       .from(contractDeliveries)
       .where(and(eq(contractDeliveries.documentId, id), eq(contractDeliveries.channel, "kakao")));
     expect(rows.every((r) => r.status === "failed")).toBe(true);
+  });
+
+  it("직원이 입력한 카카오톡 번호를 인사기록(basic.phone)과 대조하고, 불일치하면 카톡 발송을 보류했다가 일치 수정 후 재발송한다", async () => {
+    const c = await setupSigning(t.db);
+    await subscribeForTest(t.db, c.tenantId, ["hris"]);
+    const cardKeys: RecordKeys = {
+      active: "card_v1",
+      keys: new Map([["card_v1", randomBytes(32)]]),
+    };
+    const cards = new RecordCards(() => cardKeys);
+    const signing = new ContractSigning(() => c.contractKeys, c.factor, cards);
+    await c.as("admin", (tx) =>
+      cards.configure(tx, 0, Object.fromEntries(FIELD_KEYS.map((k) => [k, true]))),
+    );
+    await c.as("hrAll", (tx) =>
+      cards.save(
+        tx,
+        c.people.a1,
+        "basic",
+        0,
+        [{ phone: "010-1111-2222", personalEmail: "card-personal@synthetic.test" }],
+        "인사기록 등록",
+      ),
+    );
+
+    const exec = await c.open("exec");
+    const { code } = await c.enroll(exec);
+    const member = await c.open("a1");
+    const id = await c.requested();
+    // 0) 회사 서명 전(직원 차례 아님)에는 checkEmployeePhone·employeePersonalEmail을 거부한다.
+    await expect(
+      c.as("a1", (tx) => signing.checkEmployeePhone(tx, id, "010-1111-2222")),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(c.as("a1", (tx) => signing.employeePersonalEmail(tx, id))).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    c.advance(30);
+    await exec.run((tx, s) =>
+      signing.sign(tx, s, c.input(id, { signature: DRAWN, code: code() }), c.client),
+    );
+
+    // 1) 서명 차례 번호 대조·개인 이메일 조회: 일치·불일치 판정, 키 오류 시 unverified, 회사 서명자·타 직원·HR은 거부
+    expect(await c.as("a1", (tx) => signing.checkEmployeePhone(tx, id, "010-1111-2222"))).toEqual({
+      match: "matched",
+    });
+    expect(await c.as("a1", (tx) => signing.checkEmployeePhone(tx, id, "010-9999-8888"))).toEqual({
+      match: "mismatch",
+    });
+    expect(await c.as("a1", (tx) => signing.employeePersonalEmail(tx, id))).toEqual({
+      email: "card-personal@synthetic.test",
+    });
+    const brokenCards = new RecordCards(() => ({
+      active: "broken",
+      keys: new Map([["broken", randomBytes(32)]]),
+    }));
+    const brokenSigning = new ContractSigning(() => c.contractKeys, c.factor, brokenCards);
+    expect(
+      await c.as("a1", (tx) => brokenSigning.checkEmployeePhone(tx, id, "010-1111-2222")),
+    ).toEqual({ match: "unverified" });
+    for (const actor of ["exec", "m2", "hrAll"] as const)
+      await expect(
+        c.as(actor, (tx) => signing.checkEmployeePhone(tx, id, "010-1111-2222")),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    // 2) 불일치 번호로 그대로 서명: 계약은 완료되고 완료본 메일은 정상 발송되나 카카오톡 자동 발송은 보류된다.
+    const signed = await member.run((tx, s) =>
+      signing.sign(
+        tx,
+        s,
+        c.input(id, { deliverTo: "private@synthetic.test", kakaoPhone: "010-9999-8888" }),
+        c.client,
+      ),
+    );
+    expect(signed).toEqual({ id, completed: true });
+    // 완료 후에는 더 이상 checkEmployeePhone을 부를 수 없다.
+    await expect(
+      c.as("a1", (tx) => signing.checkEmployeePhone(tx, id, "010-1111-2222")),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    const emails: TransactionalEmail[] = [];
+    const kakaos: KakaoMessage[] = [];
+    const send = (user: Parameters<typeof c.as>[0], resend = false, useCards = cards) =>
+      notifyContract((fn) => c.as(user, fn), id, {
+        resend,
+        keys: () => c.contractKeys,
+        cards: useCards,
+        sender: async (m) => {
+          emails.push(m);
+          return "mocked";
+        },
+        kakaoSender: async (m) => {
+          kakaos.push(m);
+          return { status: "mocked", fallbackSms: false };
+        },
+      });
+    expect(await send("a1")).toBe("mocked");
+    expect(emails.map((e) => e.to)).toEqual([c.email("exec"), "private@synthetic.test"]);
+    expect(kakaos).toHaveLength(0);
+
+    // HR은 불일치 기록을 확인하고, 회사 서명자·감사 로그에는 번호와 불일치 정보가 노출되지 않는다.
+    const rounds = await c.as("hrAll", (tx) => signing.rounds(tx, id));
+    expect(rounds[0].signatures.find((s) => s.party === "employee")).toMatchObject({
+      kakaoPhone: "01099998888",
+      kakaoPhoneCheck: "mismatch",
+    });
+    const companyView = await c.as("exec", (tx) => signing.get(tx, id));
+    expect(JSON.stringify(companyView)).not.toMatch(/99998888|mismatch|kakaoPhone/);
+    const logs = await t.db.select().from(auditLogs).where(eq(auditLogs.targetId, id));
+    expect(JSON.stringify(logs)).not.toMatch(/99998888|11112222|mismatch/);
+
+    // 3) 인사기록이 불일치이거나 키 오류·항목 꺼짐 상태여도 재발송 시 카카오톡은 계속 보류된다(fail-closed).
+    await t.db.execute(
+      sql`update econtract_deliveries set attempted_at = attempted_at - interval '2 minutes'`,
+    );
+    emails.length = 0;
+    kakaos.length = 0;
+    expect(await send("hrAll", true)).toBe("mocked");
+    expect(kakaos).toHaveLength(0);
+
+    await c.as("admin", (tx) => cards.configure(tx, 1, { "basic.phone": false }));
+    await t.db.execute(
+      sql`update econtract_deliveries set attempted_at = attempted_at - interval '2 minutes'`,
+    );
+    emails.length = 0;
+    kakaos.length = 0;
+    expect(await send("hrAll", true)).toBe("mocked");
+    expect(kakaos).toHaveLength(0);
+
+    await c.as("admin", (tx) => cards.configure(tx, 2, { "basic.phone": true }));
+    // 키 오류로 복호화가 실패해도 fail-closed로 보류를 유지한다.
+    await t.db.execute(
+      sql`update econtract_deliveries set attempted_at = attempted_at - interval '2 minutes'`,
+    );
+    emails.length = 0;
+    kakaos.length = 0;
+    expect(await send("hrAll", true, brokenCards)).toBe("mocked");
+    expect(kakaos).toHaveLength(0);
+
+    // 4) HR이 직원과 개별 확인 후 인사기록 휴대폰 번호를 일치하게 수정하고 재발송하면 보류됐던 카톡만 전송된다.
+    const card = await c.as("hrAll", (tx) => cards.card(tx, c.people.a1, "basic"));
+    const rowId = card.sections.find((s) => s.section === "basic")?.rows[0].id;
+    await c.as("hrAll", (tx) =>
+      cards.save(
+        tx,
+        c.people.a1,
+        "basic",
+        1,
+        [{ id: rowId, phone: "010-9999-8888" }],
+        "번호 변경 확인",
+      ),
+    );
+    await t.db.execute(
+      sql`update econtract_deliveries set attempted_at = attempted_at - interval '2 minutes'`,
+    );
+    emails.length = 0;
+    kakaos.length = 0;
+    expect(await send("hrAll", true)).toBe("mocked");
+    expect(emails).toHaveLength(0);
+    expect(kakaos).toHaveLength(1);
+    expect(kakaos[0]).toMatchObject({ to: "01099998888", kind: "completed" });
   });
 });

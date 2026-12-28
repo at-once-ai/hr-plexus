@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { editable, recordCards, SECTIONS, sectionOf } from "@/modules/hris";
+import { editable, recordCards, SECTIONS, sectionNeedsReveal, sectionOf } from "@/modules/hris";
 import { STATUS_LABELS } from "../../../hr/options";
 import { CardEditor } from "../../editor";
 import { cardView, UNAVAILABLE } from "../../view";
@@ -38,10 +38,11 @@ export default async function CardPage({
             ([f]) => data.settings.enabled[`${block.section}.${f}`],
           );
           if (!fields.length) return null;
-          const sensitive = block.section === "family" || block.section === "bank";
+          const sensitive = sectionNeedsReveal(block.section, data.settings.enabled);
+          const requestable = block.section === "family" || block.section === "bank";
           const canRequest =
             data.own &&
-            sensitive &&
+            requestable &&
             block.revealed &&
             editable(data.settings.enabled, block.section);
           return (

@@ -14,6 +14,7 @@ import {
   areaOf,
   BASE,
   bodyChanges,
+  compareKakaoPhone,
   counterpart,
   EXPIRY_ACTION_NAMES,
   expiryUrgency,
@@ -22,11 +23,13 @@ import {
   externalListName,
   FIXED_TERM_NOTICE,
   isEditable,
+  isKakaoPhoneHeld,
   isWaiting,
   personLabel,
   REOPENABLE,
   showPhone,
 } from "@/modules/econtract/client";
+import { recordCards } from "@/modules/hris";
 import { formatAt, loadShell } from "../../shell";
 import { DraftActions, RecallAction } from "../[id]/actions";
 import { Deliveries } from "../[id]/deliveries";
@@ -59,17 +62,29 @@ export async function ContractView({
     return null;
   }
   const base = BASE[area];
-  const { data, error } = await contractView(shell.session, async (tx) => ({
-    ...(await new ContractDrafts().get(tx, id)),
-    today: await todayOf(tx),
-    rounds: await new ContractSigning().rounds(tx, id),
-    factor: await new SecondFactor().state(tx, shell.session),
-    document: await new ContractDocuments().info(tx, id),
-    link: await contractViews.link(tx, id),
-    history: await new ContractDocuments().history(tx, id),
-    expiryHistory: await contractExpiry.history(tx, id),
-    at: await companyTime(tx),
-  }));
+  const { data, error } = await contractView(shell.session, async (tx) => {
+    const draft = await new ContractDrafts().get(tx, id);
+    const rounds = await new ContractSigning().rounds(tx, id);
+    const currentRound = rounds.find((r) => r.revision === draft.currentRevision);
+    const empSign = currentRound?.signatures.find((s) => s.party === "employee");
+    // 직원 카카오톡 번호가 실제로 적혀 있을 때만 인사기록 대조 조회를 수행한다(불필요한 타인 복호화 방지).
+    const hrisPhoneLookup =
+      !draft.snapshot.external && draft.employeeId && empSign?.kakaoPhone
+        ? await recordCards.contactFor(tx, draft.employeeId, ["phone"])
+        : null;
+    return {
+      ...draft,
+      hrisPhoneLookup,
+      today: await todayOf(tx),
+      rounds,
+      factor: await new SecondFactor().state(tx, shell.session),
+      document: await new ContractDocuments().info(tx, id),
+      link: await contractViews.link(tx, id),
+      history: await new ContractDocuments().history(tx, id),
+      expiryHistory: await contractExpiry.history(tx, id),
+      at: await companyTime(tx),
+    };
+  });
   if (!data)
     return (
       <p className="alert danger">
@@ -105,6 +120,40 @@ export async function ContractView({
   };
   const employeeSign = current?.signatures.find((s) => s.party === "employee");
   const employeeInactive = Boolean(!external && data.document?.reasonRequired);
+  const livePhoneCheck =
+    !external && employeeSign?.kakaoPhone
+      ? data.hrisPhoneLookup?.status === "error"
+        ? "unverified"
+        : data.hrisPhoneLookup?.status === "ok"
+          ? compareKakaoPhone(employeeSign.kakaoPhone, data.hrisPhoneLookup.phone)
+          : "unregistered"
+      : null;
+  const kakaoPhoneHeld = Boolean(
+    livePhoneCheck && isKakaoPhoneHeld(employeeSign?.kakaoPhoneCheck, livePhoneCheck),
+  );
+  const kakaoDelivered = data.history.deliveries.some(
+    (d) =>
+      d.kind === "completed" &&
+      d.party === "employee" &&
+      d.channel === "kakao" &&
+      (d.status === "sent" || d.status === "mocked"),
+  );
+  const kakaoPhoneResolved = Boolean(
+    !employeeInactive &&
+      !kakaoDelivered &&
+      (employeeSign?.kakaoPhoneCheck === "mismatch" ||
+        employeeSign?.kakaoPhoneCheck === "unverified") &&
+      livePhoneCheck === "matched",
+  );
+  const phoneDisplayStatus = livePhoneCheck
+    ? kakaoPhoneHeld
+      ? livePhoneCheck === "mismatch"
+        ? "mismatch"
+        : livePhoneCheck === "unverified" || employeeSign?.kakaoPhoneCheck === "unverified"
+          ? "unverified"
+          : "mismatch"
+      : livePhoneCheck
+    : undefined;
   const completedRecipients =
     data.status === "completed"
       ? [
@@ -122,7 +171,13 @@ export async function ContractView({
               ? [
                   employeeInactive
                     ? "직원 (카카오톡): 계정 중지·퇴사로 발송 안 함"
-                    : `직원 (카카오톡): ${showPhone(employeeSign.kakaoPhone)}`,
+                    : kakaoPhoneHeld
+                      ? `직원 (카카오톡): ${showPhone(employeeSign.kakaoPhone)} (${
+                          phoneDisplayStatus === "unverified"
+                            ? "인사기록 번호 대조 불가"
+                            : "인사기록 번호 불일치"
+                        } · 발송 보류 · 개별 확인 필요)`
+                      : `직원 (카카오톡): ${showPhone(employeeSign.kakaoPhone)}`,
                 ]
               : []),
         ]
@@ -142,6 +197,31 @@ export async function ContractView({
       {data.status === "completed" && (
         <p className="alert success">
           <strong>두 사람이 모두 서명했습니다.</strong> 완료된 계약은 고치거나 취소할 수 없습니다.
+        </p>
+      )}
+      {kakaoPhoneHeld && employeeSign?.kakaoPhone && (
+        <p className="alert danger" role="alert">
+          <strong>
+            {phoneDisplayStatus === "unverified"
+              ? "인사기록 번호 대조 불가 · 개별 확인 필요:"
+              : "인사기록 번호 불일치 · 개별 확인 필요:"}
+          </strong>{" "}
+          {phoneDisplayStatus === "unverified"
+            ? `저장된 인사기록카드의 휴대폰 번호를 읽을 수 없어 직원이 적은 카카오톡 번호(${showPhone(employeeSign.kakaoPhone)})를 대조하지 못했습니다. 키 설정과 번호를 개별 확인한 뒤 안내하세요.`
+            : `직원이 적은 카카오톡 번호(${showPhone(employeeSign.kakaoPhone)})가 인사기록카드 휴대폰 번호와 다릅니다. 오타나 번호 변경 여부를 직원에게 개별 확인한 뒤 안내하세요.`}{" "}
+          확인 전에는 카카오톡 알림톡을 자동으로 보내지 않습니다(완료본 메일은 정상 발송).
+          {data.employeeId && shell.modules.includes("hris") && (
+            <>
+              {" "}
+              <a href={`/hris/cards/${data.employeeId}`}>인사기록카드 확인</a>
+            </>
+          )}
+        </p>
+      )}
+      {kakaoPhoneResolved && (
+        <p className="alert success">
+          서명 당시 인사기록 번호와 달랐으나 현재 인사기록과 일치합니다. 필요하면 아래 ‘다시
+          보내기’로 보류된 카카오톡 완료 안내를 보낼 수 있습니다.
         </p>
       )}
       {data.status === "completed" && expiresOn && daysLeft !== null && (
@@ -285,6 +365,7 @@ export async function ContractView({
         status={data.status}
         timezone={shell.timezone}
         external={outside}
+        kakaoPhoneStatus={phoneDisplayStatus}
       />
       {external && (
         <ExternalPanel

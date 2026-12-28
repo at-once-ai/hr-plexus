@@ -71,10 +71,27 @@ export function CardEditor({
                         ? "date"
                         : ["fromMonth", "toMonth"].includes(field)
                           ? "month"
-                          : "text"
+                          : field === "phone"
+                            ? "tel"
+                            : field === "personalEmail"
+                              ? "email"
+                              : "text"
+                    }
+                    placeholder={
+                      field === "phone"
+                        ? "010-1234-5678"
+                        : field === "emergencyContact"
+                          ? "이름(관계) 010-0000-0000"
+                          : undefined
                     }
                     value={row[field] ?? ""}
-                    maxLength={field === "duty" ? 200 : 100}
+                    maxLength={
+                      field === "personalEmail"
+                        ? 254
+                        : field === "duty" || field === "address"
+                          ? 200
+                          : 100
+                    }
                     autoComplete="off"
                     onChange={(e) => change(e.target.value)}
                   />
@@ -105,9 +122,8 @@ export function CardEditor({
         <textarea name="reason" required maxLength={2000} autoComplete="off" />
       </label>
       <p className="hint">
-        주민등록번호·주소·전화·건강 정보 등 수집 대상이 아닌 정보는 이름이나 사유에 입력하지 마세요.
-        행 제거는 현재 표시에서만 제외하며 이전 이력은 보존됩니다. 비워 둔 입력은 해당 값을
-        지웁니다.
+        주민등록번호·건강 정보 등 수집 대상이 아닌 정보는 이름이나 사유에 입력하지 마세요. 행 제거는
+        현재 표시에서만 제외하며 이전 이력은 보존됩니다. 비워 둔 입력은 해당 값을 지웁니다.
       </p>
     </ActionForm>
   );
