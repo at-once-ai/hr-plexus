@@ -393,6 +393,13 @@
       "when": 1798568400000,
       "tag": "0055_support_announcements",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1798654800000,
+      "tag": "0056_rds_rls_compat",
+      "breakpoints": true
     }
   ]
 }

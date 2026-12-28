@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { checkProdEnv } from "./prod-preflight";
+import type { AppDbHandle } from "@/db/client";
+import { checkProdDb, checkProdEnv } from "./prod-preflight";
 
 const b64Key = (byte: number) => Buffer.alloc(32, byte).toString("base64");
 
@@ -94,5 +95,143 @@ describe("1-10 운영 사전 점검 checkProdEnv(O3)", () => {
     expect(checkProdEnv(devMockModes).find((i) => i.name.includes("본인인증·카카오톡"))?.ok).toBe(
       false,
     );
+  });
+});
+
+function healthyRoles() {
+  return [
+    "app_user",
+    "operator_auth",
+    "operator_tenant_reader",
+    "operator_tenant_metrics_owner",
+    "operator_subscription_reader",
+    "operator_credit_reader",
+    "operator_archive_check_owner",
+  ].map((rolname) => ({
+    rolname,
+    rolsuper: false,
+    rolbypassrls: false,
+    rolcanlogin: false,
+    rolcreatedb: false,
+    rolcreaterole: false,
+    rolinherit: rolname === "app_user" || rolname === "operator_auth",
+    rolreplication: false,
+    is_member_of_any: false,
+    has_inherit_grant: false,
+    has_set_grant: false,
+    has_unprivileged_admin_grant: false,
+    can_temp: false,
+  }));
+}
+
+function mockPostgresHandle(overrides: {
+  appliedMigrations?: number;
+  roles?: ReturnType<typeof healthyRoles>;
+  rlsIntegrity?: { public_policies: number; row_security_fns: number; archive_gap_tables: number };
+  denyAnnouncements?: boolean;
+  denyOperatorTenants?: boolean;
+}): AppDbHandle {
+  const responses = [
+    { rows: [{ num: 180000 }] },
+    { rows: [{ count: overrides.appliedMigrations ?? 999 }] },
+    { rows: [{ allowed: false }] },
+    { rows: overrides.roles ?? healthyRoles() },
+    {
+      rows: [
+        overrides.rlsIntegrity ?? {
+          public_policies: 0,
+          row_security_fns: 0,
+          archive_gap_tables: 0,
+        },
+      ],
+    },
+  ];
+  let idx = 0;
+  const db = {
+    execute: async () => responses[idx++] ?? { rows: [] },
+  };
+  const pool = {
+    connect: async () => ({
+      query: async (text: string) => {
+        if (text.includes("operator_announcements") && overrides.denyAnnouncements !== false) {
+          const err = new Error("permission denied") as Error & { code?: string };
+          err.code = "42501";
+          throw err;
+        }
+        if (text.includes("public.tenants") && overrides.denyOperatorTenants !== false) {
+          const err = new Error("permission denied") as Error & { code?: string };
+          err.code = "42501";
+          throw err;
+        }
+        return { rows: [] };
+      },
+      release: () => {},
+    }),
+  };
+  return {
+    kind: "postgres",
+    db: db as unknown as AppDbHandle["db"],
+    pool: pool as unknown as Extract<AppDbHandle, { kind: "postgres" }>["pool"],
+    close: async () => {},
+  };
+}
+
+describe("1-10 운영 DB 사전 점검 checkProdDb(RDS 호환·최소 권한)", () => {
+  it("정상 RDS 최소 권한·RLS 무결성·양방향 42501 격리 상태면 6개 항목 모두 통과한다", async () => {
+    const items = await checkProdDb(mockPostgresHandle({}));
+    expect(items).toHaveLength(6);
+    expect(items.every((item) => item.ok)).toBe(true);
+  });
+
+  it("BYPASSRLS·INHERIT 부여·비권한 ADMIN·PUBLIC RLS 정책·보관 검사 누락·양방향 격리 누락을 각각 실패로 검출한다", async () => {
+    const withBypass = healthyRoles();
+    withBypass[2].rolbypassrls = true;
+    expect(
+      (await checkProdDb(mockPostgresHandle({ roles: withBypass }))).find((i) =>
+        i.name.includes("7종"),
+      )?.ok,
+    ).toBe(false);
+
+    const withInheritGrant = healthyRoles();
+    withInheritGrant[0].has_inherit_grant = true;
+    expect(
+      (await checkProdDb(mockPostgresHandle({ roles: withInheritGrant }))).find((i) =>
+        i.name.includes("7종"),
+      )?.ok,
+    ).toBe(false);
+
+    const withUnprivAdmin = healthyRoles();
+    withUnprivAdmin[6].has_unprivileged_admin_grant = true;
+    expect(
+      (await checkProdDb(mockPostgresHandle({ roles: withUnprivAdmin }))).find((i) =>
+        i.name.includes("7종"),
+      )?.ok,
+    ).toBe(false);
+
+    expect(
+      (
+        await checkProdDb(
+          mockPostgresHandle({
+            rlsIntegrity: { public_policies: 1, row_security_fns: 0, archive_gap_tables: 0 },
+          }),
+        )
+      ).find((i) => i.name.includes("RLS 정책"))?.ok,
+    ).toBe(false);
+
+    expect(
+      (
+        await checkProdDb(
+          mockPostgresHandle({
+            rlsIntegrity: { public_policies: 0, row_security_fns: 0, archive_gap_tables: 1 },
+          }),
+        )
+      ).find((i) => i.name.includes("RLS 정책"))?.ok,
+    ).toBe(false);
+
+    expect(
+      (await checkProdDb(mockPostgresHandle({ denyOperatorTenants: false }))).find((i) =>
+        i.name.includes("양방향 표 격리"),
+      )?.ok,
+    ).toBe(false);
   });
 });

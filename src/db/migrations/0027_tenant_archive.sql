@@ -3,17 +3,24 @@ ALTER TABLE tenants
 --> statement-breakpoint
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'operator_archive_check_owner') THEN
-    CREATE ROLE operator_archive_check_owner NOLOGIN BYPASSRLS;
+    CREATE ROLE operator_archive_check_owner NOLOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
   END IF;
 END $$;
 --> statement-breakpoint
 ALTER ROLE operator_archive_check_owner
-  NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOLOGIN NOREPLICATION BYPASSRLS;
+  NOCREATEDB NOCREATEROLE NOINHERIT NOLOGIN;
 --> statement-breakpoint
-DO $$ DECLARE owner_oid oid; BEGIN
-  SELECT oid INTO owner_oid FROM pg_roles WHERE rolname = 'operator_archive_check_owner';
-  IF EXISTS (SELECT 1 FROM pg_auth_members WHERE roleid = owner_oid OR member = owner_oid) THEN
-    RAISE EXCEPTION 'operator_archive_check_owner must not have role memberships';
+DO $$ DECLARE r record; BEGIN
+  SELECT oid, rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolcanlogin, rolreplication, rolbypassrls
+    INTO r FROM pg_roles WHERE rolname = 'operator_archive_check_owner';
+  IF r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolinherit OR r.rolcanlogin OR r.rolreplication OR r.rolbypassrls THEN
+    RAISE EXCEPTION 'operator_archive_check_owner must not have elevated role attributes';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_auth_members
+    WHERE member = r.oid OR (roleid = r.oid AND (inherit_option OR set_option))
+  ) THEN
+    RAISE EXCEPTION 'operator_archive_check_owner must not have active role memberships';
   END IF;
 END $$;
 --> statement-breakpoint
@@ -29,23 +36,32 @@ GRANT USAGE, CREATE ON SCHEMA public TO operator_archive_check_owner;
 --> statement-breakpoint
 DO $$ DECLARE r record; BEGIN
   FOR r IN
-    SELECT n.nspname, c.relname
+    SELECT n.nspname, c.relname, c.relrowsecurity
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
       AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid
         AND a.attname = 'tenant_id' AND NOT a.attisdropped)
   LOOP
     EXECUTE format('GRANT SELECT (tenant_id) ON %I.%I TO operator_archive_check_owner', r.nspname, r.relname);
+    IF r.relrowsecurity AND NOT EXISTS (
+      SELECT 1 FROM pg_policies
+      WHERE schemaname = r.nspname AND tablename = r.relname AND policyname = 'operator_archive_check_select'
+    ) THEN
+      EXECUTE format(
+        'CREATE POLICY operator_archive_check_select ON %I.%I FOR SELECT TO operator_archive_check_owner USING (true)',
+        r.nspname, r.relname
+      );
+    END IF;
   END LOOP;
 END $$;
 --> statement-breakpoint
 CREATE FUNCTION operator_tenant_has_nonbootstrap_rows(p_tenant uuid)
 RETURNS boolean
 LANGUAGE plpgsql STABLE SECURITY DEFINER
-SET search_path = pg_catalog, public, pg_temp SET row_security = off AS $$
+SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE r record; found_rows boolean;
 BEGIN
-  IF p_tenant IS DISTINCT FROM public.app_tenant_id() THEN
+  IF p_tenant IS NULL OR p_tenant IS DISTINCT FROM public.app_tenant_id() THEN
     RAISE EXCEPTION 'tenant context mismatch' USING ERRCODE = '42501';
   END IF;
   FOR r IN
@@ -67,7 +83,19 @@ BEGIN
   RETURN false;
 END $$;
 --> statement-breakpoint
+DO $$ BEGIN
+  IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    EXECUTE format('GRANT operator_archive_check_owner TO %I WITH SET TRUE, INHERIT FALSE', current_user);
+  END IF;
+END $$;
+--> statement-breakpoint
 ALTER FUNCTION operator_tenant_has_nonbootstrap_rows(uuid) OWNER TO operator_archive_check_owner;
+--> statement-breakpoint
+DO $$ BEGIN
+  IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    EXECUTE format('REVOKE SET OPTION FOR operator_archive_check_owner FROM %I', current_user);
+  END IF;
+END $$;
 --> statement-breakpoint
 REVOKE CREATE ON SCHEMA public FROM operator_archive_check_owner;
 --> statement-breakpoint
@@ -81,6 +109,12 @@ GRANT SELECT (archived_at) ON tenants TO operator_subscription_reader, operator_
 --> statement-breakpoint
 GRANT CREATE ON SCHEMA public TO operator_tenant_reader;
 --> statement-breakpoint
+DO $$ BEGIN
+  IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    EXECUTE format('GRANT operator_tenant_reader TO %I WITH INHERIT TRUE, SET TRUE', current_user);
+  END IF;
+END $$;
+--> statement-breakpoint
 CREATE OR REPLACE FUNCTION operator_list_tenants(
   p_search text, p_status text, p_offset integer, p_limit integer
 ) RETURNS TABLE (
@@ -88,7 +122,7 @@ CREATE OR REPLACE FUNCTION operator_list_tenants(
   status text, modules text[], total_count bigint
 )
 LANGUAGE plpgsql STABLE SECURITY DEFINER
-SET search_path = pg_catalog, public, pg_temp SET row_security = off AS $$
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   IF p_search IS NULL OR char_length(p_search) > 100
     OR p_status IS NULL OR p_status NOT IN ('all', 'active', 'scheduled', 'inactive', 'preparing', 'archived')
@@ -133,6 +167,13 @@ END $$;
 --> statement-breakpoint
 ALTER FUNCTION operator_list_tenants(text, text, integer, integer) OWNER TO operator_tenant_reader;
 --> statement-breakpoint
+DO $$ BEGIN
+  IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    EXECUTE format('REVOKE INHERIT OPTION FOR operator_tenant_reader FROM %I', current_user);
+    EXECUTE format('REVOKE SET OPTION FOR operator_tenant_reader FROM %I', current_user);
+  END IF;
+END $$;
+--> statement-breakpoint
 REVOKE CREATE ON SCHEMA public FROM operator_tenant_reader;
 --> statement-breakpoint
 CREATE OR REPLACE FUNCTION app_actor_ok() RETURNS boolean
@@ -158,6 +199,13 @@ $$;
 --> statement-breakpoint
 GRANT CREATE ON SCHEMA public TO operator_subscription_reader, operator_credit_reader;
 --> statement-breakpoint
+DO $$ BEGIN
+  IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    EXECUTE format('GRANT operator_subscription_reader TO %I WITH INHERIT TRUE, SET TRUE', current_user);
+    EXECUTE format('GRANT operator_credit_reader TO %I WITH INHERIT TRUE, SET TRUE', current_user);
+  END IF;
+END $$;
+--> statement-breakpoint
 CREATE OR REPLACE FUNCTION operator_tenant_subscriptions(p_tenant uuid)
 RETURNS TABLE(subscription_id uuid, module module_kind, start_date date, end_date date, version integer)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -172,7 +220,7 @@ ALTER FUNCTION operator_tenant_subscriptions(uuid) OWNER TO operator_subscriptio
 --> statement-breakpoint
 CREATE OR REPLACE FUNCTION operator_tenant_credit_months(p_tenant uuid)
 RETURNS TABLE(billing_month date, module module_kind, used bigint, corrected bigint, total bigint)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp SET row_security = off AS $$
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT c.billing_month, c.module,
     coalesce(sum(c.credits) FILTER (WHERE c.kind = 'use'), 0)::bigint,
     coalesce(sum(c.credits) FILTER (WHERE c.kind = 'correction'), 0)::bigint,
@@ -189,7 +237,7 @@ CREATE OR REPLACE FUNCTION operator_tenant_credit_entries(p_tenant uuid, p_month
 RETURNS TABLE(entry_id uuid, kind credit_entry_kind, module module_kind, feature text,
   credits integer, remaining_credits integer, billing_month date, occurred_at timestamptz,
   corrects_id uuid, total_count bigint)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp SET row_security = off AS $$
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
   WITH filtered AS (
     SELECT c.id, c.kind, c.module, c.credits, c.billing_month, c.occurred_at, c.corrects_id
     FROM credit_usages c JOIN tenants t ON t.id = c.tenant_id
@@ -212,5 +260,14 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
 $$;
 --> statement-breakpoint
 ALTER FUNCTION operator_tenant_credit_entries(uuid, date, integer, integer) OWNER TO operator_credit_reader;
+--> statement-breakpoint
+DO $$ BEGIN
+  IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    EXECUTE format('REVOKE INHERIT OPTION FOR operator_subscription_reader FROM %I', current_user);
+    EXECUTE format('REVOKE SET OPTION FOR operator_subscription_reader FROM %I', current_user);
+    EXECUTE format('REVOKE INHERIT OPTION FOR operator_credit_reader FROM %I', current_user);
+    EXECUTE format('REVOKE SET OPTION FOR operator_credit_reader FROM %I', current_user);
+  END IF;
+END $$;
 --> statement-breakpoint
 REVOKE CREATE ON SCHEMA public FROM operator_subscription_reader, operator_credit_reader;

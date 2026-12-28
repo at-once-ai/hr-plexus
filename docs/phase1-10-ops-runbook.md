@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 기준 PRD | `PRD v1.30.89` (11.1, 13장 미결 5, 14.1, 14.4-13, 14.7 1-10) |
+| 기준 PRD | `PRD v1.30.90` (11.1, 13장 미결 5, 14.1, 14.4-13, 14.7 1-10) |
 | 기준 클라우드 | **AWS 서울 리전(`ap-northeast-2`)** — PostgreSQL 18 + 컨테이너(App Runner 또는 ECS Fargate + ALB HTTPS) + Amazon SES(`ap-northeast-2`) + AWS Secrets Manager |
 | 이식성 | 앱 코드·`Dockerfile`·`DATABASE_URL` 연결은 클라우드 중립 표준 PostgreSQL 18 규격이므로 네이버클라우드(Cloud DB for PostgreSQL + VPC) 등 타 클라우드로 동일하게 배포 가능 |
 | 주의 | 실제 유료 AWS 계정 생성·프로비저닝·실발송(SES/LLM/카카오톡/본인인증)은 별도 승인 후 진행(O6) |
@@ -30,12 +30,10 @@
    - 스토리지 암호화(KMS) · 자동 일일 스냅샷 + WAL 시점 복구(PITR)
 ```
 
-> **중요 — Amazon RDS for PostgreSQL 18 프로비저닝 전 필수 호환성 점검 (O6 선행 게이트):**  
-> 기존 마이그레이션(`0020`, `0021`, `0022`, `0026`, `0027`)은 `CREATE/ALTER ROLE ... NOREPLICATION BYPASSRLS` 구문과 `pg_auth_members` 0건 검사를 포함한다.  
-> Amazon RDS의 `rds_superuser`는 진정한 `SUPERUSER`가 아니므로 `BYPASSRLS` 부여가 거부될 수 있고, PostgreSQL 16+ `CREATEROLE`은 역할 생성자에게 `pg_auth_members`의 ADMIN 멤버십을 자동 부여한다(PostgreSQL/AWS RDS 공식 제약 기준, 실제 RDS 실행은 O6 원칙상 미실행).  
-> **실제 AWS 프로비저닝 전 아래 둘 중 하나를 선택·검증해야 한다:**
-> 1. **Amazon RDS 선택 시:** 선행 소형 마이그레이션으로 `BYPASSRLS` 대신 명시적 RLS 정책을 적용하고 `pg_auth_members` 점검을 비관리자 멤버십 기준으로 조정한 뒤, 스테이징 RDS에서 `db:migrate` + `prod:preflight` + `db:backup:verify`를 1회 실측한다.
-> 2. **자체 관리형 PostgreSQL 18 선택 시:** AWS EC2(프라이빗 서브넷, 서울 리전) + EBS 암호화 + 자동 스냅샷/WAL 아카이빙(pgBackRest 등) 구성 시 현재 마이그레이션(`0000`~`0055`)을 수정 없이 그대로 적용할 수 있다.
+> **Amazon RDS for PostgreSQL 18 비슈퍼유저 호환성 (`0056_rds_rls_compat.sql` 반영 완료):**  
+> `0020`, `0021`, `0022`, `0024`, `0025`, `0026`, `0027`, `0030`의 `BYPASSRLS`·`SET row_security = off`·슈퍼유저 전용 역할 속성을 제거하고 명시적 최소 권한 RLS 정책(`TO app_user` 한정 + 운영사 조회 역할 5종별 허용 표 `FOR SELECT` 정책)과 `pg_auth_members` 활성/비권한 멤버십 차단으로 정비했다.  
+> 실제 PostgreSQL 18에서 Amazon RDS `rds_superuser`와 동등한 비슈퍼유저(`NOSUPERUSER NOBYPASSRLS CREATEROLE`) 마스터 계정으로 `0000`~`0056` 전체 마이그레이션 최초 적용·`0055`→`0056` 업그레이드 및 최소 권한 런타임 계정(`hr_app_runtime`)의 핵심 앱 경로(`login`·`getSession`·`consumeEmailToken`·`ContractExternal`·`verifyCertificate`·`withTenantSystemSession`·운영사 함수 7종·보관 검사)와 `prod:preflight`를 자동 회귀(`scripts/rds-compat-postgres-cases.mts`)로 검증한다.  
+> 실제 AWS 계정·RDS 프로비저닝 승인(O6) 후에는 스테이징 RDS에서 `db:migrate` + `prod:preflight` + `db:backup:verify`를 1회 실측하고 운영으로 전환한다.
 
 ---
 
@@ -43,16 +41,33 @@
 
 ### 2.1 DB 역할·권한 초기화 확인
 1. PostgreSQL 18 인스턴스(UTF-8, `ap-northeast-2`)를 생성하고 퍼블릭 액세스를 차단한다.
-2. 앱 연결 계정은 마이그레이션(`0000`~`0055`)이 생성하는 런타임 DB 역할 **`app_user`**와 **`operator_auth`**로 트랜잭션마다 `SET LOCAL ROLE` 전환할 수 있어야 한다. (`operator_archive_check_owner` 등 내부 `SECURITY DEFINER` 함수 소유자 역할은 `0027` 규칙상 모든 멤버십이 금지되므로 `SET LOCAL ROLE` 대상이 아니다.)
-3. 운영 CLI 전용 이미지(`docker build --target cli`)로 마이그레이션 적용:
+2. 운영 CLI 전용 이미지(`docker build --target cli`)로 마이그레이션 적용(마스터/마이그레이션 전용 계정 사용):
    ```bash
    NODE_ENV=production DATABASE_URL="postgresql://..." DATABASE_SSL_MODE=verify-full npm run db:migrate
    ```
+   - **원자성 주의:** 비슈퍼유저 소유권 이전을 위한 일시 `GRANT`/`REVOKE`가 실패 시 즉시 롤백되도록 마이그레이션은 반드시 `npm run db:migrate`(Drizzle 파일 단위 트랜잭션) 또는 `psql --single-transaction`으로만 적용한다.
+3. **권장 — 최소 권한 런타임 로그인 계정 분리 및 `TEMP` 권한 축소:**
+   - 앱 서버(`runner`)는 테이블 소유자(마스터) 대신 별도 비슈퍼·비소유자 로그인 계정(예: `hr_app_runtime`)으로 연결하고, 아래 최소 권한만 부여한다(`INHERIT FALSE` 필수):
+     ```sql
+     CREATE ROLE hr_app_runtime LOGIN PASSWORD '<strong-secret>'
+       NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
+     GRANT USAGE ON SCHEMA public TO hr_app_runtime;
+     GRANT app_user TO hr_app_runtime WITH SET TRUE, INHERIT FALSE;
+     GRANT operator_auth TO hr_app_runtime WITH SET TRUE, INHERIT FALSE;
+     GRANT EXECUTE ON FUNCTION public.app_verify_certificate(text, text, text) TO hr_app_runtime;
+     GRANT USAGE ON SCHEMA drizzle TO hr_app_runtime;
+     GRANT SELECT ON TABLE drizzle.__drizzle_migrations TO hr_app_runtime;
+     ```
+     (`operator_tenant_reader`·`operator_archive_check_owner` 등 운영사 내부 `SECURITY DEFINER` 소유 역할 5종은 활성 멤버십이 금지되므로 절대 부여하지 않으며, `app_user`의 `app_verify_certificate` 차단도 그대로 유지된다.)
+   - 실제 운영 DB에서는 임시 표 가림 공격 표면을 더 줄이기 위해 `app_user`의 `TEMP` 권한을 추가 회수한다(테스트 호환상 기본 마이그레이션에서는 유지):
+     ```sql
+     REVOKE TEMP ON DATABASE <db_name> FROM PUBLIC, app_user;
+     ```
 4. **배포 전 필수 사전 점검 (`prod:preflight`):**
    ```bash
    npm run prod:preflight
    ```
-   - `NODE_ENV=production`, `DATABASE_URL` + TLS(`verify-full`/`require`, 위험 쿼리 파라미터 차단), 5개 도메인 암호화 키 + 프록시/HMAC 키 형식 및 도메인 간 키 미중복, `OPERATOR_ORIGIN`(HTTPS), `mock` 모드 차단, 개발·시험 전용 변수 부재, 마이그레이션 전수 적용, `app_user`의 `public` CREATE 차단, `app_user`/`operator_auth`의 `rolsuper=false`/`rolbypassrls=false`, 역할 전환 및 `operator_announcements` `42501` 차단을 자동 검증한다(비밀값 출력 0).
+   - `NODE_ENV=production`, `DATABASE_URL` + TLS(`verify-full`/`require`, 위험 쿼리 파라미터 차단), 5개 도메인 암호화 키 + 프록시/HMAC 키 형식 및 도메인 간 키 미중복, `OPERATOR_ORIGIN`(HTTPS), `mock` 모드 차단, 개발·시험 전용 변수 부재, 마이그레이션 전수 적용(`0000`~`0056`), `app_user`의 `public` CREATE 차단, DB 내부 역할 7종의 최소 권한·멤버십 검증, `PUBLIC` RLS 정책 0건·`row_security` 재정의 0건·비초기 표 보관 검사 무결성, `app_user`↔`operator_auth` 양방향 `42501` 표 격리를 자동 검증한다(비밀값 출력 0).
 
 ### 2.2 리버스 프록시(ALB/Nginx) 보안 헤더 규칙
 - 클라이언트가 보낸 아래 헤더는 **프록시 입구에서 무조건 제거한 뒤 신뢰 값으로 덮어쓴다:**
@@ -67,7 +82,7 @@
   ```bash
   npm run events:daily
   ```
-- 발령 효력 발생 이벤트 발행·전달과 만료된 증명서 빈도 제한 기록 정리를 수행한다.
+- 발령 효력 발생 이벤트 발행·전달(`tenants` 전 고객사 목록 조회)과 만료된 증명서 빈도 제한 기록(`hr_certificate_rate_limits`) 정리를 수행하므로, 앱 런타임 계정(`hr_app_runtime`)이 아니라 **마이그레이션/배치 전용 DB 계정**으로 실행한다.
 
 ---
 
@@ -80,7 +95,7 @@
 | 보관 기간 | 최소 7일 ~ 권장 35일 | 법정 보관 기간은 11.1·11.2 검토 후 확정 |
 | 복구 목표 | **RPO ≤ 5분 (PITR)** / **RTO ≤ 1시간** | 리허설로 주기적 실측 |
 | 키 분리 보관 | **5개 도메인 AES-GCM 키는 DB 백업과 완전히 분리**해 Secrets Manager/KMS에 보관 | DB 백업만 유출되어도 평문 복호화 불가 |
-| 소유자·역할 보존 | **절대 `--no-owner`를 쓰지 않는다.** 신규 클러스터 복구 시 `pg_dumpall --roles-only`(또는 역할 초기화 스크립트)로 내부 역할을 먼저 복원한 뒤 `pg_restore` 실행 | `SECURITY DEFINER` 함수의 최소 권한 소유자(`operator_tenant_reader` 등)가 슈퍼유저로 승격되는 사고 방지 |
+| 소유자·역할 보존 | **절대 `--no-owner`를 쓰지 않는다.** Amazon RDS는 스냅샷/PITR 복구 시 역할이 함께 복원되며, 논리 복원(`pg_restore`)이 필요할 때는 비슈퍼유저 제약으로 `pg_dumpall --roles-only`(`pg_authid` 접근 불가) 대신 역할 초기화 SQL 또는 `db:migrate` 선적용 후 복원한다(자체 관리형 PG는 `pg_dumpall --roles-only` 사용 가능) | `SECURITY DEFINER` 함수의 최소 권한 소유자(`operator_tenant_reader` 등)가 마스터 계정으로 승격되는 사고 방지 |
 
 ### 3.2 정기 복구 리허설 (분기 1회 이상 권장)
 1. 로컬·스테이징 실제 PostgreSQL 18에서 자동 복구 리허설 스크립트를 실행한다:

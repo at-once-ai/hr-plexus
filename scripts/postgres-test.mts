@@ -59,6 +59,7 @@ import { operatorFirstAdminRacePostgresCases } from "./operator-first-admin-race
 import { operatorPostgresCases } from "./operator-postgres-cases.mjs";
 import { operatorSubscriptionBoundaryPostgresCases } from "./operator-subscription-boundaries-postgres-cases.mjs";
 import { orgDiagramPostgresCases } from "./org-diagram-postgres-cases.mjs";
+import { rdsCompatPostgresCases } from "./rds-compat-postgres-cases.mjs";
 import { supportAnnouncementPostgresCases } from "./support-announcements-postgres-cases.mjs";
 
 async function oneSucceeds(jobs: Promise<unknown>[], reason: RegExp) {
@@ -122,6 +123,7 @@ async function blockedRace(
   return results;
 }
 try {
+  await rdsCompatPostgresCases(pool);
   const postgres = drizzle(pool);
   await migrate(postgres, { migrationsFolder: MIGRATIONS_FOLDER });
   // 두 드라이버의 쿼리·트랜잭션 공통 경로를 실행한다. 앱 기본 연결은 PGlite다.
