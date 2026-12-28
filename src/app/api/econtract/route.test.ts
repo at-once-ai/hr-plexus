@@ -35,6 +35,10 @@ vi.mock("@/modules/econtract", async (importOriginal) => {
       request = record("request");
       renew = record("renew");
     },
+    ContractConsents: class {
+      requestWithdrawal = record("requestWithdrawal");
+      resolveWithdrawal = record("resolveWithdrawal");
+    },
     contractExpiry: {
       end: record("expiryEnd"),
       snooze: record("expirySnooze"),
@@ -201,6 +205,22 @@ test("서명·거절·요청 취소도 정해진 항목만 넘기고 접속 정�
     (await call("expiry-snooze", { id: "x", remindOn: "2027-01-10", note: "보류" })).status,
   ).toBe(200);
   expect(stubs.act).toHaveBeenLastCalledWith("expirySnooze", "x", "2027-01-10", "보류");
+  expect((await call("consent-withdraw-request", { id: "x", note: "철회 메모" })).status).toBe(200);
+  expect(stubs.act).toHaveBeenLastCalledWith("requestWithdrawal", "x", "철회 메모");
+  expect(
+    (
+      await call("consent-withdraw-resolve", {
+        id: "x",
+        resolution: "retained_legal",
+        legalReason: "법령 보관",
+        hrNote: "내부 메모",
+      })
+    ).status,
+  ).toBe(200);
+  expect(stubs.act).toHaveBeenLastCalledWith("resolveWithdrawal", "x", "retained_legal", {
+    legalReason: "법령 보관",
+    hrNote: "내부 메모",
+  });
 });
 
 test("쓰기는 2단계 인증 전에 거부하고, 검색·서명·거절만 예외다", async () => {
@@ -218,6 +238,7 @@ test("쓰기는 2단계 인증 전에 거부하고, 검색·서명·거절만 �
     ["expiry-renew", { id: "x" }],
     ["expiry-end", { id: "x" }],
     ["expiry-snooze", { id: "x", remindOn: "2027-01-10" }],
+    ["consent-withdraw-resolve", { id: "x", resolution: "stopped_deleted" }],
   ] as const) {
     const refused = await call(operation, input);
     expect([refused.status, await refused.json()], operation).toEqual([
@@ -231,6 +252,7 @@ test("쓰기는 2단계 인증 전에 거부하고, 검색·서명·거절만 �
     ["signers", { query: "합성" }],
     ["sign", SIGN],
     ["decline", { ...id, reason: "합성" }],
+    ["consent-withdraw-request", { id: "x", note: null }],
     ["verify", { hash: "0".repeat(64) }],
   ] as const)
     expect((await call(operation, input)).status, operation).toBe(200);
@@ -298,6 +320,9 @@ test("다른 사이트·미인증·비밀번호 변경 대기·잘못된 입력�
     ],
     ["save-template", { id: null, kind: "employment", name: "합성", content: {} }],
     ["stop-template", { id: null, expectedRevision: 1 }],
+    ["consent-withdraw-request", { id: 123, note: "합성" }],
+    ["consent-withdraw-resolve", { id: 123, resolution: "stopped_deleted" }],
+    ["consent-withdraw-request", { id: "x", extra: 1 }],
   ] as const)
     expect((await call(operation, input)).status, operation).toBe(400);
   expect(stubs.act).not.toHaveBeenCalled();

@@ -4,6 +4,7 @@ import type { Party } from "./signature";
 
 export * from "./batch-view";
 export * from "./body";
+export * from "./consent-view";
 export * from "./content";
 export * from "./expiry-view";
 export * from "./external-party";

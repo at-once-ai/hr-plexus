@@ -35,6 +35,7 @@ export default async function EcontractLayout({ children }: { children: ReactNod
                 ? [
                     { href: "/econtract", label: "계약" },
                     { href: "/econtract/expiring", label: "곧 끝나는 계약" },
+                    { href: "/econtract/consents", label: "동의 현황" },
                     { href: "/econtract/templates", label: "서식" },
                   ]
                 : []),

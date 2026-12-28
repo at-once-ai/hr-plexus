@@ -44,6 +44,8 @@ export const AUDIT_LABELS: Record<string, string> = {
   "econtract.expiry.renew": "만료 계약 갱신 초안 생성",
   "econtract.expiry.end": "만료 계약 종료 처리",
   "econtract.expiry.snooze": "만료 계약 나중에 알림 설정",
+  "econtract.consent.withdrawal_request": "동의 철회 요청",
+  "econtract.consent.withdrawal_resolve": "동의 철회 처리",
   "econtract.view": "시험 계약 열람",
   // search, mock, evidence는 단일 질문 때의 기록이다. 더 남기지 않지만 지난 기록을 읽으려고 둔다.
   "helpdesk.answer.search": "규정 답변 근거 검색",

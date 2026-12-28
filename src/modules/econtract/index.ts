@@ -2,6 +2,7 @@
 export { contractAccess } from "./access";
 export { type BatchRow, contractBatchViews } from "./batches";
 export { type BulkOptions, ContractBulk } from "./bulk";
+export { ContractConsents, contractConsents } from "./consents";
 export { ContractDocuments, type DocumentInfo } from "./documents";
 export { ContractDrafts, requireBusiness } from "./drafts";
 export { contractExpiry } from "./expiry";

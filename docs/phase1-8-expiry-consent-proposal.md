@@ -162,7 +162,7 @@
 
 기본 문구는 시험용이며 실제로 쓰기 전에 전문가의 확인을 받는다.
 
-### 비밀유지서약서·동의서 서식과 직원 단독 서명(PR13) 결과 (2026-12-28, PRD v1.30.86, 개발 완료 · 사용자 확인 대기)
+### 비밀유지서약서·동의서 서식과 직원 단독 서명(PR13) 결과 (2026-12-28, PRD v1.30.86, PR #79 병합 완료 · main `d8900c4`)
 
 - `0053_econtract_consent.sql`로 `econtract_drafts`·`econtract_batches`의 `company_signer_id`를 단독 서명 서식에 한해 `NULL` 허용하고 `consent_choice`(`'agreed'`/`'declined'`) 열과 DB 제약·트리거(`app_econtract_is_solo`, `app_econtract_is_consent`, `guard_econtract_draft`, `check_econtract_write`, `check_econtract_request`, `guard_econtract_batch_draft`, `check_econtract_batch`, `app_econtract_sign`, `app_econtract_document_source`, `app_econtract_mail_targets`, `app_econtract_documents`)를 정비했다.
 - C1·C2: HR 내부 직원 전용 단독 서명 서식 3종(`nda-pledge` 비밀유지서약서, `privacy-consent` 개인정보 수집·이용 동의서, `performance-db-consent` 성과 DB 수집 동의서)을 추가했다. 회사 서명자 없이 HR이 요청하면 즉시 `company_signed`(직원 서명 대기)로 전이되고, 직원이 단독 서명하면 1인 서명 PDF와 직원 전용 완료 안내가 생성된다.
@@ -182,6 +182,26 @@
 
 - C7(동의 현황표), C8(`동의 관련 요청` 작은 글과 철회 요청), C9(HR 철회 처리: 수집 중지·파기 또는 법령 보관 사유 안내 + 타 모듈 이벤트)는 다음 **PR14**에서 이어서 구현한다.
 - 실제 메일·카카오톡 발송은 시험용(mock)이며, 실환경 검증 시점과 준비물은 [운영 전 할 일](launch-first-steps.md#실제-환경-테스트-시점과-사전-준비-미확인-범위-체크리스트)에 기록돼 있다.
+
+### 동의 현황표·동의 철회 요청·HR 처리 및 타 모듈 이벤트(PR14) 결과 (2026-12-28, PRD v1.30.87, 개발 완료 · 사용자 확인 대기)
+
+- `0054_econtract_consent_withdrawal.sql`로 `event_kind`에 `'consent_withdrawn'`을 추가하고 `econtract_consent_withdrawals` 표(완료된 `'동의함'` 동의서당 최대 1건, 요청·처리 메모 암호화 및 `jsonb_typeof = 'object'`·10KB 상한 제약, 삭제·처리 후 재수정 차단, 감사 로그·`consent_withdrawn` 이벤트 동일 트랜잭션 강제, `operator_archive_check_owner`는 `tenant_id` 열만 조회)와 보안 함수 5개를 추가했다.
+- C7(동의 현황표): HR 전용 `동의 현황` 탭(`/econtract/consents`)과 HR 홈 처리 필요 알림을 추가했다. 전사 HR은 전체, 지정 범위 HR은 자기 범위 직원의 개인정보·성과 DB 동의서만 보며(`비밀유지서약서`·계약서·취소/만료 제외), `철회 요청 (처리 필요)`를 최상단에 배치한다.
+- C8(동의 관련 요청): 눈에 띄는 철회 단추 없이, 완료된 `'동의함'` 동의서 화면(`/econtract/received/[id]`) 맨 아래에만 작은 글(`동의 관련 요청`)을 둔다. 사유를 적지 않고도 요청할 수 있으며, 요청 직후에는 `"처리 대기"`로 표시되고 HR이 처리해야 상태가 바뀐다. 비밀유지서약서·계약서·`'동의하지 않음'` 완료 문서에는 표시하지 않는다.
+- C9(HR 철회 처리·타 모듈 이벤트): HR 화면에 `"철회는 퇴사 의사가 아닙니다"` 안내를 표시하고 2단계 인증 뒤 `수집을 멈추고 파기함(stopped_deleted)` 또는 `법에 정한 이유로 계속 보관함(retained_legal, 사유 필수)`으로 처리한다. `retained_legal`의 법령·보관 사유는 직원 화면에 공개하고(제37조 제4항) HR 내부 메모·이메일은 직원에게 비노출한다. 처리와 같은 트랜잭션에서 `events` 표에 `consent_withdrawn` 이벤트를 기록하며, `audit-labels.ts`에 한국어 감사 이름을 등록했다.
+
+| 항목 | 결과 |
+|---|---|
+| 독립 검토 | 막음2(암호화 JSONB 객체·크기 CHECK 제약, `audit-labels.ts` 한국어 라벨 누락)/권장6 → 모두 보완 → 재검토 막음0/권장0 |
+| 사전 검사 | `deps:check` 취약점 0, `npm run check`·`npm run typecheck` 통과 |
+| 관련 시험 | 보완 전 5파일 46건(`consent-withdrawal.test.ts`·`consent.test.ts`·`route.test.ts`·`function-search-path.test.ts`·`events.test.ts`), 보완 후 3파일 15건 재통과 |
+| 실제 PostgreSQL | `0054` 적용과 PG1~PG25(신규 PG25 직원 동시 중복 요청·HR 동시 처리 실제 잠금 경합·`consent_withdrawn` 이벤트 1건·`operator_archive_check_owner` 격리 포함)·운영사·헬프데스크 전체 통과 |
+| 브라우저 | 새 합성 DB(`ec-withdraw-20261228-r3`)에서 C8 작은 글 `"동의 관련 요청"`(무사유/선택 메모·서약서 미노출)·C7 HR 홈/동의 현황 탭(일반 직원 차단)·C9 법령 보관(직원 사유 공개·HR 내부 메모 비노출)과 수집 중지·파기 처리·1440/390px 양 테마 3건 통과, 페이지 오류 0, 외부 요청 0 |
+
+**한계 및 완료 범위**
+
+- 이로써 [Phase 1-8 전자계약 확장 계획](phase1-8-expiry-consent-proposal.md)의 **PR10~PR14(D1~D8, E1~E8, C1~C10)** 전 항목 구현을 완료했다.
+- `consent_withdrawn` 이벤트는 `events` 표에 정상 발행·전달 준비되며, 향후 4단계 성과 DB·외부 연동 모듈이 추가될 때 구독자(subscriber)를 연결해 자동 중지·파기 연동을 이어 붙인다. 실제 메일·카카오톡 발송은 시험용(mock)으로 유지한다.
 
 ## 하지 않는 것
 

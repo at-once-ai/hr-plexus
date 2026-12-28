@@ -3,6 +3,7 @@ import { getDb } from "@/db/client";
 import { PRIVATE_HEADERS, readJsonRequest } from "@/lib/json-request";
 import { AuthError, SecondFactor, withLiveSession, withSession } from "@/modules/auth";
 import {
+  ContractConsents,
   ContractDocuments,
   ContractDrafts,
   ContractError,
@@ -49,6 +50,8 @@ const fields: Record<string, readonly string[]> = {
   "expiry-renew": ["id", "note"],
   "expiry-end": ["id", "note"],
   "expiry-snooze": ["id", "remindOn", "note"],
+  "consent-withdraw-request": ["id", "note"],
+  "consent-withdraw-resolve": ["id", "resolution", "legalReason", "hrNote"],
   cancel: ["id", "expectedRevision"],
   request: ["id", "expectedRevision", "days"],
   recall: ["id", "expectedRevision", "reason"],
@@ -86,6 +89,7 @@ const WITHOUT_SECOND_FACTOR = new Set([
   "decline",
   "check-phone",
   "personal-email",
+  "consent-withdraw-request",
   "verify",
 ]);
 const inputError = (message: string) => new ContractError("INPUT", message);
@@ -118,6 +122,7 @@ export async function POST(
     const drafts = new ContractDrafts();
     const templates = new ContractTemplates();
     const signing = new ContractSigning();
+    const consents = new ContractConsents();
     const result = await withLiveSession(getDb(), token, async (tx, live): Promise<unknown> => {
       if (!WITHOUT_SECOND_FACTOR.has(operation)) await new SecondFactor().require(tx, live);
       switch (operation) {
@@ -163,6 +168,13 @@ export async function POST(
           return contractExpiry.end(tx, text("id"), input.note);
         case "expiry-snooze":
           return contractExpiry.snooze(tx, text("id"), input.remindOn, input.note);
+        case "consent-withdraw-request":
+          return consents.requestWithdrawal(tx, text("id"), input.note);
+        case "consent-withdraw-resolve":
+          return consents.resolveWithdrawal(tx, text("id"), input.resolution, {
+            legalReason: input.legalReason,
+            hrNote: input.hrNote,
+          });
         case "test-link":
           return testLink(tx, text("id"));
         case "cancel":

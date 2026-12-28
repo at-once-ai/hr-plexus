@@ -3,6 +3,7 @@ import {
   ContractDocuments,
   ContractSigning,
   companyTime,
+  contractConsents,
   identityAvailable,
 } from "@/modules/econtract";
 import {
@@ -27,6 +28,7 @@ import { ReceivedBadge } from "../../status";
 import { UploadPaper } from "../../upload-paper";
 import { contractView, PRIVATE_META } from "../../view";
 import { SignForm } from "./sign-form";
+import { ConsentWithdrawalRequest } from "./withdrawal-request";
 
 export const metadata = { title: "계약 확인과 서명 · HR 플랫폼", ...PRIVATE_META };
 
@@ -56,6 +58,12 @@ export default async function ReceivedContractPage({
       factor: await new SecondFactor().state(tx, shell.session),
       recent: await new SecondFactor().recentUntil(tx, shell.session),
       document: await new ContractDocuments().info(tx, id),
+      withdrawal:
+        isConsentKind(contract.snapshot.kind) &&
+        contract.status === "completed" &&
+        contract.consentChoice === "agreed"
+          ? await contractConsents.withdrawal(tx, id)
+          : null,
       at: await companyTime(tx),
     };
   });
@@ -232,6 +240,24 @@ export default async function ReceivedContractPage({
           signable={identity && data.signersOk && !needsSetup}
           solo={solo}
           consentKind={consent}
+        />
+      )}
+      {consent && data.status === "completed" && data.consentChoice === "agreed" && (
+        <ConsentWithdrawalRequest
+          id={data.id}
+          withdrawal={
+            data.withdrawal
+              ? {
+                  status: data.withdrawal.status,
+                  requestedAt: formatAt(data.withdrawal.requestedAt, shell.timezone),
+                  resolvedAt: data.withdrawal.resolvedAt
+                    ? formatAt(data.withdrawal.resolvedAt, shell.timezone)
+                    : null,
+                  requestNote: data.withdrawal.requestNote,
+                  legalReason: data.withdrawal.legalReason,
+                }
+              : null
+          }
         />
       )}
     </>
