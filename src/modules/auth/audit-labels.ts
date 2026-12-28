@@ -156,6 +156,18 @@ export const AUDIT_LABELS: Record<string, string> = {
   "subscription.end_change": "구독 종료일 변경(운영사)",
   "subscription.cancel": "구독 예약 취소(운영사)",
   "credit.correct": "크레딧 바로잡기(운영사)",
+  "attendance.settings.update": "근태 설정 변경",
+  "attendance.work_type.create": "근무 유형 등록",
+  "attendance.work_type.update": "근무 유형 수정",
+  "attendance.work_type.toggle": "근무 유형 사용 상태 변경",
+  "attendance.assignment.set": "사원 근무 유형 배정",
+  "attendance.clock_in": "출근 체크",
+  "attendance.clock_out": "퇴근 체크",
+  "attendance.record.edit": "근태 기록 직접 수정(HR)",
+  "attendance.correction.request": "근태 정정 요청",
+  "attendance.correction.cancel": "근태 정정 요청 취소",
+  "attendance.correction.approve": "근태 정정 승인",
+  "attendance.correction.reject": "근태 정정 반려",
 };
 
 // 화면 거르기용 묶음. 앞부분이 같은 종류를 함께 고른다.
@@ -164,6 +176,7 @@ export const AUDIT_GROUPS = [
   { key: "certificate", label: "증명서 발급", prefixes: ["certificate."] },
   { key: "record", label: "인사기록카드", prefixes: ["record."] },
   { key: "econtract", label: "전자계약", prefixes: ["econtract."] },
+  { key: "attendance", label: "근태·휴가", prefixes: ["attendance."] },
   {
     key: "login",
     label: "로그인·보안",
@@ -203,6 +216,11 @@ const TARGET_LABELS: Record<string, string> = {
   subscription: "구독",
   credit: "크레딧",
   event: "이벤트",
+  attendance_settings: "근태 설정",
+  attendance_work_type: "근무 유형",
+  attendance_assignment: "근무 배정",
+  attendance_record: "근태 기록",
+  attendance_correction: "근태 정정 요청",
 };
 
 export function auditTargetLabel(targetType: string | null) {
