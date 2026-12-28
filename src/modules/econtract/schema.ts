@@ -16,7 +16,7 @@ import type { AccessLevel, Area } from "./content";
 import type { Envelope } from "./crypto";
 import type { Party } from "./signature";
 
-// 고객사 포함 외래키·불변 이력·RLS는0036·0041~0051에서 정의한다.
+// 고객사 포함 외래키·불변 이력·RLS는0036·0041~0052에서 정의한다.
 export const contractDrafts = pgTable("econtract_drafts", {
   id: uuid("id").primaryKey(),
   tenantId: tenantId(),
@@ -48,6 +48,8 @@ export const contractRevisions = pgTable(
     sealed: jsonb("sealed").$type<Envelope>().notNull(),
     // 목록에 보일 외부인 이름
     externalName: text("external_name"),
+    // 계약 종료일(E1·E2). 정규직·종료일 없는 계약은 비어 있다.
+    expiresOn: date("expires_on", { mode: "string" }),
     writeTransactionId: text("write_transaction_id"),
     createdBy: uuid("created_by").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -188,6 +190,20 @@ export const contractTemplates = pgTable("econtract_templates", {
   revision: integer("revision").notNull(),
   createdBy: uuid("created_by").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export type ExpiryActionKind = "renewed" | "ended" | "snoozed";
+// 만료·갱신 처리 기록(E6). DB 함수로만 추가하며 수정·삭제할 수 없다.
+export const contractExpiryActions = pgTable("econtract_expiry_actions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: tenantId(),
+  documentId: uuid("document_id").notNull(),
+  action: text("action").$type<ExpiryActionKind>().notNull(),
+  remindOn: date("remind_on", { mode: "string" }),
+  renewedDocumentId: uuid("renewed_document_id"),
+  note: text("note"),
+  actedBy: uuid("acted_by").notNull(),
+  actedAt: timestamp("acted_at", { withTimezone: true }).notNull().defaultNow(),
+  writeTransactionId: text("write_transaction_id"),
 });
 export const contractTemplateVersions = pgTable(
   "econtract_template_versions",

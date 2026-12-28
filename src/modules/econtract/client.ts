@@ -5,6 +5,7 @@ import type { Party } from "./signature";
 export * from "./batch-view";
 export * from "./body";
 export * from "./content";
+export * from "./expiry-view";
 export * from "./external-party";
 export * from "./signature";
 export { NOTICE, REQUEST_DAYS } from "./terms";

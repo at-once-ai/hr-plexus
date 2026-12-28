@@ -18,13 +18,20 @@ import {
   UPLOAD_KIND,
 } from "./content";
 import { seal, unseal } from "./crypto";
+import { parseExpiryNote } from "./expiry";
 import { type External, externalListName, externalSystem, parseExternal } from "./external-party";
 import { requirePrintable } from "./pdf";
 import { contractDrafts, contractRequests, contractRevisions } from "./schema";
-import { missingOf, readSnapshot, type Snapshot } from "./snapshot";
+import {
+  contractEndDate,
+  missingOf,
+  periodFieldNames,
+  readSnapshot,
+  type Snapshot,
+} from "./snapshot";
 import { ContractTemplates } from "./templates";
 import { ContractError, expectedRevision, NOTICE, nextRevision, REQUEST_DAYS, UUID } from "./terms";
-import { parseMarks, parseTitle } from "./upload";
+import { parseMarks, parseOptionalDate, parseTitle } from "./upload";
 import { type Converted, loadPage, storePages } from "./upload-pages";
 import { contractViews } from "./views";
 
@@ -78,12 +85,13 @@ export const pageView = (id: string, revision: number, page: number) => ({
   targetId: id,
   detail: { revision, page },
 });
-const uploadOf = (file: Converted) => ({
+const uploadOf = (file: Converted, expiresOn?: string) => ({
   id: randomUUID(),
   fileHash: file.fileHash,
   pages: file.pages.map(({ width, height, hash }) => ({ width, height, hash })),
   marks: [],
   omitted: file.omitted,
+  ...(expiresOn ? { expiresOn } : {}),
 });
 const titleOf = (title: unknown, confirmed: boolean) => ({
   values: { [SIGNER_TITLE]: title },
@@ -219,6 +227,8 @@ export class ContractDrafts {
       external: unknown;
       companySignerId: string;
       companySignerName?: unknown;
+      expiresOn?: unknown;
+      renewalOf?: unknown;
     },
     file: Converted,
   ) {
@@ -226,6 +236,15 @@ export class ContractDrafts {
     const c = await contractActor(tx);
     await requireBusiness(tx);
     const external = parseExternal(input.external);
+    const expiresOn = parseOptionalDate(input.expiresOn);
+    const renewalOf =
+      input.renewalOf === undefined || input.renewalOf === null || input.renewalOf === ""
+        ? null
+        : typeof input.renewalOf === "string" && UUID.test(input.renewalOf)
+          ? input.renewalOf
+          : (() => {
+              throw new ContractError("INPUT", "갱신할 원래 계약을 확인하세요.");
+            })();
     await parties(tx, null, null, input.companySignerId);
     const signer = await companySigner(tx, input.companySignerId, input.companySignerName);
     const company = (await getTenant(tx)).name;
@@ -237,7 +256,7 @@ export class ContractDrafts {
       content,
       system: externalSystem(UPLOAD_KIND, external, company, signer.name),
       external,
-      upload: uploadOf(file),
+      upload: uploadOf(file, expiresOn),
       capturedOn: await todayOf(tx),
       ...parseFilled(content, titleOf(input.signerTitle, false)),
     };
@@ -251,9 +270,66 @@ export class ContractDrafts {
         companySignerId: input.companySignerId,
         signerName: signer.typed,
         snapshot,
+        renewal: renewalOf ? { sourceId: renewalOf, note: null } : undefined,
       },
       file,
     );
+  }
+
+  // 완료된 계약의 내용을 복사해 갱신용 새 초안을 만든다(E6). 기간 칸만 비우고 당사자·인사 정보는 오늘 기준으로 다시 확인한다.
+  async renew(tx: Tx, id: string, noteInput?: unknown) {
+    await lockTimeline(tx);
+    const c = await contractActor(tx);
+    const row = await document(tx, id);
+    if (row.status !== "completed")
+      throw new ContractError("CONFLICT", "완료된 계약만 갱신 초안을 만들 수 있습니다.");
+    const previous = await this.snapshot(tx, c.tenant, row.id, row.revision);
+    if (!contractEndDate(previous))
+      throw new ContractError("CONFLICT", "종료일이 있는 계약만 갱신할 수 있습니다.");
+    if (previous.upload)
+      throw new ContractError("INPUT", "올린 PDF 계약은 새 PDF를 올려 갱신하세요.");
+    const note = parseExpiryNote(noteInput);
+    try {
+      await parties(tx, row.employeeId, row.employeeUserId, row.companySignerId);
+    } catch {
+      throw new ContractError(
+        "CONFLICT",
+        previous.external
+          ? "회사 서명자가 퇴사했거나 계정을 쓸 수 없어 갱신 초안을 만들 수 없습니다."
+          : "직원이나 회사 서명자가 퇴사했거나 계정을 쓸 수 없어 갱신 초안을 만들 수 없습니다.",
+      );
+    }
+    const signer = await companySigner(tx, row.companySignerId, row.companySignerName);
+    const date = await todayOf(tx);
+    const company = (await getTenant(tx)).name;
+    const system = previous.external
+      ? externalSystem(previous.kind, previous.external, company, signer.name)
+      : await employeeSystem(tx, row.employeeId as string, date, company, signer.name);
+    const clear = new Set(periodFieldNames(previous));
+    const values = Object.fromEntries(
+      Object.entries(previous.values).map(([k, v]) => [k, clear.has(k) ? "" : v]),
+    );
+    const snapshot: Snapshot = {
+      format: 2,
+      kind: previous.kind,
+      template: previous.template,
+      content: previous.content,
+      ...(previous.base && { base: previous.base }),
+      system,
+      ...(previous.external && { external: previous.external }),
+      capturedOn: date,
+      values,
+      confirmed: false,
+    };
+    requireSize(snapshot);
+    return this.insert(tx, c, {
+      employeeId: row.employeeId,
+      employeeUserId: row.employeeUserId,
+      companySignerId: row.companySignerId,
+      signerName: signer.typed,
+      snapshot,
+      renewal: { sourceId: row.id, note },
+    });
   }
 
   private async insert(
@@ -265,10 +341,11 @@ export class ContractDrafts {
       companySignerId: string;
       signerName: string | null;
       snapshot: Snapshot;
+      renewal?: { sourceId: string; note: string | null };
     },
     file?: Converted,
   ) {
-    const { snapshot } = draft;
+    const { snapshot, renewal } = draft;
     const id = randomUUID();
     const sealed = seal(snapshot, { tenant: c.tenant, document: id, revision: 1 }, this.keys());
     await tx.transaction(async (sp) => {
@@ -287,15 +364,33 @@ export class ContractDrafts {
         revision: 1,
         sealed,
         externalName: snapshot.external && externalListName(snapshot.external),
+        expiresOn: contractEndDate(snapshot),
         createdBy: c.actor,
       });
       await recordAudit(sp, {
         action: "econtract.create",
         targetType: "econtract",
         targetId: id,
-        detail: { revision: 1 },
+        detail: { revision: 1, ...(renewal && { renewedFrom: renewal.sourceId }) },
       });
       await this.addPages(sp, c, id, snapshot, file);
+      if (renewal) {
+        const actionId = randomUUID();
+        const saved = await sp.execute(
+          sql`select app_econtract_record_expiry(${actionId}::uuid, ${renewal.sourceId}::uuid, 'renewed', null::date, ${id}::uuid, ${renewal.note}) as ok`,
+        );
+        if (!(saved.rows[0] as { ok: boolean }).ok)
+          throw new ContractError(
+            "CONFLICT",
+            "이미 만료 처리가 끝났거나 갱신할 수 없는 계약입니다.",
+          );
+        await recordAudit(sp, {
+          action: "econtract.expiry.renew",
+          targetType: "econtract",
+          targetId: renewal.sourceId,
+          detail: { actionId, renewedDocumentId: id },
+        });
+      }
     });
     return { id, revision: 1 };
   }
@@ -317,15 +412,22 @@ export class ContractDrafts {
     );
   }
 
-  private async snapshot(tx: Tx, tenant: string, id: string, revision: number) {
+  private async revisionRow(tx: Tx, tenant: string, id: string, revision: number) {
     const [row] = await tx
       .select()
       .from(contractRevisions)
       .where(and(eq(contractRevisions.documentId, id), eq(contractRevisions.revision, revision)));
     if (!row) throw unavailable();
-    return readSnapshot(
-      unseal<Snapshot>(row.sealed, { tenant, document: id, revision }, this.keys()),
-    );
+    return {
+      expiresOn: row.expiresOn,
+      snapshot: readSnapshot(
+        unseal<Snapshot>(row.sealed, { tenant, document: id, revision }, this.keys()),
+      ),
+    };
+  }
+
+  private async snapshot(tx: Tx, tenant: string, id: string, revision: number) {
+    return (await this.revisionRow(tx, tenant, id, revision)).snapshot;
   }
 
   async get(tx: Tx, id: string, revision?: number) {
@@ -334,7 +436,7 @@ export class ContractDrafts {
     const number = revision ?? row.revision;
     expectedRevision(number);
     if (number > row.revision) throw unavailable();
-    const snapshot = await this.snapshot(tx, c.tenant, row.id, number);
+    const { snapshot, expiresOn } = await this.revisionRow(tx, c.tenant, row.id, number);
     const summary = await contractViews.summary(tx, row.id);
     if (!summary) throw unavailable();
     await recordView(tx, {
@@ -349,6 +451,7 @@ export class ContractDrafts {
       status: summary.status,
       revision: number,
       currentRevision: row.revision,
+      expiresOn,
       testOnly: true as const,
       notice: NOTICE,
       snapshot,
@@ -393,7 +496,7 @@ export class ContractDrafts {
     return this.append(tx, c, row.id, revision, next);
   }
 
-  // 서명 칸, 계약 이름, 상대방을 고치거나 파일을 바꾼다. 내용은 고칠 수 없다(P7).
+  // 서명 칸, 계약 이름, 상대방, 종료일을 고치거나 파일을 바꾼다. 내용은 고칠 수 없다(P7).
   async reviseUpload(
     tx: Tx,
     id: string,
@@ -402,6 +505,7 @@ export class ContractDrafts {
       title: unknown;
       signerTitle: unknown;
       external: unknown;
+      expiresOn?: unknown;
       marks?: unknown;
       confirmed?: unknown;
     },
@@ -409,10 +513,16 @@ export class ContractDrafts {
   ) {
     const { c, row, revision, previous } = await this.reopen(tx, id, expected);
     if (!previous.upload) throw unavailable();
+    const expiresOn =
+      "expiresOn" in input ? parseOptionalDate(input.expiresOn) : previous.upload.expiresOn;
     // 파일을 바꾸면 놓은 칸과 확인은 무효다.
     const upload = file
-      ? uploadOf(file)
-      : { ...previous.upload, marks: parseMarks(input.marks, previous.upload.pages.length) };
+      ? uploadOf(file, expiresOn)
+      : {
+          ...previous.upload,
+          marks: parseMarks(input.marks, previous.upload.pages.length),
+          ...(expiresOn ? { expiresOn } : { expiresOn: undefined }),
+        };
     const external = parseExternal(input.external);
     const { 회사명, "회사 서명자": signer } = previous.system;
     const next: Snapshot = {
@@ -463,6 +573,7 @@ export class ContractDrafts {
         revision,
         sealed,
         externalName: next.external && externalListName(next.external),
+        expiresOn: contractEndDate(next),
         createdBy: c.actor,
       });
       await recordAudit(sp, {

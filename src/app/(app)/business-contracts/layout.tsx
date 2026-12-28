@@ -36,6 +36,7 @@ export default async function BusinessLayout({ children }: { children: ReactNode
             label="업무 계약 메뉴"
             links={[
               { href: base, label: "계약" },
+              { href: `${base}/expiring`, label: "곧 끝나는 계약" },
               { href: `${base}/templates`, label: "서식" },
               { href: "/econtract/received", label: "받은 계약" },
               { href: "/econtract/security", label: "2단계 인증" },

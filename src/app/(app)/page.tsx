@@ -1,3 +1,7 @@
+import { getDb } from "@/db/client";
+import { withSession } from "@/modules/auth";
+import { contractExpiry } from "@/modules/econtract";
+import { BASE, type ExpiringCounts } from "@/modules/econtract/client";
 import { WorkspaceIcon } from "../workspace-icon";
 import { loadShell, ROLE_NAMES } from "./shell";
 
@@ -11,6 +15,15 @@ export default async function Home({
 }) {
   const shell = await loadShell();
   const { changed } = await searchParams;
+  // 곧 끝나는 계약 건수는 HR이나 업무 계약 담당자에게만 보인다(E4·E5).
+  let expiring: ExpiringCounts | null = null;
+  if (shell.modules.includes("econtract") && (shell.hr || shell.business)) {
+    try {
+      expiring = await withSession(getDb(), shell.session, (tx) => contractExpiry.counts(tx));
+    } catch {
+      expiring = null;
+    }
+  }
   const quick = [
     ...(shell.seesPeople
       ? [{ href: "/hr/employees", title: "사원 찾기", text: "소속 · 사번 · 재직 상태" }]
@@ -71,6 +84,41 @@ export default async function Home({
         <p className="notice" role="status">
           비밀번호를 바꿨습니다.
         </p>
+      )}
+      {expiring && (expiring.hrCount > 0 || expiring.businessCount > 0) && (
+        <section className="panel" aria-labelledby="expiring-home-title">
+          <div className="workspace-section-head">
+            <div>
+              <h2 id="expiring-home-title">곧 끝나는 계약</h2>
+              <p className="muted">
+                끝나기 60일 전부터와 종료일이 지난 완료 계약 건수입니다. 담당자에게만 보입니다.
+              </p>
+            </div>
+            {expiring.hrUrgent + expiring.businessUrgent > 0 && (
+              <span className="badge danger">
+                7일 이내·만료 지남 {expiring.hrUrgent + expiring.businessUrgent}건
+              </span>
+            )}
+          </div>
+          <ul className="link-list">
+            {expiring.hrCount > 0 && (
+              <li>
+                <a href={`${BASE.hr}/expiring`}>
+                  전자계약 {expiring.hrCount}건 확인하기
+                  {expiring.hrUrgent > 0 && ` (긴급 ${expiring.hrUrgent}건)`}
+                </a>
+              </li>
+            )}
+            {expiring.businessCount > 0 && (
+              <li>
+                <a href={`${BASE.business}/expiring`}>
+                  업무 계약 {expiring.businessCount}건 확인하기
+                  {expiring.businessUrgent > 0 && ` (긴급 ${expiring.businessUrgent}건)`}
+                </a>
+              </li>
+            )}
+          </ul>
+        </section>
       )}
 
       {shell.fresh && (

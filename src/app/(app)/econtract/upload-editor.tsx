@@ -64,6 +64,7 @@ export function UploadEditor({
   const busy = running || done;
   const [title, setTitle] = useState(savedTitle);
   const [signerTitle, setSignerTitle] = useState(savedSignerTitle);
+  const [expiresOn, setExpiresOn] = useState(upload.expiresOn ?? "");
   const [external, setExternal] = useState<ExternalDraft>({ ...BLANK_EXTERNAL, ...savedExternal });
   const [marks, setMarks] = useState<Row[]>(() => upload.marks.map((m, key) => ({ ...m, key })));
   const [tool, setTool] = useState<{ party: Party; kind: MarkKind }>({
@@ -171,7 +172,7 @@ export function UploadEditor({
     ...missingMarks(marks),
     !confirmed && "모든 쪽 확인",
   ].filter(Boolean);
-  const common = { title, signerTitle, external };
+  const common = { title, signerTitle, external, expiresOn };
   const edit =
     <T,>(set: (value: T) => void) =>
     (value: T) => {
@@ -291,6 +292,19 @@ export function UploadEditor({
                 autoComplete="off"
                 onChange={(event) => edit(setSignerTitle)(event.target.value)}
               />
+            </div>
+            <div className="field">
+              <label htmlFor="edit-expires-on">계약 종료일 (선택)</label>
+              <input
+                id="edit-expires-on"
+                type="date"
+                value={expiresOn}
+                onChange={(event) => edit(setExpiresOn)(event.target.value)}
+              />
+              <p className="hint">
+                적어 두면 끝나기 60일 전부터 ‘곧 끝나는 계약’에 표시됩니다. 비워 두면 만료 알림을
+                보내지 않습니다.
+              </p>
             </div>
           </section>
           <ExternalForm personOnly={false} value={external} onChange={edit(setExternal)} />

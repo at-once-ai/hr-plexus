@@ -12,7 +12,7 @@ import { seal } from "./crypto";
 import { companySigner, contractActor, dueOn, requireSize } from "./drafts";
 import { requirePrintable } from "./pdf";
 import { contractBatches, contractDrafts, contractRequests, contractRevisions } from "./schema";
-import type { Snapshot } from "./snapshot";
+import { contractEndDate, type Snapshot } from "./snapshot";
 import { ContractTemplates, type Template } from "./templates";
 import { ContractError, UUID } from "./terms";
 
@@ -118,6 +118,7 @@ export class ContractBulk {
             documentId: item.id,
             revision: 1,
             sealed: item.sealed,
+            expiresOn: contractEndDate(item.snapshot),
             createdBy: actor,
           })),
         );

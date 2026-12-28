@@ -18,6 +18,8 @@ const KEYS = [
   "title",
   "signerTitle",
   "external",
+  "expiresOn",
+  "renewalOf",
   "companySignerId",
   "companySignerName",
 ];
@@ -60,7 +62,7 @@ export async function POST(request: Request) {
     const { id, expectedRevision, companySignerId, companySignerName, ...input } = optionsOf(
       read.form.get("options"),
     );
-    const { title, signerTitle, external } = input;
+    const { title, signerTitle, external, expiresOn, renewalOf } = input;
     const file = await convertPdf(
       new Uint8Array(await read.file.arrayBuffer()),
       owner,
@@ -73,7 +75,12 @@ export async function POST(request: Request) {
             tx,
             String(id),
             Number(expectedRevision),
-            { title, signerTitle, external },
+            {
+              title,
+              signerTitle,
+              external,
+              ...("expiresOn" in input ? { expiresOn } : {}),
+            },
             file,
           )
         : drafts.createUpload(
@@ -82,6 +89,8 @@ export async function POST(request: Request) {
               title,
               signerTitle,
               external,
+              expiresOn,
+              renewalOf,
               companySignerId: String(companySignerId),
               companySignerName,
             },

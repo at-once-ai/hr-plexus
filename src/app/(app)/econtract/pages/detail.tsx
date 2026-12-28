@@ -5,6 +5,7 @@ import {
   ContractDrafts,
   ContractSigning,
   companyTime,
+  contractExpiry,
   contractViews,
   testLinkAvailable,
 } from "@/modules/econtract";
@@ -14,9 +15,12 @@ import {
   BASE,
   bodyChanges,
   counterpart,
+  EXPIRY_ACTION_NAMES,
+  expiryUrgency,
   externalChannel,
   externalLabel,
   externalListName,
+  FIXED_TERM_NOTICE,
   isEditable,
   isWaiting,
   personLabel,
@@ -31,6 +35,7 @@ import { ContractHeading } from "../[id]/heading";
 import { ContractRounds } from "../[id]/rounds";
 import { mayUse } from "../area";
 import { DocumentPanel } from "../document-panel";
+import { ExpiryActions } from "../expiry-actions";
 import { fieldId } from "../field-id";
 import { ContractPaper } from "../paper";
 import { SecondFactorGate } from "../second-factor";
@@ -62,6 +67,7 @@ export async function ContractView({
     document: await new ContractDocuments().info(tx, id),
     link: await contractViews.link(tx, id),
     history: await new ContractDocuments().history(tx, id),
+    expiryHistory: await contractExpiry.history(tx, id),
     at: await companyTime(tx),
   }));
   if (!data)
@@ -84,6 +90,19 @@ export async function ContractView({
   const title = values["회사 서명자 직함"];
   const changes = bodyChanges(content, snapshot.base);
   const current = data.rounds.find((r) => r.revision === data.currentRevision);
+  // DB에 저장된 종료일이 있는 완료 계약만 만료 처리 대상이다(E1·E2).
+  const expiresOn = data.expiresOn;
+  const daysLeft = expiresOn
+    ? Math.round(
+        (Date.parse(`${expiresOn}T00:00:00Z`) - Date.parse(`${data.today}T00:00:00Z`)) / 86_400_000,
+      )
+    : null;
+  const latestExpiry = data.expiryHistory[0] ?? null;
+  const expiryResolved = latestExpiry?.action === "renewed" || latestExpiry?.action === "ended";
+  const addDays = (date: string, days: number) => {
+    const [y, m, d] = date.split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+  };
   const employeeSign = current?.signatures.find((s) => s.party === "employee");
   const employeeInactive = Boolean(!external && data.document?.reasonRequired);
   const completedRecipients =
@@ -124,6 +143,75 @@ export async function ContractView({
         <p className="alert success">
           <strong>두 사람이 모두 서명했습니다.</strong> 완료된 계약은 고치거나 취소할 수 없습니다.
         </p>
+      )}
+      {data.status === "completed" && expiresOn && daysLeft !== null && (
+        <section className="panel" aria-labelledby="expiry-title">
+          <div className="workspace-section-head">
+            <div>
+              <h3 id="expiry-title">계약 만료·갱신</h3>
+              <p className="muted">계약 종료일 {expiresOn}</p>
+            </div>
+            {!expiryResolved && (
+              <span className={`badge ${expiryUrgency(daysLeft).tone}`}>
+                {expiryUrgency(daysLeft).label}
+              </span>
+            )}
+          </div>
+          {snapshot.kind === "fixed-term" && <p className="alert warning">{FIXED_TERM_NOTICE}</p>}
+          {latestExpiry?.action === "renewed" && latestExpiry.renewedDocumentId && (
+            <p className="alert success">
+              갱신 초안을 만들었습니다.{" "}
+              <a href={`${base}/${latestExpiry.renewedDocumentId}`}>갱신 계약 보기</a>
+            </p>
+          )}
+          {latestExpiry?.action === "ended" && (
+            <p className="alert">만료 종료로 처리된 계약입니다.</p>
+          )}
+          {latestExpiry?.action === "snoozed" && latestExpiry.remindOn && (
+            <p className="muted">
+              {latestExpiry.remindOn}에 곧 끝나는 계약 목록에서 다시 알립니다.
+            </p>
+          )}
+          {!expiryResolved &&
+            (data.factor === "ready" ? (
+              <ExpiryActions
+                id={data.id}
+                area={area}
+                upload={Boolean(snapshot.upload)}
+                external={outside}
+                partiesOk={summary.partiesOk}
+                tomorrow={addDays(data.today, 1)}
+                maxRemindOn={addDays(data.today, 365)}
+                defaultRemindOn={addDays(data.today, 14)}
+              />
+            ) : (
+              <SecondFactorGate
+                state={data.factor}
+                purpose="만료 계약을 갱신·종료·나중에 처리하려면"
+              />
+            ))}
+          {data.expiryHistory.length > 0 && (
+            <details className="workspace-help">
+              <summary>만료 처리 기록 {data.expiryHistory.length}건</summary>
+              <ul>
+                {data.expiryHistory.map((item) => (
+                  <li key={item.id}>
+                    {formatAt(item.actedAt, shell.timezone)} · {EXPIRY_ACTION_NAMES[item.action]}
+                    {item.remindOn && ` (${item.remindOn})`}
+                    {item.actorEmail && ` · ${item.actorEmail}`}
+                    {item.renewedDocumentId && (
+                      <>
+                        {" · "}
+                        <a href={`${base}/${item.renewedDocumentId}`}>갱신 계약</a>
+                      </>
+                    )}
+                    {item.note && <span className="helpdesk-text"> · 메모: {item.note}</span>}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </section>
       )}
       {data.document && (
         <DocumentPanel

@@ -1,3 +1,4 @@
+import { isCalendarDate } from "@/lib/input";
 import type { Base } from "./body";
 import {
   type Clause,
@@ -33,6 +34,49 @@ export type Snapshot = Filled & {
 // 회사의 상대방으로 서명할 사람
 export const counterpartName = (snapshot: Snapshot) =>
   snapshot.external?.name ?? snapshot.system["직원 이름"];
+const PERIOD_TOPICS: Partial<Record<Kind, string>> = {
+  "fixed-term": "period",
+  salary: "applied",
+  executive: "term",
+  freelance: "engagement",
+  service: "engagement",
+  "business-service": "engagement",
+  "business-outsourcing": "engagement",
+  "business-nda": "engagement",
+};
+
+function periodEndField(snapshot: Snapshot): Field | undefined {
+  const topic = PERIOD_TOPICS[snapshot.kind];
+  if (topic) {
+    const clause = snapshot.content.clauses.find((c) => c.topic === topic);
+    if (clause) {
+      const names = new Set([...clause.text.matchAll(/\{([^{}]+)\}/g)].map((m) => m[1]));
+      const inClause = snapshot.content.fields.find(
+        (f) => f.type === "date" && Boolean(f.after) && names.has(f.name),
+      );
+      if (inClause) return inClause;
+    }
+  }
+  return snapshot.content.fields.find((f) => f.type === "date" && Boolean(f.after));
+}
+
+// 끝나는 날이 있는 계약의 종료일(E1·E2). 정규직과 종료일이 없는 계약은 null이다.
+export function contractEndDate(snapshot: Snapshot): string | null {
+  if (snapshot.kind === "employment") return null;
+  if (snapshot.upload) {
+    const end = snapshot.upload.expiresOn;
+    return end && isCalendarDate(end) ? end : null;
+  }
+  const endField = periodEndField(snapshot);
+  const value = endField ? snapshot.values[endField.name] : snapshot.values["계약 종료일"];
+  return typeof value === "string" && isCalendarDate(value) ? value : null;
+}
+// 갱신 초안을 만들 때 비워 둘 계약 기간 칸(시작일·종료일, E6).
+export function periodFieldNames(snapshot: Snapshot): string[] {
+  const endField = periodEndField(snapshot);
+  if (!endField) return [];
+  return endField.after ? [endField.after, endField.name] : [endField.name];
+}
 // 요청하기 전에 채워야 할 것. 올린 계약은 서명 칸과 쪽 확인을 본다.
 export const missingOf = (snapshot: Snapshot) => [
   ...missingFields(snapshot.content, snapshot),
