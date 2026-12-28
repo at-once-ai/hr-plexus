@@ -52,6 +52,13 @@ export function helpdeskKeyDbPath(source: Source = process.env) {
   return loadEnv(source).pgliteDataDir;
 }
 
+export function helpdeskKeyDbEnv(source: Source = process.env): Env {
+  if (!source.DATABASE_URL?.trim() && !source.PGLITE_DATA_DIR?.trim()) {
+    throw new EnvError(["DATABASE_URL 또는 PGLITE_DATA_DIR (키 도구 대상 필수)"]);
+  }
+  return loadEnv(source);
+}
+
 // 규정/문의 암호화 키는 인사기록카드·운영사 인증 키와 분리한다(PRD14.12).
 export function helpdeskKeys(source: Source = process.env): RecordKeys {
   try {
@@ -291,10 +298,68 @@ export function postgresTestUrl(source: Source = process.env) {
   return url.href;
 }
 
+// pg_dump/pg_restore 실행 시 비밀번호를 OS 인자 목록에 노출하지 않고 PGPASSWORD 환경변수로 분리 전달한다(1-10 O4).
+export function pgToolConnection(
+  rawUrl: string,
+  source: NodeJS.ProcessEnv = process.env,
+): { cleanUrl: string; env: NodeJS.ProcessEnv } {
+  const parsed = new URL(rawUrl);
+  const urlPassword = parsed.password ? decodeURIComponent(parsed.password) : "";
+  parsed.password = "";
+  const env: NodeJS.ProcessEnv = { ...source };
+  if (urlPassword) env.PGPASSWORD = urlPassword;
+  return { cleanUrl: parsed.href, env };
+}
+
 // 개발 PC 기본값: 로컬 개발 DB(PGlite) 위치
 const DEV_DATA_DIR = "./.data/pglite";
 // 운영 비밀번호 해시 비용(PRD 14.4-13). 테스트만 BCRYPT_COST로 낮출 수 있다
 const PRODUCTION_BCRYPT_COST = 12;
+const DEFAULT_POOL_MAX = 10;
+const DEFAULT_STATEMENT_TIMEOUT_MS = 15_000;
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+const SSL_MODES = new Set<DatabaseSslMode>(["verify-full", "require", "disable"]);
+// pg ConnectionParameters가 URL 쿼리에서 Pool 옵션을 덮어쓰지 못하도록 위험 쿼리 키를 모두 거부한다.
+const FORBIDDEN_PG_QUERY_KEYS = new Set([
+  "ssl",
+  "host",
+  "hostaddr",
+  "port",
+  "user",
+  "password",
+  "database",
+  "dbname",
+  "uselibpqcompat",
+  "sslrootcert",
+  "sslcert",
+  "sslkey",
+  "sslcrl",
+  "sslpassword",
+  "sslnegotiation",
+  "statement_timeout",
+  "options",
+]);
+
+export type DatabaseSslMode = "verify-full" | "require" | "disable";
+
+export type PostgresConfig = {
+  host: string;
+  port: number;
+  database: string;
+  user: string | undefined;
+  password: string | undefined;
+  isLoopback: boolean;
+  sslMode: DatabaseSslMode;
+  caCert: string | null;
+  poolMax: number;
+  statementTimeoutMs: number;
+};
+
+// 운영 환경에 남아 있으면 안 되는 개발·시험 전용 환경변수를 찾는다(1-10 O3). 값은 반환하지 않는다.
+export function forbiddenProdEnvVars(source: Source = process.env): string[] {
+  const names = ["AI_EVALUATION_KEY", "AI_EVALUATION_MODE", "POSTGRES_TEST_URL"] as const;
+  return names.filter((name) => Boolean(source[name]?.trim()));
+}
 
 export function isProduction(source: Source = process.env) {
   return source.NODE_ENV === "production";
@@ -304,23 +369,174 @@ export type Env = {
   production: boolean;
   // 로컬 PGlite 데이터 위치
   pgliteDataDir: string;
+  // 실제 PostgreSQL 설정(DATABASE_URL이 있을 때만 설정, 1-10 O2)
+  postgres: PostgresConfig | null;
   bcryptCost: number;
 };
+
+function parsePositiveInt(
+  raw: string | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+): number | null {
+  const trimmed = raw?.trim() ?? "";
+  if (!trimmed) return fallback;
+  if (!/^\d+$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) return null;
+  return parsed;
+}
+
+function parsePostgresConfig(
+  source: Source,
+  production: boolean,
+  invalid: string[],
+): PostgresConfig | null {
+  const rawUrl = source.DATABASE_URL ?? "";
+  if (!rawUrl.trim() && !hasControlChar(rawUrl)) return null;
+  if (hasControlChar(rawUrl)) {
+    invalid.push("DATABASE_URL");
+    return null;
+  }
+  const trimmed = rawUrl.trim();
+  if (!/^postgres(ql)?:\/\//i.test(trimmed) || trimmed.length > 4096) {
+    invalid.push("DATABASE_URL");
+    return null;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    invalid.push("DATABASE_URL");
+    return null;
+  }
+  let dbName: string;
+  let user: string | undefined;
+  let password: string | undefined;
+  try {
+    dbName = decodeURIComponent(parsed.pathname.replace(/^\/+/, ""));
+    user = parsed.username ? decodeURIComponent(parsed.username) : undefined;
+    password = parsed.password ? decodeURIComponent(parsed.password) : undefined;
+  } catch {
+    invalid.push("DATABASE_URL");
+    return null;
+  }
+  if (!parsed.hostname || !dbName) {
+    invalid.push("DATABASE_URL");
+    return null;
+  }
+  // IPv6 리터럴("[::1]")은 Node net.connect 호환을 위해 대괄호를 제거한다.
+  const host = parsed.hostname.toLowerCase().replace(/^\[(.+)\]$/, "$1");
+  const isLoopback = LOOPBACK_HOSTS.has(host);
+  const port = parsed.port ? Number(parsed.port) : 5432;
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    invalid.push("DATABASE_URL");
+    return null;
+  }
+
+  // 쿼리 파라미터 검사: 위험 키 및 중복 sslmode(대소문자 무관)를 거부해 pg.Pool 옵션 덮어쓰기를 원천 차단한다.
+  let sslModeParamCount = 0;
+  let urlSsl = "";
+  for (const [key, value] of parsed.searchParams.entries()) {
+    const lower = key.toLowerCase();
+    if (lower === "sslmode") {
+      sslModeParamCount += 1;
+      urlSsl = value.trim().toLowerCase();
+      continue;
+    }
+    if (FORBIDDEN_PG_QUERY_KEYS.has(lower)) {
+      invalid.push("DATABASE_URL");
+      return null;
+    }
+  }
+  if (sslModeParamCount > 1) {
+    invalid.push("DATABASE_URL");
+    return null;
+  }
+
+  const rawSsl = source.DATABASE_SSL_MODE?.trim().toLowerCase() ?? "";
+  let sslMode: DatabaseSslMode = production ? "verify-full" : isLoopback ? "disable" : "require";
+
+  if (rawSsl) {
+    if (!SSL_MODES.has(rawSsl as DatabaseSslMode)) {
+      invalid.push("DATABASE_SSL_MODE");
+    } else {
+      sslMode = rawSsl as DatabaseSslMode;
+    }
+  } else if (urlSsl) {
+    if (SSL_MODES.has(urlSsl as DatabaseSslMode)) {
+      sslMode = urlSsl as DatabaseSslMode;
+    } else {
+      invalid.push("DATABASE_SSL_MODE");
+    }
+  }
+
+  if (rawSsl && urlSsl && rawSsl !== urlSsl) {
+    invalid.push("DATABASE_SSL_MODE");
+  }
+  if (production && !isLoopback && sslMode === "disable") {
+    invalid.push("DATABASE_SSL_MODE");
+  }
+  if (production && !isLoopback && urlSsl && urlSsl !== "verify-full" && urlSsl !== "require") {
+    if (!invalid.includes("DATABASE_SSL_MODE")) invalid.push("DATABASE_SSL_MODE");
+  }
+
+  let caCert: string | null = null;
+  const rawCa = source.DATABASE_CA_CERT ?? "";
+  if (rawCa.trim()) {
+    const normalizedCa = rawCa.replace(/\\n/g, "\n").trim();
+    if (
+      normalizedCa.length > 65_536 ||
+      !normalizedCa.includes("-----BEGIN CERTIFICATE-----") ||
+      !normalizedCa.includes("-----END CERTIFICATE-----") ||
+      sslMode !== "verify-full"
+    ) {
+      invalid.push("DATABASE_CA_CERT");
+    } else {
+      caCert = normalizedCa;
+    }
+  }
+
+  const poolMax = parsePositiveInt(source.DATABASE_POOL_MAX, DEFAULT_POOL_MAX, 1, 50);
+  if (poolMax === null) invalid.push("DATABASE_POOL_MAX");
+
+  const statementTimeoutMs = parsePositiveInt(
+    source.DATABASE_STATEMENT_TIMEOUT_MS,
+    DEFAULT_STATEMENT_TIMEOUT_MS,
+    1_000,
+    120_000,
+  );
+  if (statementTimeoutMs === null) invalid.push("DATABASE_STATEMENT_TIMEOUT_MS");
+
+  return {
+    host,
+    port,
+    database: dbName,
+    user,
+    password,
+    isLoopback,
+    sslMode,
+    caCert,
+    poolMax: poolMax ?? DEFAULT_POOL_MAX,
+    statementTimeoutMs: statementTimeoutMs ?? DEFAULT_STATEMENT_TIMEOUT_MS,
+  };
+}
 
 export function loadEnv(source: Source = process.env): Env {
   const production = isProduction(source);
   const missing: string[] = [];
   const invalid: string[] = [];
 
-  // DB 위치: 운영에서는 기본값 없이 반드시 지정한다
+  // DB 위치: 운영에서는 기본값 없이 반드시 지정한다(실제 운영은 DATABASE_URL 권장, prod:preflight로 강제)
   const dataDir = source.PGLITE_DATA_DIR?.trim();
-  if (production && !dataDir && !source.DATABASE_URL)
+  const hasDatabaseUrl = Boolean(
+    source.DATABASE_URL?.trim() || hasControlChar(source.DATABASE_URL ?? ""),
+  );
+  if (production && !dataDir && !hasDatabaseUrl) {
     missing.push("PGLITE_DATA_DIR 또는 DATABASE_URL");
-  // 운영 PostgreSQL 연결은 클라우드 선정 때 붙인다(PRD 13장 미결 5)
-  if (source.DATABASE_URL) {
-    if (!/^postgres(ql)?:\/\//.test(source.DATABASE_URL)) invalid.push("DATABASE_URL");
-    else throw new EnvError(["DATABASE_URL (PostgreSQL 연결은 아직 지원하지 않습니다)"]);
   }
+  const postgres = parsePostgresConfig(source, production, invalid);
 
   let bcryptCost = PRODUCTION_BCRYPT_COST;
   if (!production && source.BCRYPT_COST) {
@@ -332,5 +548,10 @@ export function loadEnv(source: Source = process.env): Env {
   if (missing.length > 0 || invalid.length > 0) {
     throw new EnvError([...missing, ...invalid.map((n) => `${n}(형식 오류)`)]);
   }
-  return { production, pgliteDataDir: dataDir || DEV_DATA_DIR, bcryptCost };
+  return {
+    production,
+    pgliteDataDir: dataDir || DEV_DATA_DIR,
+    postgres,
+    bcryptCost,
+  };
 }

@@ -1,5 +1,5 @@
-import { loadEnv, operatorKeys } from "@/config/env";
-import { createDb } from "@/db/client";
+import { operatorKeys } from "@/config/env";
+import { openDb } from "@/db/client";
 import {
   administerOperator,
   provisionOperator,
@@ -15,7 +15,8 @@ async function main() {
     !(["키검증", "키교체"].includes(action) && !target)
   )
     throw new Error("명령 형식을 확인하세요.");
-  const { db, client } = createDb(loadEnv().pgliteDataDir);
+  const handle = openDb();
+  const { db } = handle;
   try {
     if (action === "생성" && target) {
       const result = await provisionOperator(db, target);
@@ -38,7 +39,7 @@ async function main() {
       console.log("보호된 인증 정보 확인 건수:", result.checked);
     } else throw new Error("명령 형식을 확인하세요.");
   } finally {
-    await client.close();
+    await handle.close();
   }
 }
 

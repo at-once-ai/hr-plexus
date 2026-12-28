@@ -1,0 +1,14 @@
+.git
+.github
+.next
+.data
+node_modules
+.env
+.env.*
+!.env.example
+*.log
+docs/*
+!docs/migration-guide.md
+*.test.ts
+*.test.tsx
+*.test.mjs

@@ -1,6 +1,6 @@
 // 확인용/운영 앱을 종료한 뒤 명시적으로 지정한 DB에서만 실행. 원문·키 출력 금지.
-import { helpdeskKeyDbPath } from "@/config/env";
-import { createDb } from "@/db/client";
+import { type Env, helpdeskKeyDbEnv } from "@/config/env";
+import { openDb } from "@/db/client";
 import { withContext } from "@/modules/auth";
 import { inquiries, regulations } from "@/modules/helpdesk";
 import { policyPackageDrafts } from "@/modules/helpdesk/package-drafts";
@@ -16,14 +16,17 @@ if (
   console.error("사용: npm run helpdesk:keys -- <rotate|verify> <고객사 ID>");
   process.exit(1);
 }
-let dataDir: string;
+let env: Env;
 try {
-  dataDir = helpdeskKeyDbPath();
+  env = helpdeskKeyDbEnv();
 } catch {
-  console.error("키 도구 대상 PGLITE_DATA_DIR을 명시하세요. DB에 연결하지 않았습니다.");
+  console.error(
+    "키 도구 대상 DATABASE_URL 또는 PGLITE_DATA_DIR을 명시하세요. DB에 연결하지 않았습니다.",
+  );
   process.exit(1);
 }
-const { client, db } = createDb(dataDir);
+const handle = openDb(env);
+const { db } = handle;
 try {
   if (command === "rotate") {
     let count = 0;
@@ -76,5 +79,5 @@ try {
   );
   process.exitCode = 1;
 } finally {
-  await client.close();
+  await handle.close();
 }
