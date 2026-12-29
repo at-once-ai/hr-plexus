@@ -19,7 +19,7 @@ import {
   CAREER_SLUG,
   FILES,
   FORM_FIELDS,
-  LINK_HOURS,
+  LINK_DAYS,
   MAX_MAILS,
   NOTICE_VERSION,
 } from "./labels";
@@ -512,7 +512,7 @@ export class CareerIntake {
         .set({
           linkHash: hashToken(token),
           mails: row.mails + 1,
-          expiresAt: sql`now() + make_interval(hours => ${LINK_HOURS})`,
+          expiresAt: sql`now() + make_interval(days => ${LINK_DAYS})`,
         })
         .where(eq(atsApplications.id, row.id));
       return {
@@ -527,7 +527,7 @@ export class CareerIntake {
     try {
       const { to, company, title } = sent;
       await (this.opts.sender ?? sendEmail)(
-        applicationConfirmEmail(to, { company, title, path, hours: LINK_HOURS }),
+        applicationConfirmEmail(to, { company, title, path, days: LINK_DAYS }),
       );
     } catch {
       // 주소나 공급자 응답은 기록하지 않는다.

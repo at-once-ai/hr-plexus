@@ -1,4 +1,5 @@
 import { retentionSetting } from "@/modules/ats";
+import { retentionText } from "@/modules/ats/client";
 import { CareerForm, RetentionForm } from "../forms";
 import { loadAts } from "../view";
 
@@ -40,7 +41,8 @@ export default async function AtsSettingsPage() {
       <section className="panel" aria-labelledby="retention-heading">
         <h2 id="retention-heading">지원자 정보 보관 기간</h2>
         <p>
-          지금은 채용 여부를 확정한 날부터 <strong>{days}일</strong> 동안 보관합니다.
+          지금은 채용 여부를 확정한 날부터 <strong>{retentionText(days)}</strong> 동안 보관합니다.
+          채용 여부를 확정하기 전에는 지원서를 지우지 않습니다.
         </p>
         <p className="muted">
           바꾸면 앞으로 게시하는 공고부터 적용됩니다. 이미 게시한 공고는 게시할 때 정한 기간을

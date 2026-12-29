@@ -4,6 +4,7 @@ import {
   FORM_FIELD_KEYS,
   FORM_FIELDS,
   type PostingContent,
+  retentionText,
 } from "@/modules/ats/client";
 
 function Lines({ title, items }: { title: string; items: string[] }) {
@@ -80,8 +81,8 @@ export function PostingBody({
       </ul>
       <h3>지원자 정보 보관</h3>
       <p>
-        채용 여부가 확정된 날부터 {retentionDays}일 동안 보관한 뒤 삭제합니다. 온라인으로 낸 서류는
-        따로 돌려드리지 않습니다.
+        채용 여부가 확정된 날부터 {retentionText(retentionDays)} 동안 보관한 뒤 삭제합니다.
+        온라인으로 낸 서류는 따로 돌려드리지 않습니다.
       </p>
     </>
   );

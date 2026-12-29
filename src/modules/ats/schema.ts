@@ -90,7 +90,7 @@ export const atsApplications = pgTable("ats_applications", {
   linkHash: text("link_hash"),
   mails: integer("mails").notNull().default(0),
   uploads: integer("uploads").notNull().default(0),
-  expiresAt: at("expires_at").notNull().default(sql`now() + interval '24 hours'`),
+  expiresAt: at("expires_at").notNull().default(sql`now() + interval '7 days'`),
   receivedAt: at("received_at"),
   createdAt: at("created_at").notNull().defaultNow(),
 });

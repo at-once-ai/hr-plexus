@@ -378,7 +378,11 @@ export function RetentionForm({ days, version }: { days: number; version: number
           defaultValue={days}
         />
         <span className="field-help">
-          {RETENTION.min}~{RETENTION.max}일에서 정합니다. 처음 값은 {RETENTION.default}일입니다.
+          회사 내부 규칙에 맞춰 {RETENTION.min}일~3년(1,095일)에서 정합니다. 1년은 365일, 2년은
+          730일입니다. 처음 값은 {RETENTION.default}일입니다.
+        </span>
+        <span className="field-help">
+          지원자는 지원할 때 이 기간에 동의합니다. 길게 정할 때는 내부 규칙 같은 근거를 갖춰 주세요.
         </span>
       </label>
       <Result state={state} />

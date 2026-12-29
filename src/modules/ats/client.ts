@@ -10,7 +10,7 @@ export {
   FORM_FIELD_KEYS,
   FORM_FIELDS,
   type FormQuestion,
-  LINK_HOURS,
+  LINK_DAYS,
   MAX_MAILS,
   MAX_QUESTIONS,
   NOTICE_VERSION,
@@ -18,4 +18,5 @@ export {
   type PostingContent,
   type PostingStatus,
   RETENTION,
+  retentionText,
 } from "./labels";

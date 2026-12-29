@@ -384,10 +384,15 @@ describe("지원서 접수", () => {
     await intake().apply("sample-co", ip(), { ...input, version: 3 });
   });
 
-  it("24시간이 지나면 확인할 수 없고 첨부까지 지운다", async () => {
+  it("7일이 지나면 확인할 수 없고 첨부까지 지운다", async () => {
     const id = await publish({ title: "만료" });
     const old = await submit(id);
     const kept = await submit(id);
+    expect(
+      await raw(
+        sql`select round(extract(epoch from expires_at - now()) / 86400)::int as days from ats_applications where posting_id = ${id}`,
+      ),
+    ).toEqual([{ days: 7 }, { days: 7 }]);
     await intake().confirm("sample-co", kept.token);
     await t.db.execute(sql`alter table ats_applications disable trigger ats_applications_check`);
     await t.db.execute(

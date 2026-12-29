@@ -7,8 +7,9 @@ import {
   type ApplicationForm,
   FILES,
   FORM_FIELDS,
-  LINK_HOURS,
+  LINK_DAYS,
   NOTICE_VERSION,
+  retentionText,
 } from "@/modules/ats/client";
 import { ApiFailure, postJson, useHeadingFocus, useLeaveWarning } from "../../../(app)/client-task";
 
@@ -223,7 +224,7 @@ export function ApplyForm({
           </h2>
           {sent.delivered ? (
             <p>
-              <strong>{sent.email}</strong>로 확인 메일을 보냈습니다. {LINK_HOURS}시간 안에 메일의
+              <strong>{sent.email}</strong>로 확인 메일을 보냈습니다. {LINK_DAYS}일 안에 메일의
               링크를 열어 접수를 마쳐 주세요. 메일이 보이지 않으면 스팸함도 확인해 주세요.
             </p>
           ) : (
@@ -284,7 +285,7 @@ export function ApplyForm({
           <p className="field-help">
             {sent.left > 0
               ? "메일을 다시 보내거나 지원서를 고쳐 내면 앞서 받은 링크는 쓸 수 없습니다."
-              : "지원서를 고쳐 내면 새 지원서가 됩니다. 앞서 받은 링크도 24시간 동안 쓸 수 있으니 하나만 확인해 주세요."}
+              : "지원서를 고쳐 내면 새 지원서가 됩니다. 앞서 받은 링크도 7일 동안 쓸 수 있으니 하나만 확인해 주세요."}
           </p>
         </>
       ) : (
@@ -424,8 +425,8 @@ export function ApplyForm({
                 알아볼 수 없게 바꿔 접수 횟수를 세는 데만 씁니다.
               </li>
               <li>
-                보관 기간: 채용 여부가 확정된 날부터 {retentionDays}일. 메일에서 확인하지 않은
-                지원서는 {LINK_HOURS}시간이 지나면 매일 정리할 때 지웁니다.
+                보관 기간: 채용 여부가 확정된 날부터 {retentionText(retentionDays)}. 메일 확인을
+                마치지 않은 지원서는 {LINK_DAYS}일이 지나면 매일 정리할 때 지웁니다.
               </li>
               <li>
                 처리를 맡은 곳: HR PLEXUS(채용 프로그램 운영). 회사를 대신해 보관하고 처리합니다.

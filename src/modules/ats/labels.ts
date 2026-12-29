@@ -43,7 +43,10 @@ export const DEFAULT_FORM: ApplicationForm = {
   questions: [],
 };
 
-export const RETENTION = { min: 14, max: 180, default: 90 } as const;
+// 상한은 회사 내부 규칙이 보통 2~3년인 것에 맞춘다(PRD v1.30.102).
+export const RETENTION = { min: 14, max: 1095, default: 90 } as const;
+export const retentionText = (days: number) =>
+  days % 365 === 0 ? `${days / 365}년(${days.toLocaleString("ko-KR")}일)` : `${days}일`;
 
 export type PostingContent = {
   title: string;
@@ -109,7 +112,7 @@ export const APPLY_LIMITS = {
   long: 3000,
 } as const;
 export const FILES = { max: 3, mb: 10, pages: 30 } as const;
-export const LINK_HOURS = 24;
+export const LINK_DAYS = 7;
 export const MAX_MAILS = 3;
 // 안내 문구를 바꾸면 버전도 바꾼다. 지원서에 어떤 문구에 동의했는지 남는다.
 export const NOTICE_VERSION = "2026-12-29";

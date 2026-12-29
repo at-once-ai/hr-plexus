@@ -375,7 +375,7 @@ describe("결원과 직무기술서에서 시작", () => {
 });
 
 describe("보관 기간", () => {
-  it("전사 HR만 14~180일에서 바꾸고, 게시한 공고의 기간은 그대로다", async () => {
+  it("전사 HR만 14일~3년에서 바꾸고, 게시한 공고의 기간은 그대로다", async () => {
     await expect(c.as("hrSales", (tx) => setRetention(tx, 60, 0))).rejects.toThrow("전사 범위");
     await trial("hrAll", async (tx) => {
       expect(await retentionSetting(tx)).toEqual({
@@ -385,16 +385,16 @@ describe("보관 기간", () => {
         canEdit: true,
       });
       const first = await publish(tx);
-      for (const days of [13, 181, 30.5, Number.NaN]) {
-        await expect(setRetention(tx, days, 0)).rejects.toThrow("14~180일");
+      for (const days of [13, 1096, 30.5, Number.NaN]) {
+        await expect(setRetention(tx, days, 0)).rejects.toThrow("14~1095일");
       }
       await setRetention(tx, 30, 0);
       await expect(setRetention(tx, 40, 0)).rejects.toThrow("그사이");
       await expect(setRetention(tx, 30, 1)).rejects.toThrow("바뀐 내용이 없습니다");
-      await setRetention(tx, 180, 1);
+      await setRetention(tx, 1095, 1);
       const second = await publish(tx);
       expect((await viewPosting(tx, first)).retentionDays).toBe(90);
-      expect((await viewPosting(tx, second)).retentionDays).toBe(180);
+      expect((await viewPosting(tx, second)).retentionDays).toBe(1095);
     });
   });
 });

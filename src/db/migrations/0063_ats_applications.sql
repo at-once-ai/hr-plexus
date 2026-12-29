@@ -8,6 +8,13 @@ ALTER TABLE ats_settings
 --> statement-breakpoint
 GRANT UPDATE (career_slug, career_open) ON ats_settings TO app_user;
 --> statement-breakpoint
+-- 회사 내부 규칙에 맞춰 3년까지 보관할 수 있게 한다(PRD v1.30.102).
+ALTER TABLE ats_settings DROP CONSTRAINT ats_settings_retention_days_check,
+  ADD CONSTRAINT ats_settings_retention_days_check CHECK (retention_days BETWEEN 14 AND 1095);
+--> statement-breakpoint
+ALTER TABLE ats_postings DROP CONSTRAINT ats_postings_retention_days_check,
+  ADD CONSTRAINT ats_postings_retention_days_check CHECK (retention_days BETWEEN 14 AND 1095);
+--> statement-breakpoint
 CREATE TABLE ats_applications (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL DEFAULT app_tenant_id() REFERENCES tenants(id),
@@ -24,7 +31,7 @@ CREATE TABLE ats_applications (
   link_hash text UNIQUE CHECK (link_hash ~ '^[0-9a-f]{64}$'),
   mails integer NOT NULL DEFAULT 0 CHECK (mails BETWEEN 0 AND 3),
   uploads integer NOT NULL DEFAULT 0 CHECK (uploads BETWEEN 0 AND 12),
-  expires_at timestamptz NOT NULL DEFAULT now() + interval '24 hours',
+  expires_at timestamptz NOT NULL DEFAULT now() + interval '7 days',
   received_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (tenant_id, id),
@@ -152,7 +159,7 @@ CREATE TRIGGER ats_settings_career_slug
   AFTER INSERT OR UPDATE OF career_slug, career_open ON ats_settings
   FOR EACH ROW EXECUTE FUNCTION keep_ats_career_slug();
 --> statement-breakpoint
--- 확인하지 않고 24시간이 지난 지원서를 첨부까지 지운다(B5). 매일 처리에서 부른다.
+-- 지원자가 메일 확인을 마치지 않고 7일이 지난 지원서를 첨부까지 지운다(B5). 매일 처리에서 부른다.
 CREATE FUNCTION app_ats_purge_unconfirmed() RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE n integer;

@@ -718,7 +718,7 @@ export async function setRetention(tx: Tx, days: number, version: number) {
     });
   }
   if (!Number.isInteger(days) || days < RETENTION.min || days > RETENTION.max) {
-    throw invalid(`보관 기간은 ${RETENTION.min}~${RETENTION.max}일 사이로 입력해 주세요.`);
+    throw invalid(`보관 기간은 ${RETENTION.min}~${RETENTION.max}일(3년) 사이로 입력해 주세요.`);
   }
   const before = await readRetention(tx);
   if (before.version !== version) throw settingsStale();
