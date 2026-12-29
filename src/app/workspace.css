@@ -1705,3 +1705,12 @@ html {
     padding: 5px 8px;
   }
 }
+
+/* 2-1b 주 52시간 진행 막대 */
+.attendance-progress {
+  display: block;
+  width: 100%;
+  height: 12px;
+  margin: 4px 0 12px;
+  accent-color: var(--accent);
+}

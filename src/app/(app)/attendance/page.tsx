@@ -4,12 +4,14 @@ import {
   formatMinuteOfDay,
   formatTimeInTimezone,
   getMyAttendanceOverview,
+  getMyWeeklySummary,
   WEEKDAY_LABELS,
   WORK_TYPE_KIND_LABELS,
 } from "@/modules/attendance";
 import { withSession } from "@/modules/auth";
 import { requireSession } from "../../session";
 import { ClockPanel } from "./clock-panel";
+import { WeeklyCard } from "./weekly-card";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +19,12 @@ export default async function AttendancePage() {
   const session = await requireSession();
   const data = await withSession(getDb(), session, async (tx) => {
     try {
-      return { ok: true as const, value: await getMyAttendanceOverview(tx) };
+      const now = new Date();
+      return {
+        ok: true as const,
+        value: await getMyAttendanceOverview(tx, now),
+        weekly: await getMyWeeklySummary(tx, { now }),
+      };
     } catch {
       return { ok: false as const };
     }
@@ -78,6 +85,8 @@ export default async function AttendancePage() {
         ipRestrictionEnabled={overview.settings.ipRestrictionEnabled}
         locationRestrictionEnabled={overview.settings.locationRestrictionEnabled}
       />
+
+      <WeeklyCard data={data.weekly} />
 
       <section className="panel">
         <h2>최근 14일 출퇴근 기록</h2>

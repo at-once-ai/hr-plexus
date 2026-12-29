@@ -7,6 +7,8 @@ import {
   clockIn,
   createWorkType,
   decideCorrectionRequest,
+  getMyWeeklySummary,
+  getTeamAttendanceStatus,
   requestCorrection,
 } from "@/modules/attendance";
 import { withContext } from "@/modules/auth";
@@ -113,7 +115,23 @@ export async function attendancePostgresCases(db: Db, blockedRace: Race) {
     (error: unknown) => (error as { cause?: { code?: string } }).cause?.code === "42501",
   );
 
+  // 5) 2-1b 주 52시간·팀 현황 권한 격리 (실제 PostgreSQL RLS 포함)
+  const pgNow = new Date("2026-10-30T09:00:00Z"); // 18:00 KST
+  const myWeekly = await c.as("a1", (tx) => getMyWeeklySummary(tx, { now: pgNow }));
+  assert.equal(myWeekly.linkedEmployeeId, c.people.a1);
+  assert.ok((myWeekly.summary?.workedMinutes ?? 0) > 0);
+  const adminTeam = await c.as("admin", (tx) => getTeamAttendanceStatus(tx, { now: pgNow }));
+  assert.equal(adminTeam.access, "none");
+  const execTeam = await c.as("exec", (tx) => getTeamAttendanceStatus(tx, { now: pgNow }));
+  assert.equal(execTeam.access, "summary");
+  assert.equal(execTeam.members.length, 0);
+  assert.ok(execTeam.orgSummary.length > 0);
+  const lead1Team = await c.as("lead1", (tx) => getTeamAttendanceStatus(tx, { now: pgNow }));
+  assert.equal(lead1Team.access, "detail");
+  assert.ok(lead1Team.members.some((m) => m.employeeId === c.people.a1));
+  assert.ok(!lead1Team.members.some((m) => m.employeeId === c.people.m1));
+
   console.log(
-    "근태·휴가 2-1a 실제 PostgreSQL 18 동시 출근·중복 정정·승인/취소 실제 잠금 경합·타사/보관역할 격리 통과",
+    "근태·휴가 2-1a/2-1b 실제 PostgreSQL 18 동시 출근·중복 정정·승인/취소 실제 잠금 경합·주52시간 팀 격리·타사/보관역할 격리 통과",
   );
 }
