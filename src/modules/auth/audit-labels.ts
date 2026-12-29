@@ -190,6 +190,13 @@ export const AUDIT_LABELS: Record<string, string> = {
   "hris.headcount.create": "정원 계획 등록",
   "hris.headcount.update": "정원 계획 수정",
   "hris.headcount.cancel": "정원 계획 취소",
+  "ats.posting.create": "채용 공고 작성",
+  "ats.posting.update": "채용 공고 수정",
+  "ats.posting.publish": "채용 공고 게시",
+  "ats.posting.close": "채용 공고 마감",
+  "ats.posting.end": "채용 공고 종료",
+  "ats.posting.delete": "작성 중인 채용 공고 삭제",
+  "ats.settings.update": "지원자 정보 보관 기간 변경",
 };
 
 // 화면 거르기용 묶음. 앞부분이 같은 종류를 함께 고른다.
@@ -198,6 +205,7 @@ export const AUDIT_GROUPS = [
   { key: "certificate", label: "증명서 발급", prefixes: ["certificate."] },
   { key: "record", label: "인사기록카드", prefixes: ["record."] },
   { key: "hris", label: "직무·역량·정원", prefixes: ["hris."] },
+  { key: "ats", label: "채용", prefixes: ["ats."] },
   { key: "econtract", label: "전자계약", prefixes: ["econtract."] },
   { key: "attendance", label: "근태·휴가", prefixes: ["attendance."] },
   {
@@ -249,6 +257,9 @@ const TARGET_LABELS: Record<string, string> = {
   attendance_leave_request: "휴가 신청",
   hris_competency: "역량 사전",
   hris_job_profile: "직무기술서",
+  hris_headcount_plan: "정원 계획",
+  ats_posting: "채용 공고",
+  ats_settings: "채용 설정",
 };
 
 export function auditTargetLabel(targetType: string | null) {

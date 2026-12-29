@@ -35,6 +35,7 @@ import {
 } from "@/modules/subscription";
 import { setupAuthCompany, TODAY } from "@/test/auth-fixture";
 import { approved } from "@/test/core-hr-fixture";
+import { atsPostgresCases } from "./ats-postgres-cases.mjs";
 import { attendancePostgresCases } from "./attendance-postgres-cases.mjs";
 import { auditTransactionPostgresCases } from "./audit-transaction-postgres-cases.mjs";
 import { econtractBulkPostgresCases } from "./econtract-bulk-postgres-cases.mjs";
@@ -148,6 +149,7 @@ try {
   await auditTransactionPostgresCases(db);
   await attendancePostgresCases(db, blockedRace);
   await headcountPostgresCases(db, blockedRace);
+  await atsPostgresCases(db, blockedRace);
   await helpdeskRaceBoundaryPostgresCases(db);
   const c = await setupAuthCompany(db);
   const other = await setupAuthCompany(db);

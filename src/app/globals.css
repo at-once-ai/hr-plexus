@@ -1632,6 +1632,10 @@ fieldset.form.form {
   border-bottom: 1px solid var(--line);
 }
 
+.entry > .full {
+  grid-column: 1 / -1;
+}
+
 .entry button,
 .entry-list > button {
   margin: 0;

@@ -20,6 +20,7 @@ export const ROLE_NAMES: Record<RoleName, string> = {
 // 업무 모듈 화면 주소. 아직 화면이 없는 모듈은 "준비 중" 안내로 간다.
 const MODULE_PAGES: Partial<Record<ModuleCode, string>> = {
   hris: "/hris",
+  ats: "/ats",
   attendance: "/attendance",
   hr_ops: "/helpdesk",
   econtract: "/econtract",
@@ -60,11 +61,14 @@ export const loadShell = cache(async () => {
   return {
     session,
     ...data,
-    menuModules: data.modules.map((m) => ({
-      code: m,
-      label: m === "hr_ops" ? "HR 헬프데스크" : moduleLabel(m),
-      href: moduleHref(m),
-    })),
+    // 채용은 HR 담당자와 경영진만 쓴다(PRD 5.2 R2). 화면과 DB가 권한을 다시 확인한다.
+    menuModules: data.modules
+      .filter((m) => m !== "ats" || data.hr || data.roles.includes("executive"))
+      .map((m) => ({
+        code: m,
+        label: m === "hr_ops" ? "HR 헬프데스크" : m === "ats" ? "채용" : moduleLabel(m),
+        href: moduleHref(m),
+      })),
   };
 });
 

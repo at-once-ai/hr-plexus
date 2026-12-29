@@ -1,0 +1,389 @@
+"use client";
+
+import { useState } from "react";
+import {
+  EMPLOYMENT_TYPES,
+  FIELD_USES,
+  FORM_FIELD_KEYS,
+  FORM_FIELDS,
+  MAX_QUESTIONS,
+  type PostingContent,
+  RETENTION,
+} from "@/modules/ats/client";
+import { useFormAction } from "../../form-tools";
+import {
+  type AtsState,
+  deleteDraftAction,
+  movePostingAction,
+  retentionAction,
+  savePostingAction,
+} from "./actions";
+
+const INIT: AtsState = {};
+const useAtsForm = (action: (prev: AtsState, data: FormData) => Promise<AtsState>) =>
+  useFormAction(action, INIT, (s) => Boolean(s.message), { reset: false });
+
+function Result({ state }: { state: AtsState }) {
+  if (state.error) {
+    return (
+      <p className="alert danger" role="alert">
+        {state.error}
+      </p>
+    );
+  }
+  return state.message ? (
+    <p className="alert success" role="status">
+      {state.message}
+    </p>
+  ) : null;
+}
+
+type Options = {
+  orgs: { id: string; name: string; depth: number }[];
+  jobs: { id: string; code: string; name: string }[];
+};
+
+export function PostingForm({
+  posting,
+  orgId,
+  jobCodeId,
+  planId,
+  content,
+  options,
+}: {
+  // 고칠 때만 있다
+  posting?: { id: string; version: number; published: boolean };
+  orgId: string;
+  jobCodeId: string | null;
+  planId?: string | null;
+  content: PostingContent;
+  // 게시한 공고는 조직·직무를 바꿀 수 없어 없다
+  options: Options | null;
+}) {
+  const { state, pending, form } = useAtsForm(savePostingAction);
+  const [count, setCount] = useState(Math.max(1, content.form.questions.length));
+  return (
+    <form {...form} className="grid-form">
+      {posting ? (
+        <>
+          <input type="hidden" name="id" value={posting.id} />
+          <input type="hidden" name="version" value={posting.version} />
+        </>
+      ) : null}
+      {planId ? <input type="hidden" name="planId" value={planId} /> : null}
+
+      <fieldset className="form grid-form">
+        <legend>기본 정보</legend>
+        <label className="full">
+          공고 제목
+          <input
+            type="text"
+            name="title"
+            required
+            maxLength={100}
+            defaultValue={content.title}
+            placeholder="예: 백엔드 개발자"
+          />
+        </label>
+        {options ? (
+          <>
+            <label>
+              조직
+              <select name="orgId" required defaultValue={orgId}>
+                <option value="" disabled>
+                  조직을 선택하세요
+                </option>
+                {options.orgs.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {"\u00a0\u00a0".repeat(o.depth)}
+                    {o.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              직무(선택)
+              <select name="jobCodeId" defaultValue={jobCodeId ?? ""}>
+                <option value="">직무를 정하지 않음</option>
+                {options.jobs.map((j) => (
+                  <option key={j.id} value={j.id}>
+                    {j.name} ({j.code})
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        ) : null}
+        <label>
+          고용 형태
+          <select name="employmentType" required defaultValue={content.employmentType}>
+            {Object.entries(EMPLOYMENT_TYPES).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          모집 인원(명)
+          <input
+            type="number"
+            name="headcount"
+            required
+            min={1}
+            max={1000}
+            step={1}
+            inputMode="numeric"
+            defaultValue={content.headcount}
+          />
+        </label>
+        <label>
+          접수 마감일(비우면 채용할 때까지)
+          <input type="date" name="closesOn" defaultValue={content.closesOn ?? ""} />
+        </label>
+        <label>
+          근무지
+          <input
+            type="text"
+            name="workLocation"
+            maxLength={200}
+            defaultValue={content.workLocation}
+            placeholder="예: 서울 강남구 본사"
+          />
+        </label>
+      </fieldset>
+
+      <fieldset className="form grid-form">
+        <legend>공고 내용</legend>
+        <label>
+          직무 소개
+          <textarea name="summary" rows={3} maxLength={1000} defaultValue={content.summary} />
+        </label>
+        <label>
+          주요 업무
+          <textarea
+            name="responsibilities"
+            rows={5}
+            defaultValue={content.responsibilities.join("\n")}
+            placeholder="한 줄에 하나씩 적습니다"
+          />
+        </label>
+        <label>
+          자격요건
+          <textarea
+            name="requirements"
+            rows={4}
+            defaultValue={content.requirements.join("\n")}
+            placeholder="한 줄에 하나씩, 이 일을 하는 데 꼭 필요한 것만 적습니다"
+          />
+        </label>
+        <label>
+          우대사항
+          <textarea
+            name="preferred"
+            rows={3}
+            defaultValue={content.preferred.join("\n")}
+            placeholder="한 줄에 하나씩 적습니다"
+          />
+        </label>
+        <label>
+          근로조건
+          <textarea
+            name="conditions"
+            rows={4}
+            maxLength={2000}
+            defaultValue={content.conditions}
+            placeholder="임금, 근무 시간, 계약 기간, 수습 여부를 적습니다"
+          />
+          <span className="field-help">
+            채용한 뒤 여기 적은 조건보다 불리하게 바꿀 수 없으니 사실대로 적어 주세요.
+          </span>
+        </label>
+        <label>
+          전형 절차
+          <textarea
+            name="process"
+            rows={3}
+            maxLength={1000}
+            defaultValue={content.process}
+            placeholder="예: 서류 → 1차 면접 → 최종 면접. 결과는 단계마다 메일로 알려 드립니다"
+          />
+        </label>
+      </fieldset>
+
+      <fieldset className="form grid-form">
+        <legend>지원서 항목</legend>
+        <p className="field-help full">
+          이름, 이메일, 휴대폰은 항상 받습니다. 나머지는 꼭 필요한 것만 고르세요.
+        </p>
+        {FORM_FIELD_KEYS.map((key) => (
+          <label key={key}>
+            {FORM_FIELDS[key]}
+            <select name={key} defaultValue={content.form[key]}>
+              {Object.entries(FIELD_USES).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+        <div className="entry-list full">
+          {Array.from({ length: count }, (_, i) => i).map((i) => {
+            const question = content.form.questions[i];
+            return (
+              <div key={i} className="entry">
+                <label className="full">
+                  질문 {i + 1}(선택)
+                  <input
+                    type="text"
+                    name={`question${i}`}
+                    maxLength={200}
+                    defaultValue={question?.label}
+                    placeholder="예: 가장 어려웠던 장애 대응 경험을 알려 주세요"
+                  />
+                </label>
+                <label className="consent">
+                  <input
+                    type="checkbox"
+                    name={`questionLong${i}`}
+                    defaultChecked={question?.long ?? true}
+                  />{" "}
+                  긴 답을 받음
+                </label>
+                <label className="consent">
+                  <input
+                    type="checkbox"
+                    name={`questionRequired${i}`}
+                    defaultChecked={question?.required ?? false}
+                  />{" "}
+                  꼭 답해야 함
+                </label>
+              </div>
+            );
+          })}
+          {count < MAX_QUESTIONS ? (
+            <button type="button" className="secondary" onClick={() => setCount(count + 1)}>
+              질문 칸 더하기
+            </button>
+          ) : (
+            <p className="field-help">질문은 {MAX_QUESTIONS}개까지 만들 수 있습니다.</p>
+          )}
+        </div>
+        <p className="field-help full">
+          사진, 주민등록번호, 나이, 성별, 키·몸무게, 출신 지역, 혼인 여부, 재산, 가족은 물을 수
+          없습니다. 자주 쓰는 표현은 저장을 막지만 모두 찾지는 못하니 다른 말로도 묻지 마세요.
+        </p>
+      </fieldset>
+
+      {posting?.published ? (
+        <fieldset className="form grid-form">
+          <legend>게시한 공고의 변경</legend>
+          <label className="full">
+            바꾼 이유
+            <input type="text" name="reason" required maxLength={200} />
+            <span className="field-help">
+              변경 이력에 남고 HR 담당자와 경영진이 볼 수 있습니다.
+            </span>
+          </label>
+          <label className="consent">
+            <input type="checkbox" name="fairChange" required /> 지원자에게 불리하게 바꾸지
+            않았거나, 바꿀 정당한 사유가 있습니다.
+          </label>
+        </fieldset>
+      ) : null}
+      <Result state={state} />
+      <button type="submit" disabled={pending}>
+        {pending ? "저장 중…" : posting?.published ? "변경 저장" : "저장하고 미리 보기"}
+      </button>
+    </form>
+  );
+}
+
+const STEP_TEXT = {
+  publish: {
+    button: "공고 게시",
+    confirm: "공고 내용, 지원서 항목, 보관 기간을 확인했습니다. 게시한 뒤에는 지울 수 없습니다.",
+  },
+  close: {
+    button: "접수 마감",
+    confirm: "마감하면 내용을 고치거나 다시 게시할 수 없음을 확인했습니다.",
+  },
+  end: { button: "공고 종료", confirm: "채용이 끝났음을 확인했습니다. 되돌릴 수 없습니다." },
+} as const;
+
+type Target = { id: string; version: number };
+
+export function StepForm({
+  id,
+  version,
+  step,
+  retentionDays,
+}: Target & { step: keyof typeof STEP_TEXT; retentionDays: number }) {
+  const { state, pending, form } = useAtsForm(movePostingAction);
+  const { button, confirm } = STEP_TEXT[step];
+  return (
+    <form {...form} className="form">
+      <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="version" value={version} />
+      <input type="hidden" name="step" value={step} />
+      <input type="hidden" name="retentionDays" value={retentionDays} />
+      <label className="consent">
+        <input type="checkbox" name="confirmed" required /> {confirm}
+      </label>
+      <Result state={state} />
+      <button type="submit" disabled={pending}>
+        {pending ? "처리 중…" : button}
+      </button>
+    </form>
+  );
+}
+
+export function DeleteDraftForm({ id, version }: Target) {
+  const { state, pending, form } = useAtsForm(deleteDraftAction);
+  return (
+    <details>
+      <summary>작성 중인 공고 지우기</summary>
+      <form {...form} className="form">
+        <input type="hidden" name="id" value={id} />
+        <input type="hidden" name="version" value={version} />
+        <label className="consent">
+          <input type="checkbox" name="confirmed" required /> 지우면 되돌릴 수 없음을 확인했습니다.
+        </label>
+        <Result state={state} />
+        <button type="submit" className="danger" disabled={pending}>
+          {pending ? "지우는 중…" : "공고 지우기"}
+        </button>
+      </form>
+    </details>
+  );
+}
+
+export function RetentionForm({ days, version }: { days: number; version: number }) {
+  const { state, pending, form } = useAtsForm(retentionAction);
+  return (
+    <form {...form} className="form">
+      <input type="hidden" name="version" value={version} />
+      <label>
+        보관 기간(일)
+        <input
+          type="number"
+          name="days"
+          required
+          min={RETENTION.min}
+          max={RETENTION.max}
+          step={1}
+          inputMode="numeric"
+          defaultValue={days}
+        />
+        <span className="field-help">
+          {RETENTION.min}~{RETENTION.max}일에서 정합니다. 처음 값은 {RETENTION.default}일입니다.
+        </span>
+      </label>
+      <Result state={state} />
+      <button type="submit" disabled={pending}>
+        {pending ? "저장 중…" : "보관 기간 저장"}
+      </button>
+    </form>
+  );
+}
