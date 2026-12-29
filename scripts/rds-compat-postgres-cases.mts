@@ -92,6 +92,7 @@ export async function rdsCompatPostgresCases(adminPool: pg.Pool) {
       max: 4,
       statement_timeout: 20000,
     });
+    masterPool.on("error", () => {});
 
     // 1) Amazon RDS rds_superuser 동등 권한(비슈퍼·비BYPASSRLS)으로 0000~0056 전체 마이그레이션 적용
     const masterDrizzle = drizzle(masterPool);
@@ -130,6 +131,7 @@ export async function rdsCompatPostgresCases(adminPool: pg.Pool) {
       max: 4,
       statement_timeout: 20000,
     });
+    runtimePool.on("error", () => {});
     const runtimeDrizzle = drizzle(runtimePool);
     const runtimeDb = runtimeDrizzle as unknown as Db;
 

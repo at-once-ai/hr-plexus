@@ -1,4 +1,12 @@
 import { getDb } from "@/db/client";
+import {
+  type AttendanceHomeWidget,
+  formatDurationMinutes,
+  formatLeaveDays,
+  getAttendanceHomeWidget,
+  WEEKLY_LEVEL_BADGE,
+  WEEKLY_LEVEL_LABELS,
+} from "@/modules/attendance";
 import { withSession } from "@/modules/auth";
 import { contractConsents, contractExpiry } from "@/modules/econtract";
 import { BASE, type ConsentCounts, type ExpiringCounts } from "@/modules/econtract/client";
@@ -45,7 +53,21 @@ export default async function Home({
       consentCounts = null;
     }
   }
+  // 근태·휴가 홈 위젯(2-1d): attendance 구독 고객사의 사원·리더·HR에게만 표시(시스템 관리자 미표시).
+  let attendanceWidget: AttendanceHomeWidget | null = null;
+  if (shell.modules.includes("attendance")) {
+    try {
+      attendanceWidget = await withSession(getDb(), shell.session, (tx) =>
+        getAttendanceHomeWidget(tx),
+      );
+    } catch {
+      attendanceWidget = null;
+    }
+  }
   const quick = [
+    ...(shell.modules.includes("attendance")
+      ? [{ href: "/attendance", title: "근태·휴가", text: "출퇴근 · 주 52시간 · 연차" }]
+      : []),
     ...(shell.seesPeople
       ? [{ href: "/hr/employees", title: "사원 찾기", text: "소속 · 사번 · 재직 상태" }]
       : []),
@@ -148,6 +170,58 @@ export default async function Home({
         <p className="notice" role="status">
           비밀번호를 바꿨습니다.
         </p>
+      )}
+      {attendanceWidget && (
+        <section className="panel" aria-labelledby="attendance-home-title">
+          <div className="workspace-section-head">
+            <div>
+              <h2 id="attendance-home-title">근태·휴가 현황</h2>
+              <p className="muted">
+                오늘 출퇴근, 이번 주 누적 근로시간, 잔여 연차와 승인 대기 건수입니다.
+              </p>
+            </div>
+            <a className="btn secondary" href="/attendance">
+              근태·휴가 바로가기
+            </a>
+          </div>
+          <p>
+            {attendanceWidget.linkedEmployee ? (
+              <>
+                <span className="badge">
+                  {attendanceWidget.todayStatus === "working"
+                    ? "근무 중"
+                    : attendanceWidget.todayStatus === "done"
+                      ? "퇴근 완료"
+                      : "출근 전"}
+                </span>{" "}
+                {attendanceWidget.weeklyLevel && attendanceWidget.weeklyWorkedMinutes !== null ? (
+                  <>
+                    이번 주{" "}
+                    <strong>{formatDurationMinutes(attendanceWidget.weeklyWorkedMinutes)}</strong>{" "}
+                    <span className={WEEKLY_LEVEL_BADGE[attendanceWidget.weeklyLevel]}>
+                      {WEEKLY_LEVEL_LABELS[attendanceWidget.weeklyLevel]}
+                    </span>{" "}
+                  </>
+                ) : null}
+                {attendanceWidget.remainingLeaveTenths !== null ? (
+                  <>
+                    · 잔여 연차{" "}
+                    <strong>{formatLeaveDays(attendanceWidget.remainingLeaveTenths)}</strong>
+                  </>
+                ) : null}
+              </>
+            ) : null}
+            {attendanceWidget.pendingCorrections > 0 || attendanceWidget.pendingLeaves > 0 ? (
+              <>
+                {attendanceWidget.linkedEmployee ? " · " : ""}
+                <a href="/attendance/corrections">
+                  정정 대기 {attendanceWidget.pendingCorrections}건
+                </a>{" "}
+                / <a href="/attendance/leave">휴가 대기 {attendanceWidget.pendingLeaves}건</a>
+              </>
+            ) : null}
+          </p>
+        </section>
       )}
       {expiring && (expiring.hrCount > 0 || expiring.businessCount > 0) && (
         <section className="panel" aria-labelledby="expiring-home-title">
