@@ -435,6 +435,13 @@
       "when": 1799000500000,
       "tag": "0061_attendance_place_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1799000600000,
+      "tag": "0062_ats_postings",
+      "breakpoints": true
     }
   ]
 }

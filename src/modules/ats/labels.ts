@@ -1,0 +1,96 @@
+// 채용 화면과 서버가 함께 쓰는 이름표. 서버 전용 코드를 넣지 않는다.
+export type PostingStatus = "draft" | "published" | "closed" | "ended";
+export const POSTING_STATUS: Record<PostingStatus, { label: string; badge: string }> = {
+  draft: { label: "작성 중", badge: "badge info" },
+  published: { label: "게시", badge: "badge success" },
+  closed: { label: "마감", badge: "badge warning" },
+  ended: { label: "종료", badge: "badge" },
+};
+
+export type EmploymentType = "regular" | "contract" | "part_time" | "intern";
+export const EMPLOYMENT_TYPES: Record<EmploymentType, string> = {
+  regular: "정규직",
+  contract: "계약직",
+  part_time: "시간제",
+  intern: "인턴",
+};
+
+export type FieldUse = "off" | "optional" | "required";
+export const FIELD_USES: Record<FieldUse, string> = {
+  off: "받지 않음",
+  optional: "선택",
+  required: "필수",
+};
+
+// 공고마다 고르는 지원서 항목(R7). 이름·이메일·휴대폰은 항상 필수라 여기에 없다.
+export const FORM_FIELDS = {
+  career: "경력",
+  education: "학력",
+  coverLetter: "자기소개",
+  attachments: "첨부 파일(PDF)",
+} as const;
+export type FormField = keyof typeof FORM_FIELDS;
+export const FORM_FIELD_KEYS = Object.keys(FORM_FIELDS) as FormField[];
+
+export type FormQuestion = { label: string; long: boolean; required: boolean };
+export type ApplicationForm = Record<FormField, FieldUse> & { questions: FormQuestion[] };
+export const MAX_QUESTIONS = 10;
+export const DEFAULT_FORM: ApplicationForm = {
+  career: "optional",
+  education: "off",
+  coverLetter: "optional",
+  attachments: "optional",
+  questions: [],
+};
+
+export const RETENTION = { min: 14, max: 180, default: 90 } as const;
+
+export type PostingContent = {
+  title: string;
+  employmentType: EmploymentType;
+  headcount: number;
+  workLocation: string;
+  summary: string;
+  responsibilities: string[];
+  requirements: string[];
+  preferred: string[];
+  conditions: string;
+  process: string;
+  closesOn: string | null;
+  form: ApplicationForm;
+};
+export type RevisionContent = PostingContent;
+
+export const CONTENT_LABELS: Record<keyof PostingContent, string> = {
+  title: "공고 제목",
+  employmentType: "고용 형태",
+  headcount: "모집 인원",
+  workLocation: "근무지",
+  summary: "직무 소개",
+  responsibilities: "주요 업무",
+  requirements: "자격요건",
+  preferred: "우대사항",
+  conditions: "근로조건",
+  process: "전형 절차",
+  closesOn: "접수 마감일",
+  form: "지원서 항목",
+};
+export const CONTENT_KEYS = Object.keys(CONTENT_LABELS) as (keyof PostingContent)[];
+
+// 화면에 보일 값(변경 이력 비교용)
+export function contentText(content: PostingContent, key: keyof PostingContent): string {
+  if (key === "employmentType") return EMPLOYMENT_TYPES[content.employmentType];
+  if (key === "headcount") return `${content.headcount}명`;
+  if (key === "closesOn") return content.closesOn ?? "채용할 때까지";
+  if (key === "form") {
+    return [
+      ...FORM_FIELD_KEYS.map((f) => `${FORM_FIELDS[f]}: ${FIELD_USES[content.form[f]]}`),
+      ...content.form.questions.map(
+        (q) =>
+          `질문: ${q.label} (${q.long ? "긴 답" : "짧은 답"}, ${q.required ? "필수" : "선택"})`,
+      ),
+    ].join("\n");
+  }
+  const value = content[key];
+  return (Array.isArray(value) ? value.join("\n") : value) || "없음";
+}

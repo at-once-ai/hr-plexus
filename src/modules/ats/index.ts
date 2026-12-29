@@ -1,0 +1,16 @@
+// 채용(ATS) 공개 창구(PRD 5.2). 화면 부품에서 쓰는 이름표는 ./client에서 가져온다.
+export {
+  AtsError,
+  atsAccess,
+  createPosting,
+  deleteDraft,
+  listPostings,
+  movePosting,
+  newPosting,
+  type PostingInput,
+  type PostingStep,
+  retentionSetting,
+  setRetention,
+  updatePosting,
+  viewPosting,
+} from "./service";
