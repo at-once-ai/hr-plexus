@@ -16,6 +16,22 @@ export {
   type WorkBreakdown,
   type WorkTypeRule,
 } from "./calc";
+export {
+  type ComplianceAnnualRequestInput,
+  type ComplianceFinding,
+  type ComplianceGrantInput,
+  type ComplianceRecordInput,
+  evaluateEmployeeCompliance,
+} from "./compliance";
+export {
+  type AttendanceComplianceReport,
+  type AttendanceHomeWidget,
+  type ComplianceItem,
+  type ComplianceOrgSummary,
+  type ComplianceRuleCounts,
+  getAttendanceComplianceReport,
+  getAttendanceHomeWidget,
+} from "./compliance-service";
 export { AttendanceError } from "./errors";
 export {
   ATTENDANCE_SUBSCRIBER,
@@ -23,6 +39,11 @@ export {
   registerAttendanceEventSubscriber,
 } from "./events";
 export {
+  COMPLIANCE_RULE_LABELS,
+  COMPLIANCE_SEVERITY_BADGE,
+  COMPLIANCE_SEVERITY_LABELS,
+  type ComplianceRuleCode,
+  type ComplianceSeverity,
   formatLeaveDays,
   LEAVE_STATUS_BADGE,
   LEAVE_STATUS_LABELS,

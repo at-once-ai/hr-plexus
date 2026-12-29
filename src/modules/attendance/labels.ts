@@ -90,3 +90,33 @@ export function formatLeaveDays(tenths: number): string {
   const frac = abs % 10;
   return frac === 0 ? `${sign}${whole}일` : `${sign}${whole}.${frac}일`;
 }
+
+// 2-1d 5대 법정 기준 규칙 기반 "검토 필요" 점검(A6, 비자문)
+export type ComplianceRuleCode =
+  | "weekly_52h"
+  | "statutory_break"
+  | "missing_clock_out"
+  | "overtime_night_holiday"
+  | "annual_leave_grant";
+
+export type ComplianceSeverity = "critical" | "warning" | "info";
+
+export const COMPLIANCE_RULE_LABELS: Record<ComplianceRuleCode, string> = {
+  weekly_52h: "주 52시간 한도",
+  statutory_break: "법정 휴게시간",
+  missing_clock_out: "퇴근 미체크·기록 누락",
+  overtime_night_holiday: "연장·야간·휴일 가산 근로",
+  annual_leave_grant: "연차 자동 부여·소멸",
+};
+
+export const COMPLIANCE_SEVERITY_LABELS: Record<ComplianceSeverity, string> = {
+  critical: "즉시 검토",
+  warning: "검토 필요",
+  info: "참고 확인",
+};
+
+export const COMPLIANCE_SEVERITY_BADGE: Record<ComplianceSeverity, string> = {
+  critical: "badge danger",
+  warning: "badge warning",
+  info: "badge info",
+};
