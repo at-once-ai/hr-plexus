@@ -124,6 +124,8 @@ async function run(
       return;
     case "켜기":
     case "on": {
+      const { registerAttendanceEventSubscriber } = await import("@/modules/attendance");
+      registerAttendanceEventSubscriber();
       const [module, startDate, endDate] = args;
       if (!startDate) throw new UsageError("시작일을 적으세요.");
       const { id } = await op((tx) =>

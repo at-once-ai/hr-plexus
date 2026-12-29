@@ -3,9 +3,11 @@
 
 import { sql } from "drizzle-orm";
 import { openDb } from "@/db/client";
+import { registerAttendanceEventSubscriber } from "@/modules/attendance";
 import { runDailyEvents } from "@/modules/core-hr";
 import { deliverEvents } from "@/modules/events";
 
+registerAttendanceEventSubscriber();
 const handle = openDb();
 try {
   // 공개 확인 빈도 제한의 만료 기록만 정리한다. 인사/문서 보관 정책의 파기 작업이 아니다.

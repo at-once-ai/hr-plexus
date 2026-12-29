@@ -168,6 +168,15 @@ export const AUDIT_LABELS: Record<string, string> = {
   "attendance.correction.cancel": "근태 정정 요청 취소",
   "attendance.correction.approve": "근태 정정 승인",
   "attendance.correction.reject": "근태 정정 반려",
+  "attendance.leave_type.create": "휴가 유형 등록",
+  "attendance.leave_type.toggle": "휴가 유형 사용 상태 변경",
+  "attendance.leave.grant_sync": "연차 자동 부여 동기화",
+  "attendance.leave.grant_adjust": "연차 수동 조정(HR)",
+  "attendance.leave.request": "휴가 신청",
+  "attendance.leave.cancel": "휴가 신청 취소",
+  "attendance.leave.approve": "휴가 승인",
+  "attendance.leave.reject": "휴가 반려",
+  "attendance.leave.event_sync": "인사 이벤트 기반 근태·휴가 자동 반영",
 };
 
 // 화면 거르기용 묶음. 앞부분이 같은 종류를 함께 고른다.
@@ -221,6 +230,9 @@ const TARGET_LABELS: Record<string, string> = {
   attendance_assignment: "근무 배정",
   attendance_record: "근태 기록",
   attendance_correction: "근태 정정 요청",
+  attendance_leave_type: "휴가 유형",
+  attendance_leave_grant: "연차 부여",
+  attendance_leave_request: "휴가 신청",
 };
 
 export function auditTargetLabel(targetType: string | null) {

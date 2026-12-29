@@ -31,6 +31,7 @@ export default async function AttendanceLayout({ children }: { children: ReactNo
         label="근태·휴가 메뉴"
         links={[
           { href: "/attendance", label: "내 출퇴근" },
+          { href: "/attendance/leave", label: "휴가 · 연차" },
           { href: "/attendance/team", label: "팀 현황" },
           { href: "/attendance/corrections", label: "정정 요청·승인" },
           { href: "/attendance/settings", label: "근무 유형 · 설정" },

@@ -4,12 +4,18 @@ import { sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db/client";
 import {
   cancelCorrectionRequest,
+  cancelLeaveRequest,
   clockIn,
   createWorkType,
   decideCorrectionRequest,
+  decideLeaveRequest,
+  ensureDefaultLeaveTypes,
   getMyWeeklySummary,
   getTeamAttendanceStatus,
+  listLeaveTypes,
   requestCorrection,
+  requestLeave,
+  syncEmployeeAnnualLeave,
 } from "@/modules/attendance";
 import { withContext } from "@/modules/auth";
 import { startSubscription } from "@/modules/subscription";
@@ -131,7 +137,80 @@ export async function attendancePostgresCases(db: Db, blockedRace: Race) {
   assert.ok(lead1Team.members.some((m) => m.employeeId === c.people.a1));
   assert.ok(!lead1Team.members.some((m) => m.employeeId === c.people.m1));
 
+  // 6) 2-1c 휴가·연차 실제 PostgreSQL 18 동시 잔여 초과 경합·승인/취소 잠금 경합·보관역할 격리
+  await c.as("hrAll", (tx) => ensureDefaultLeaveTypes(tx));
+  await c.as("hrAll", (tx) => syncEmployeeAnnualLeave(tx, c.people.a1, TODAY));
+  const leaveTypes = await c.as("a1", (tx) => listLeaveTypes(tx));
+  const annualType = leaveTypes.find((x) => x.code === "ANNUAL");
+  assert.ok(annualType);
+
+  // 잔여 15일 상태에서 10일짜리 2건 동시 신청 → advisory lock으로 1건만 성공(총 20일 초과 차단)
+  const leaveReqs = await Promise.allSettled([
+    c.as("a1", (tx) =>
+      requestLeave(tx, {
+        leaveTypeId: annualType.id,
+        startDate: "2026-11-02",
+        endDate: "2026-11-13", // 영업일 10일
+        unit: "day",
+        reason: "동시 휴가 A",
+      }),
+    ),
+    c.as("a1", (tx) =>
+      requestLeave(tx, {
+        leaveTypeId: annualType.id,
+        startDate: "2026-11-16",
+        endDate: "2026-11-27", // 영업일 10일
+        unit: "day",
+        reason: "동시 휴가 B",
+      }),
+    ),
+  ]);
+  assert.equal(leaveReqs.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(leaveReqs.filter((r) => r.status === "rejected").length, 1);
+  const wonLeave = leaveReqs.find((r) => r.status === "fulfilled");
+  assert.ok(wonLeave && wonLeave.status === "fulfilled");
+  const leaveReqId = (wonLeave.value as { id: string }).id;
+
+  // 실제 잠금 대기: 리더 승인 vs 직원 취소 경합 → 선행 1건만 성공
+  const leaveRace = await blockedRace(
+    (ready, gate) =>
+      c.as("lead1", async (tx) => {
+        await decideLeaveRequest(tx, {
+          requestId: leaveReqId,
+          decision: "approved",
+          note: "승인 선행",
+        });
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      c.as("a1", async (tx) => {
+        await mark(tx);
+        // 이미 승인된 뒤라도 취소 요청은 잠금 해제 후 재검사
+        return cancelLeaveRequest(tx, leaveReqId);
+      }),
+  );
+  assert.equal(leaveRace[0].status, "fulfilled");
+  // 시작일이 미래이므로 승인 후 본인 취소가 정상 처리되어 cancelled로 수렴(잠금 직렬화 확인)
+  assert.equal(leaveRace[1].status, "fulfilled");
+
+  // operator_archive_check_owner는 attendance_leave_requests의 tenant_id만 조회 가능, reason 거부(42501)
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`set local role operator_archive_check_owner`);
+    const found = await tx.execute<{ present: boolean }>(
+      sql`select exists(select 1 from public.attendance_leave_requests where tenant_id = ${c.tenantId}::uuid) as present`,
+    );
+    assert.equal(found.rows[0].present, true);
+  });
+  await assert.rejects(
+    db.transaction(async (tx) => {
+      await tx.execute(sql`set local role operator_archive_check_owner`);
+      await tx.execute(sql`select reason from public.attendance_leave_requests`);
+    }),
+    (error: unknown) => (error as { cause?: { code?: string } }).cause?.code === "42501",
+  );
+
   console.log(
-    "근태·휴가 2-1a/2-1b 실제 PostgreSQL 18 동시 출근·중복 정정·승인/취소 실제 잠금 경합·주52시간 팀 격리·타사/보관역할 격리 통과",
+    "근태·휴가 2-1a/2-1b/2-1c 실제 PostgreSQL 18 동시 출근·정정·휴가 잔여 초과 경합·주52시간 팀 격리·타사/보관역할 격리 통과",
   );
 }

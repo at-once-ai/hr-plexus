@@ -30,9 +30,20 @@ try {
     npm run test:postgres
     $result = $LASTEXITCODE
 } finally {
-    if ($started) { & "$pgBin/pg_ctl.exe" -D $pgData -w stop }
+    if ($started) {
+        try { & "$pgBin/pg_ctl.exe" -D $pgData -m fast -w stop } catch {}
+    }
     $env:PGPASSWORD = $previousPassword
     $env:POSTGRES_TEST_URL = $previousUrl
     $env:BCRYPT_COST = $previousCost
+    if ($env:KEEP_PG_TEST_DATA -ne '1' -and (Test-Path -LiteralPath $pgRoot)) {
+        for ($i = 0; $i -lt 5 -and (Test-Path -LiteralPath $pgRoot); $i++) {
+            try {
+                Remove-Item -LiteralPath $pgRoot -Recurse -Force -ErrorAction Stop
+            } catch {
+                Start-Sleep -Milliseconds 300
+            }
+        }
+    }
 }
 exit $result
