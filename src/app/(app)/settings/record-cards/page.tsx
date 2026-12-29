@@ -27,16 +27,18 @@ export default async function CardSettingsPage() {
         {Object.entries(SECTIONS).map(([section, def]) => (
           <fieldset key={section}>
             <legend>{def.label}</legend>
-            {Object.entries(def.fields).map(([field, label]) => (
-              <label key={field}>
-                <input
-                  type="checkbox"
-                  name={`${section}.${field}`}
-                  defaultChecked={settings.enabled[`${section}.${field}`]}
-                />
-                {label}
-              </label>
-            ))}
+            <div className="options">
+              {Object.entries(def.fields).map(([field, label]) => (
+                <label key={field}>
+                  <input
+                    type="checkbox"
+                    name={`${section}.${field}`}
+                    defaultChecked={settings.enabled[`${section}.${field}`]}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
           </fieldset>
         ))}
       </ActionForm>

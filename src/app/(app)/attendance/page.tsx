@@ -1,5 +1,6 @@
 import { getDb } from "@/db/client";
 import {
+  clockPanelState,
   formatDurationMinutes,
   formatMinuteOfDay,
   formatTimeInTimezone,
@@ -49,11 +50,17 @@ export default async function AttendancePage() {
     );
   }
 
-  const canClockOut = Boolean(overview.openRecord);
-  const canClockIn = !canClockOut && !overview.todayRecord;
+  const clock = clockPanelState(overview);
 
   return (
     <>
+      <ClockPanel
+        state={clock}
+        openClockInLabel={
+          clock.openClockInAt ? formatTimeInTimezone(clock.openClockInAt, clock.timezone) : null
+        }
+      />
+
       <section className="panel">
         <h2>적용 근무 유형 ({overview.today})</h2>
         {overview.workType ? (
@@ -72,19 +79,6 @@ export default async function AttendancePage() {
           </p>
         )}
       </section>
-
-      <ClockPanel
-        canClockIn={canClockIn}
-        canClockOut={canClockOut}
-        openWorkDate={overview.openRecord?.workDate ?? null}
-        openClockInLabel={
-          overview.openRecord
-            ? formatTimeInTimezone(overview.openRecord.clockInAt, overview.timezone)
-            : null
-        }
-        ipRestrictionEnabled={overview.settings.ipRestrictionEnabled}
-        locationRestrictionEnabled={overview.settings.locationRestrictionEnabled}
-      />
 
       <WeeklyCard data={data.weekly} />
 

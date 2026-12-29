@@ -108,6 +108,7 @@ export {
   cancelCorrectionRequest,
   clockIn,
   clockOut,
+  clockPanelState,
   createWorkType,
   decideCorrectionRequest,
   editAttendanceRecord,

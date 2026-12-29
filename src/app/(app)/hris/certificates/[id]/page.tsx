@@ -11,16 +11,39 @@ export default async function CertificatePage({ params }: { params: Promise<{ id
   return (
     <section className="panel">
       <h2>{CERTIFICATE_KINDS[data.kind]}</h2>
-      <p>발급번호: {data.id}</p>
-      <p>
-        발급일: {data.issuedOn} · 상태: {data.status === "issued" ? "유효" : "취소"}
-      </p>
-      <p>성명: {data.snapshot.name}</p>
-      <p>
-        근무기간: {data.snapshot.from} ~ {data.snapshot.to}
-        {data.snapshot.employed ? " (현재 재직 중)" : ""}
-      </p>
-      <p>발급기관: {data.snapshot.issuer.name}</p>
+      <dl className="facts">
+        <dt>상태</dt>
+        <dd>
+          <span className={data.status === "issued" ? "badge success" : "badge"}>
+            {data.status === "issued" ? "유효" : "취소"}
+          </span>
+        </dd>
+        <dt>성명</dt>
+        <dd>{data.snapshot.name}</dd>
+        <dt>근무기간</dt>
+        <dd>
+          {data.snapshot.from} ~ {data.snapshot.to}
+          {data.snapshot.employed ? " (현재 재직 중)" : ""}
+        </dd>
+        <dt>발급기관</dt>
+        <dd>{data.snapshot.issuer.name}</dd>
+        <dt>발급일</dt>
+        <dd>{data.issuedOn}</dd>
+        <dt>발급번호</dt>
+        <dd>{data.id}</dd>
+        {data.delegationReason && (
+          <>
+            <dt>대신 발급한 사유</dt>
+            <dd>{data.delegationReason}</dd>
+          </>
+        )}
+        {data.revocationReason && (
+          <>
+            <dt>취소 사유</dt>
+            <dd>{data.revocationReason}</dd>
+          </>
+        )}
+      </dl>
       {data.status === "issued" && (
         <p>
           <a className="btn" href={`/api/certificates/${id}/download`}>
@@ -28,8 +51,6 @@ export default async function CertificatePage({ params }: { params: Promise<{ id
           </a>
         </p>
       )}
-      {data.delegationReason && <p>대행 사유: {data.delegationReason}</p>}
-      {data.revocationReason && <p>취소 사유: {data.revocationReason}</p>}
       <p>
         <Link href="/hris/certificates">발급·대장으로</Link>
       </p>
@@ -43,7 +64,7 @@ export default async function CertificatePage({ params }: { params: Promise<{ id
           <input type="hidden" name="id" value={id} />
           <label>
             취소 사유
-            <textarea name="reason" required maxLength={2000} />
+            <textarea name="reason" rows={3} required maxLength={2000} />
           </label>
         </ActionForm>
       )}

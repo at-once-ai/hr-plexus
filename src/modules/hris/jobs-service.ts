@@ -408,9 +408,10 @@ export async function setJobProfileStatus(tx: Tx, jobProfileId: string, status: 
   return updated;
 }
 
-export async function listJobProfiles(tx: Tx) {
+// 기본은 최근 200건만 읽는다. 편집하는 전사 HR(all)은 덮어쓰기를 막으려고 직무마다 저장된 내용을 모두 읽는다.
+export async function listJobProfiles(tx: Tx, { all = false }: { all?: boolean } = {}) {
   await requireCanRead(tx);
-  const profiles = await tx
+  const query = tx
     .select({
       profile: hrisJobProfiles,
       jobCode: codes.code,
@@ -418,8 +419,8 @@ export async function listJobProfiles(tx: Tx) {
     })
     .from(hrisJobProfiles)
     .innerJoin(codes, eq(codes.id, hrisJobProfiles.jobCodeId))
-    .orderBy(desc(hrisJobProfiles.updatedAt))
-    .limit(200);
+    .orderBy(desc(hrisJobProfiles.updatedAt));
+  const profiles = await (all ? query : query.limit(200));
 
   if (profiles.length === 0) return [];
   const profileIds = profiles.map((p) => p.profile.id);

@@ -1,19 +1,18 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useState } from "react";
 import type { AttendanceSettingsDto } from "@/modules/attendance";
 import { WEEKDAY_LABELS, WORK_TYPE_KIND_LABELS } from "@/modules/attendance/labels";
-import { type AttendanceActionState, settingsAction } from "../actions";
+import { settingsAction } from "../actions";
+import { useAttendanceForm } from "../use-form";
+import { LocationFields } from "./location-fields";
 
 export function CreateWorkTypeForm() {
-  const [state, action, pending] = useActionState<AttendanceActionState, FormData>(
-    settingsAction,
-    {},
-  );
+  const { state, pending, form } = useAttendanceForm(settingsAction);
   const [kind, setKind] = useState<"fixed" | "staggered" | "flexible" | "shift">("fixed");
 
   return (
-    <form action={action} className="grid-form">
+    <form {...form} onReset={() => setKind("fixed")} className="grid-form">
       <input type="hidden" name="op" value="create_work_type" />
       <label>
         코드(영문·숫자)
@@ -39,19 +38,21 @@ export function CreateWorkTypeForm() {
           ))}
         </select>
       </label>
-      <fieldset className="consent">
+      <fieldset>
         <legend>소정근로요일</legend>
-        {WEEKDAY_LABELS.map((label, idx) => (
-          <label key={label}>
-            <input
-              type="checkbox"
-              name="workDays"
-              value={idx}
-              defaultChecked={idx >= 1 && idx <= 5}
-            />{" "}
-            {label}
-          </label>
-        ))}
+        <div className="options">
+          {WEEKDAY_LABELS.map((label, idx) => (
+            <label key={label}>
+              <input
+                type="checkbox"
+                name="workDays"
+                value={idx}
+                defaultChecked={idx >= 1 && idx <= 5}
+              />
+              {label}
+            </label>
+          ))}
+        </div>
       </fieldset>
       <label>
         기준 출근 시각
@@ -63,7 +64,7 @@ export function CreateWorkTypeForm() {
       </label>
       {kind === "shift" && (
         <label className="consent">
-          <input type="checkbox" name="endNextDay" /> 익일 종료(야간 교대 자정 넘김)
+          <input type="checkbox" name="endNextDay" /> 퇴근이 다음 날입니다(야간 교대)
         </label>
       )}
       {kind === "staggered" && (
@@ -102,8 +103,16 @@ export function CreateWorkTypeForm() {
         최소 고정 휴게(분)
         <input type="number" name="fixedBreakMinutes" min={0} max={480} defaultValue={0} />
       </label>
-      {state.ok && <p className="alert ok">{state.ok}</p>}
-      {state.error && <p className="alert danger">{state.error}</p>}
+      {state.ok && (
+        <p className="alert success" role="status">
+          {state.ok}
+        </p>
+      )}
+      {state.error && (
+        <p className="alert danger" role="alert">
+          {state.error}
+        </p>
+      )}
       <button type="submit" className="btn" disabled={pending}>
         {pending ? "등록 중..." : "근무 유형 등록"}
       </button>
@@ -118,19 +127,20 @@ export function ToggleWorkTypeButton({
   workTypeId: string;
   active: boolean;
 }) {
-  const [state, action, pending] = useActionState<AttendanceActionState, FormData>(
-    settingsAction,
-    {},
-  );
+  const { state, pending, form } = useAttendanceForm(settingsAction);
   return (
-    <form action={action}>
+    <form {...form}>
       <input type="hidden" name="op" value="toggle_work_type" />
       <input type="hidden" name="workTypeId" value={workTypeId} />
       <input type="hidden" name="active" value={active ? "false" : "true"} />
       <button type="submit" className="secondary small" disabled={pending}>
         {active ? "사용 중지" : "다시 사용"}
       </button>
-      {state.error && <p className="alert danger">{state.error}</p>}
+      {state.error && (
+        <p className="alert danger" role="alert">
+          {state.error}
+        </p>
+      )}
     </form>
   );
 }
@@ -144,12 +154,9 @@ export function AssignWorkTypeForm({
   workTypes: Array<{ id: string; code: string; name: string }>;
   defaultDate: string;
 }) {
-  const [state, action, pending] = useActionState<AttendanceActionState, FormData>(
-    settingsAction,
-    {},
-  );
+  const { state, pending, form } = useAttendanceForm(settingsAction);
   return (
-    <form action={action} className="grid-form">
+    <form {...form} className="grid-form">
       <input type="hidden" name="op" value="assign_work_type" />
       <label>
         사원
@@ -181,8 +188,16 @@ export function AssignWorkTypeForm({
         배정 메모(선택)
         <input type="text" name="note" maxLength={200} placeholder="예: 2027년 1월 교대조 편성" />
       </label>
-      {state.ok && <p className="alert ok">{state.ok}</p>}
-      {state.error && <p className="alert danger">{state.error}</p>}
+      {state.ok && (
+        <p className="alert success" role="status">
+          {state.ok}
+        </p>
+      )}
+      {state.error && (
+        <p className="alert danger" role="alert">
+          {state.error}
+        </p>
+      )}
       <button type="submit" className="btn" disabled={pending}>
         {pending ? "배정 중..." : "근무 유형 배정"}
       </button>
@@ -191,15 +206,12 @@ export function AssignWorkTypeForm({
 }
 
 export function AttendanceSettingsForm({ settings }: { settings: AttendanceSettingsDto }) {
-  const [state, action, pending] = useActionState<AttendanceActionState, FormData>(
-    settingsAction,
-    {},
-  );
+  const { state, pending, form } = useAttendanceForm(settingsAction, { reset: false });
   return (
-    <form action={action} className="grid-form">
+    <form {...form} className="grid-form">
       <input type="hidden" name="op" value="update_settings" />
       <label>
-        주 52시간 기준 시작 요일
+        주 52시간 계산 시작 요일
         <select name="weekStartDay" defaultValue={String(settings.weekStartDay)}>
           {WEEKDAY_LABELS.map((label, idx) => (
             <option key={label} value={idx}>
@@ -215,42 +227,60 @@ export function AttendanceSettingsForm({ settings }: { settings: AttendanceSetti
           <option value="fiscal_year">회계연도 기준(1월 1일)</option>
         </select>
       </label>
-      <label className="consent">
-        <input
-          type="checkbox"
-          name="ipRestrictionEnabled"
-          defaultChecked={settings.ipRestrictionEnabled}
-        />{" "}
-        사내 IP 대역 체크 제한 사용(신뢰 프록시 헤더 검증 필요)
-      </label>
-      <label>
-        허용 IP / CIDR 목록(줄바꿈 또는 쉼표 구분, 최대 30개)
-        <textarea
-          name="allowedCidrs"
-          rows={3}
-          defaultValue={settings.allowedCidrs.join("\n")}
-          placeholder="예: 203.0.113.0/24"
-        />
-      </label>
-      <label className="consent">
-        <input
-          type="checkbox"
-          name="locationRestrictionEnabled"
-          defaultChecked={settings.locationRestrictionEnabled}
-        />{" "}
-        사업장 위치 반경 제한 사용(사원 GPS 원문은 저장하지 않고 반경 일치 여부만 기록)
-      </label>
-      <label>
-        허용 사업장 위치 JSON 배열(최대 20개)
-        <textarea
-          name="allowedLocationsJson"
-          rows={4}
-          defaultValue={JSON.stringify(settings.allowedLocations, null, 2)}
-          placeholder='[{"name":"본사","lat":37.5012,"lng":127.0396,"radiusMeters":200}]'
-        />
-      </label>
-      {state.ok && <p className="alert ok">{state.ok}</p>}
-      {state.error && <p className="alert danger">{state.error}</p>}
+      <fieldset className="form">
+        <legend>사내 네트워크 제한</legend>
+        <label>
+          <input
+            type="checkbox"
+            name="ipRestrictionEnabled"
+            defaultChecked={settings.ipRestrictionEnabled}
+          />
+          등록한 사내 네트워크에서만 출퇴근 체크 허용
+        </label>
+        <label>
+          허용 네트워크 주소
+          <textarea
+            name="allowedCidrs"
+            rows={3}
+            defaultValue={settings.allowedCidrs.join("\n")}
+            placeholder="예: 203.0.113.0/24"
+            aria-describedby="cidr-help"
+          />
+        </label>
+        <p className="field-help" id="cidr-help">
+          한 줄에 하나씩, 최대 30개까지 적습니다. 서버의 신뢰 프록시 설정이 끝난 뒤에 켜세요.
+        </p>
+      </fieldset>
+      <fieldset className="form">
+        <legend>사업장 위치 제한</legend>
+        <p className="alert">
+          아직 켜지 마세요. 보안 설정이 위치 확인을 막고 있어, 켜면 직원이 출퇴근을 체크할 수
+          없습니다. 직원 위치 동의 절차와 함께 준비하고 있습니다.
+        </p>
+        <label>
+          <input
+            type="checkbox"
+            name="locationRestrictionEnabled"
+            defaultChecked={settings.locationRestrictionEnabled}
+          />
+          등록한 사업장 반경 안에서만 출퇴근 체크 허용
+        </label>
+        <p className="field-help">
+          모든 직원에게 똑같이 적용됩니다. 직원의 위치 좌표는 저장하지 않고 반경 안인지 여부와
+          사업장 이름만 기록합니다.
+        </p>
+        <LocationFields initial={settings.allowedLocations} />
+      </fieldset>
+      {state.ok && (
+        <p className="alert success" role="status">
+          {state.ok}
+        </p>
+      )}
+      {state.error && (
+        <p className="alert danger" role="alert">
+          {state.error}
+        </p>
+      )}
       <button type="submit" className="btn" disabled={pending}>
         {pending ? "저장 중..." : "회사 근태 설정 저장"}
       </button>

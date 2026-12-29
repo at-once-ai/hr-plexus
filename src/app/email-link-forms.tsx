@@ -83,6 +83,7 @@ export function ActivateAccountForm() {
 export function PasswordResetForm() {
   const token = useLinkToken();
   const [state, action, pending] = useActionState(requestPasswordResetAction, null);
+  const [email, setEmail] = useState("");
   return token ? (
     <SetPasswordForm token={token} purpose="reset" />
   ) : (
@@ -93,6 +94,8 @@ export function PasswordResetForm() {
         name="email"
         type="email"
         autoComplete="email"
+        defaultValue={email}
+        onChange={(event) => setEmail(event.target.value)}
         maxLength={254}
         aria-describedby={state ? "email-feedback" : undefined}
         required
