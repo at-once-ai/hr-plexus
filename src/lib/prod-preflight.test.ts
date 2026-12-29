@@ -39,6 +39,13 @@ function validProdEnv(): Record<string, string> {
 }
 
 describe("1-10 운영 사전 점검 checkProdEnv(O3)", () => {
+  it("운영에서 채용 접수를 열면 실패한다", () => {
+    const find = (env: Record<string, string>) =>
+      checkProdEnv(env).find((item) => item.name.includes("채용 지원 접수"));
+    expect(find(validProdEnv())).toMatchObject({ ok: true, detail: "disabled" });
+    expect(find({ ...validProdEnv(), ATS_APPLY_MODE: "mock" })?.ok).toBe(false);
+  });
+
   it("정상 운영 환경변수는 전 항목 통과하고 어떤 비밀값도 출력에 포함하지 않는다", () => {
     const env = validProdEnv();
     const items = checkProdEnv(env);

@@ -197,6 +197,8 @@ export const AUDIT_LABELS: Record<string, string> = {
   "ats.posting.end": "채용 공고 종료",
   "ats.posting.delete": "작성 중인 채용 공고 삭제",
   "ats.settings.update": "지원자 정보 보관 기간 변경",
+  "ats.career.update": "채용 페이지 주소·공개 변경",
+  "ats.application.receive": "지원서 접수",
 };
 
 // 화면 거르기용 묶음. 앞부분이 같은 종류를 함께 고른다.
@@ -260,6 +262,7 @@ const TARGET_LABELS: Record<string, string> = {
   hris_headcount_plan: "정원 계획",
   ats_posting: "채용 공고",
   ats_settings: "채용 설정",
+  ats_application: "지원서",
 };
 
 export function auditTargetLabel(targetType: string | null) {

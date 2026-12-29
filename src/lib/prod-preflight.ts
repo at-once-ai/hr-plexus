@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { sql } from "drizzle-orm";
 import {
   accountKeys,
+  atsApplyMode,
   attendanceLocationEnabled,
   certificateVerificationConfig,
   EnvError,
@@ -186,6 +187,13 @@ export function checkProdEnv(source?: Source): PreflightItem[] {
         ? "enabled — 위치정보 사업 등록·신고와 동의 문구의 법무 확인을 마쳤는지 다시 확인하세요"
         : "disabled",
     ),
+  );
+  items.push(
+    check("채용 지원 접수(ATS_APPLY_MODE)", () => {
+      const mode = atsApplyMode(source);
+      if (mode === "mock") throw new EnvError(["ATS_APPLY_MODE (운영에서는 disabled만 허용)"]);
+      return mode;
+    }),
   );
   items.push(
     check("고객센터 외부 연결(SUPPORT_PORTAL_URL/EMAIL)", () => {

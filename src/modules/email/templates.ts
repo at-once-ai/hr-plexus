@@ -86,3 +86,30 @@ export function contractLinkEmail(
     ...(file && { attachments: [{ ...file, type: "application/pdf" as const }] }),
   };
 }
+
+export const careerConfirmPath = (slug: string, token: string) =>
+  `/careers/${encodeURIComponent(slug)}/confirm#token=${token}`;
+
+// 지원서 확인 링크(PRD 5.2 B3). 제목과 본문에 지원자 이름과 지원 내용을 넣지 않는다.
+export function applicationConfirmEmail(
+  to: string,
+  input: { company: string; title: string; path: string; hours: number },
+): TransactionalEmail {
+  const config = emailDeliveryConfig();
+  // 계정 메일을 실제로 켜도 시험용 채용 메일은 나가지 않는다.
+  if (config.mode !== "mock") throw new Error("CAREER_EMAIL_NOT_ALLOWED");
+  const link = new URL(input.path, config.appOrigin).href;
+  const [company, title] = [input.company, input.title].map((v) =>
+    v.replace(/\p{Cc}/gu, " ").trim(),
+  );
+  const subject = `[${company}] 지원서 접수를 마쳐 주세요 (시험용)`;
+  const lead = `"${title}" 공고의 지원서를 받았습니다. 아래 링크에서 확인해야 접수됩니다. 링크는 ${input.hours}시간 동안 쓸 수 있습니다.`;
+  const note =
+    "시험용 안내입니다. 지원한 적이 없으면 이 메일을 무시하세요. 확인하지 않은 지원서는 지워집니다.";
+  return {
+    to,
+    subject,
+    text: `${company}\n\n${lead}\n${link}\n\n${note}`,
+    html: `<!doctype html><html lang="ko"><body><main><h1>${escapeHtml(company)}</h1><p>${escapeHtml(lead)}</p><p><a href="${escapeHtml(link)}">지원서 확인하기</a></p><p>${note}</p></main></body></html>`,
+  };
+}

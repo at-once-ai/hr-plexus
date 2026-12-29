@@ -1288,6 +1288,16 @@ html {
   max-width: 960px;
   padding: 28px 16px 48px;
 }
+.career-list {
+  display: grid;
+  gap: 16px;
+  padding: 0;
+  list-style: none;
+}
+.career-list li {
+  display: grid;
+  gap: 4px;
+}
 .external-form {
   display: grid;
   gap: 14px;

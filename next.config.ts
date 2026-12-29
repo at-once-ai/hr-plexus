@@ -8,6 +8,14 @@ const BASE_HEADERS = [
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
 ];
 
+const PDF_WORKER = [
+  "./workers/**",
+  "./node_modules/pdfjs-dist/package.json",
+  "./node_modules/pdfjs-dist/{legacy/build/pdf.mjs,legacy/build/pdf.worker.mjs}",
+  "./node_modules/pdfjs-dist/{cmaps,standard_fonts,wasm,iccs}/**",
+  "./node_modules/@napi-rs/**",
+];
+
 const nextConfig: NextConfig = {
   // 컨테이너·서버리스 배포용 최소 실행 번들(1-10 O3).
   output: "standalone",
@@ -27,13 +35,8 @@ const nextConfig: NextConfig = {
   // 올린 PDF를 바꾸는 별도 프로세스는 빌드에 묶이지 않으므로 필요한 파일을 함께 내보낸다.
   outputFileTracingIncludes: {
     "/*": ["./assets/fonts/NanumGothic-Regular.ttf", "./docs/migration-guide.md"],
-    "/api/econtract/upload": [
-      "./workers/**",
-      "./node_modules/pdfjs-dist/package.json",
-      "./node_modules/pdfjs-dist/{legacy/build/pdf.mjs,legacy/build/pdf.worker.mjs}",
-      "./node_modules/pdfjs-dist/{cmaps,standard_fonts,wasm,iccs}/**",
-      "./node_modules/@napi-rs/**",
-    ],
+    "/api/econtract/upload": PDF_WORKER,
+    "/api/careers/file": PDF_WORKER,
   },
   // 서버 종류를 응답 헤더로 알리지 않는다
   poweredByHeader: false,

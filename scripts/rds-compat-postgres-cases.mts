@@ -17,6 +17,7 @@ import { operatorKeys, operatorNetworkConfig, postgresTestUrl } from "@/config/e
 import type { AppDbHandle, Db } from "@/db/client";
 import { MIGRATIONS_FOLDER } from "@/db/migrate";
 import { checkProdDb } from "@/lib/prod-preflight";
+import { CareerIntake, purgeUnconfirmedApplications } from "@/modules/ats";
 import { consumeEmailToken, getSession, login, withContext } from "@/modules/auth";
 import { employees } from "@/modules/core-hr/schema";
 import { ContractExternal } from "@/modules/econtract";
@@ -118,6 +119,9 @@ export async function rdsCompatPostgresCases(adminPool: pg.Pool) {
     await masterPool.query(`GRANT operator_auth TO ${runtimeRole} WITH SET TRUE, INHERIT FALSE`);
     await masterPool.query(
       `GRANT EXECUTE ON FUNCTION public.app_verify_certificate(text, text, text) TO ${runtimeRole}`,
+    );
+    await masterPool.query(
+      `GRANT EXECUTE ON FUNCTION public.app_career_tenant(text), public.app_career_rate(uuid, text, text), public.app_career_file_rate(text), public.app_ats_purge_unconfirmed() TO ${runtimeRole}`,
     );
     await masterPool.query(`GRANT USAGE ON SCHEMA drizzle TO ${runtimeRole}`);
     await masterPool.query(`GRANT SELECT ON TABLE drizzle.__drizzle_migrations TO ${runtimeRole}`);
@@ -308,6 +312,13 @@ export async function rdsCompatPostgresCases(adminPool: pg.Pool) {
       }),
       (error: unknown) => (error as { cause?: { code?: string } }).cause?.code === "42501",
     );
+
+    // 6d-2) 채용 접수 함수도 런타임 계정만 부른다. 없는 회사 주소는 밝히지 않는다.
+    await assert.rejects(
+      new CareerIntake(runtimeDb).page("no-such-company"),
+      (error: unknown) => (error as { code?: string }).code === "NOT_FOUND",
+    );
+    assert.equal(await purgeUnconfirmedApplications(runtimeDb), 0);
 
     // 6e) 고객사 RLS 격리·공지·보관 검사(0028~0055 단독 표·빈 고객사·NULL/타사 42501)
     const crossTenant = await withContext(

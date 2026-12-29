@@ -378,7 +378,12 @@ describe("보관 기간", () => {
   it("전사 HR만 14~180일에서 바꾸고, 게시한 공고의 기간은 그대로다", async () => {
     await expect(c.as("hrSales", (tx) => setRetention(tx, 60, 0))).rejects.toThrow("전사 범위");
     await trial("hrAll", async (tx) => {
-      expect(await retentionSetting(tx)).toEqual({ days: 90, version: 0, canEdit: true });
+      expect(await retentionSetting(tx)).toEqual({
+        days: 90,
+        version: 0,
+        career: { slug: "", open: false, available: true },
+        canEdit: true,
+      });
       const first = await publish(tx);
       for (const days of [13, 181, 30.5, Number.NaN]) {
         await expect(setRetention(tx, days, 0)).rejects.toThrow("14~180일");

@@ -28,6 +28,13 @@ export default async function PostingsPage({
             </Link>
           </p>
         ) : null}
+        {view.career.open ? (
+          <p>
+            <a href={`/careers/${view.career.slug}`} target="_blank" rel="noreferrer">
+              채용 페이지 열기(새 창)
+            </a>
+          </p>
+        ) : null}
         {view.postings.length === 0 ? (
           <p className="empty">
             아직 공고가 없습니다.
@@ -44,6 +51,7 @@ export default async function PostingsPage({
                   <th>직무</th>
                   <th>모집</th>
                   <th>접수 마감</th>
+                  <th>접수</th>
                 </tr>
               </thead>
               <tbody>
@@ -68,6 +76,7 @@ export default async function PostingsPage({
                         </div>
                       ) : null}
                     </td>
+                    <td className="nowrap">{p.status === "draft" ? "-" : `${p.received}명`}</td>
                   </tr>
                 ))}
               </tbody>

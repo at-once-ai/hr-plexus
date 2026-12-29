@@ -1,12 +1,7 @@
 import Link from "next/link";
 import { viewPosting } from "@/modules/ats";
-import {
-  EMPLOYMENT_TYPES,
-  FIELD_USES,
-  FORM_FIELD_KEYS,
-  FORM_FIELDS,
-  POSTING_STATUS,
-} from "@/modules/ats/client";
+import { POSTING_STATUS } from "@/modules/ats/client";
+import { PostingBody } from "../../../posting-body";
 import { formatAt, loadShell } from "../../shell";
 import { DeleteDraftForm, StepForm } from "../forms";
 import { loadAts } from "../view";
@@ -20,29 +15,6 @@ const DONE: Record<string, string> = {
   end: "공고를 종료했습니다.",
 };
 const KINDS = { publish: "게시", edit: "수정", close: "마감", end: "종료" } as const;
-
-function Lines({ title, items }: { title: string; items: string[] }) {
-  return items.length > 0 ? (
-    <>
-      <h4>{title}</h4>
-      <ul>
-        {items.map((item, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: 순서가 바뀌지 않는 읽기 전용 목록
-          <li key={i}>{item}</li>
-        ))}
-      </ul>
-    </>
-  ) : null;
-}
-
-function Text({ title, value }: { title: string; value: string }) {
-  return value ? (
-    <>
-      <h4>{title}</h4>
-      <p className="helpdesk-text">{value}</p>
-    </>
-  ) : null;
-}
 
 export default async function PostingPage({
   params,
@@ -82,7 +54,23 @@ export default async function PostingPage({
         </p>
         {p.status === "published" ? (
           <p className="alert info">
-            아직 외부에는 보이지 않습니다. 지원자가 보는 채용 페이지는 다음 개발 단계에서 열립니다.
+            {p.career.open ? (
+              <>
+                {p.overdue ? "채용 페이지에서 내려갔습니다. " : "채용 페이지에 보입니다. "}
+                <a href={`/careers/${p.career.slug}`} target="_blank" rel="noreferrer">
+                  채용 페이지 열기(새 창)
+                </a>
+              </>
+            ) : (
+              <>
+                채용 페이지가 닫혀 있어 외부에는 보이지 않습니다.{" "}
+                {p.career.available ? (
+                  <Link href="/ats/settings">채용 설정에서 열기</Link>
+                ) : (
+                  "이 환경에서는 아직 열 수 없습니다."
+                )}
+              </>
+            )}
           </p>
         ) : null}
         {p.overdue ? (
@@ -90,6 +78,12 @@ export default async function PostingPage({
             접수 마감일이 지났습니다. 접수를 마감하거나 날짜를 고쳐 주세요.
           </p>
         ) : null}
+        {p.status === "draft" ? null : (
+          <p>
+            접수한 지원자 <strong>{p.received}명</strong>{" "}
+            <span className="muted">지원서를 보는 화면은 다음 개발 단계에서 만듭니다.</span>
+          </p>
+        )}
         {p.canWrite && (p.status === "draft" || p.status === "published") ? (
           <p>
             <Link className="btn secondary" href={`/ats/${p.id}/edit`}>
@@ -124,51 +118,7 @@ export default async function PostingPage({
 
       <section className="panel" aria-labelledby="preview-heading">
         <h2 id="preview-heading">지원자에게 보일 내용</h2>
-        <h3>{c.title}</h3>
-        <dl className="workspace-facts">
-          <div>
-            <dt>고용 형태</dt>
-            <dd>{EMPLOYMENT_TYPES[c.employmentType]}</dd>
-          </div>
-          <div>
-            <dt>모집 인원</dt>
-            <dd>{c.headcount}명</dd>
-          </div>
-          <div>
-            <dt>근무지</dt>
-            <dd>{c.workLocation || "아직 적지 않음"}</dd>
-          </div>
-          <div>
-            <dt>접수 마감</dt>
-            <dd>{c.closesOn ?? "채용할 때까지"}</dd>
-          </div>
-        </dl>
-        <Text title="직무 소개" value={c.summary} />
-        <Lines title="주요 업무" items={c.responsibilities} />
-        <Lines title="자격요건" items={c.requirements} />
-        <Lines title="우대사항" items={c.preferred} />
-        <Text title="근로조건" value={c.conditions} />
-        <Text title="전형 절차" value={c.process} />
-        <h4>지원서</h4>
-        <ul>
-          <li>이름, 이메일, 휴대폰 (필수)</li>
-          {FORM_FIELD_KEYS.filter((key) => c.form[key] !== "off").map((key) => (
-            <li key={key}>
-              {FORM_FIELDS[key]} ({FIELD_USES[c.form[key]]})
-            </li>
-          ))}
-          {c.form.questions.map((q, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: 순서가 바뀌지 않는 읽기 전용 목록
-            <li key={i}>
-              {q.label} ({q.required ? "필수" : "선택"}, {q.long ? "긴 답" : "짧은 답"})
-            </li>
-          ))}
-        </ul>
-        <h4>지원자 정보 보관</h4>
-        <p>
-          채용 여부가 확정된 날부터 {p.retentionDays}일 동안 보관한 뒤 삭제합니다. 온라인으로 낸
-          서류는 따로 돌려드리지 않습니다.
-        </p>
+        <PostingBody content={c} retentionDays={p.retentionDays} />
         <p className="field-help">보관 안내 문구는 시험용이며 출시 전에 법무 확인을 받습니다.</p>
       </section>
 
@@ -177,6 +127,11 @@ export default async function PostingPage({
           <h2 id="step-heading">다음 단계</h2>
           {next === "publish" && p.missing.length > 0 ? (
             <p className="alert warning">게시하려면 {p.missing.join(", ")}을(를) 채워 주세요.</p>
+          ) : next === "end" && p.received > 0 ? (
+            <p className="alert warning">
+              접수한 지원자가 있어 종료할 수 없습니다. 결과를 알리는 기능을 만든 뒤 모두에게 알리고
+              종료합니다.
+            </p>
           ) : (
             <StepForm key={next} {...target} step={next} retentionDays={p.retentionDays} />
           )}
