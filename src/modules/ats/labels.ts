@@ -117,6 +117,34 @@ export const MAX_MAILS = 3;
 // 안내 문구를 바꾸면 버전도 바꾼다. 지원서에 어떤 문구에 동의했는지 남는다.
 export const NOTICE_VERSION = "2026-12-29";
 
+// ---- 지원자(2-3c) ----
+
+export const STAGES = {
+  new: "접수",
+  document: "서류",
+  interview: "면접",
+  final: "최종",
+  passed: "합격",
+  rejected: "불합격",
+} as const;
+export type Stage = keyof typeof STAGES;
+export const STAGE_BADGE: Record<Stage, string> = {
+  new: "badge",
+  document: "badge",
+  interview: "badge",
+  final: "badge",
+  passed: "badge success",
+  rejected: "badge warning",
+};
+// 한 번에 옮길 수 있는 인원이자 목록 한 쪽의 인원
+export const MOVE_MAX = 50;
+// 앞 단계로 되돌리거나 정한 결과를 바꾸는 이동(G8)
+export function needsReason(from: Stage, to: Stage) {
+  const order: Stage[] = ["new", "document", "interview", "final", "passed"];
+  if (from === "passed" || from === "rejected") return true;
+  return to !== "rejected" && order.indexOf(to) < order.indexOf(from);
+}
+
 export const CAREER_SLUG = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
 
 export type ApplicationInput = {

@@ -12,7 +12,13 @@ import {
 } from "drizzle-orm/pg-core";
 import { tenantId } from "@/db/tenants";
 import type { Envelope } from "./crypto";
-import type { ApplicationForm, EmploymentType, PostingStatus, RevisionContent } from "./labels";
+import type {
+  ApplicationForm,
+  EmploymentType,
+  PostingStatus,
+  RevisionContent,
+  Stage,
+} from "./labels";
 
 // 2-3a 채용 공고(PRD 5.2). 권한·상태 순서·이력은 0062 마이그레이션의 RLS와 트리거가 지킨다.
 const at = (name: string) => timestamp(name, { withTimezone: true });
@@ -92,6 +98,10 @@ export const atsApplications = pgTable("ats_applications", {
   uploads: integer("uploads").notNull().default(0),
   expiresAt: at("expires_at").notNull().default(sql`now() + interval '7 days'`),
   receivedAt: at("received_at"),
+  stage: text("stage").$type<Stage>().notNull().default("new"),
+  stageVersion: integer("stage_version").notNull().default(0),
+  firstViewedAt: at("first_viewed_at"),
+  decidedAt: at("decided_at"),
   createdAt: at("created_at").notNull().defaultNow(),
 });
 
@@ -118,4 +128,20 @@ export const atsApplicationPages = pgTable(
     sealed: jsonb("sealed").$type<Envelope>().notNull(),
   },
   (t) => [primaryKey({ columns: [t.tenantId, t.applicationId, t.fileNo, t.page] })],
+);
+
+// 2-3c 단계 이력. 넣으면 DB(0064)가 지원서의 단계를 함께 바꾼다.
+export const atsApplicationEvents = pgTable(
+  "ats_application_events",
+  {
+    tenantId: tenantId(),
+    applicationId: uuid("application_id").notNull(),
+    version: integer("version").notNull(),
+    fromStage: text("from_stage").$type<Stage>().notNull(),
+    toStage: text("to_stage").$type<Stage>().notNull(),
+    reason: jsonb("reason").$type<Envelope>(),
+    createdBy: uuid("created_by"),
+    createdAt: at("created_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.applicationId, t.version] })],
 );

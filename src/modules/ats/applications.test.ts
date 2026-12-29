@@ -653,18 +653,39 @@ describe("첨부", () => {
 });
 
 describe("DB 권한", () => {
-  it("로그인한 사용자는 누구도 지원서를 읽거나 쓰지 못한다", async () => {
+  it("로그인한 사용자는 접수를 마치지 않은 지원서를 읽지 못하고, 접수 처리를 대신할 수 없다", async () => {
     const id = await publish({ title: "권한" });
-    await submit(id);
+    const input = request(id);
+    await intake().apply("sample-co", ip(), input);
+    const bytes = await syntheticPdf(1);
+    await intake().attach("sample-co", "rights", input.ticket, 1, async () => ({
+      name: "a.pdf",
+      bytes,
+    }));
+    // 누구의 눈도 거치지 않고 얻은 번호로 묻는다.
+    const [{ id: hidden }] = await raw<{ id: string }>(
+      sql`select id from ats_applications where posting_id = ${id}`,
+    );
+    const mine = {
+      ats_applications: sql`id = ${hidden}`,
+      ats_application_files: sql`application_id = ${hidden}`,
+      ats_application_pages: sql`application_id = ${hidden}`,
+    };
+    for (const [table, where] of Object.entries(mine)) {
+      expect(await raw(sql`select 1 from ${sql.identifier(table)} where ${where}`)).toHaveLength(1);
+    }
     for (const user of ["hrAll", "exec", "admin", "a1"] as const) {
-      for (const table of ["ats_applications", "ats_application_files", "ats_application_pages"]) {
+      // HR은 접수한 지원서만 읽는다(2-3c, applicants.test.ts에서 따로 확인).
+      for (const [table, where] of Object.entries(mine)) {
         const rows = await c.as(user, (tx) =>
-          tx.execute(sql`select 1 from ${sql.identifier(table)}`),
+          tx.execute(sql`select 1 from ${sql.identifier(table)} where ${where}`),
         );
         expect(rows.rows).toHaveLength(0);
       }
       const changed = await c.as(user, (tx) =>
-        tx.execute(sql`update ats_applications set mails = 0 returning id`),
+        tx.execute(
+          sql`update ats_applications set mails = 0 where posting_id = ${id} returning id`,
+        ),
       );
       expect(changed.rows).toHaveLength(0);
       expect(await code(c.as(user, (tx) => tx.execute(sql`delete from ats_applications`)))).toBe(
@@ -684,7 +705,7 @@ describe("DB 권한", () => {
     }
     // 인원수도 공고를 볼 수 있는 사람만 본다.
     const counts = (user: "a1" | "admin") =>
-      c.as(user, (tx) => tx.execute(sql`select * from app_ats_received_counts()`));
+      c.as(user, (tx) => tx.execute(sql`select * from app_ats_applicant_counts()`));
     expect((await counts("a1")).rows).toHaveLength(0);
     expect((await counts("admin")).rows).toHaveLength(0);
   });

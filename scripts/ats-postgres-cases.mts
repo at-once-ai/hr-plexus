@@ -8,6 +8,7 @@ import {
   CareerIntake,
   createPosting,
   deleteDraft,
+  moveApplicants,
   movePosting,
   type PostingInput,
   purgeUnconfirmedApplications,
@@ -256,7 +257,44 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
   assert.equal(reverse[1].status, "rejected");
   assert.equal(await purgeUnconfirmedApplications(db), 0);
 
-  // 6) 보관 점검 역할은 회사 ID만 읽는다.
+  // 7) 두 HR이 같은 지원자들을 서로 다른 순서로 함께 옮겨도 멈추지 않고 한쪽만 된다.
+  const { id: busy } = await c.as("hrAll", (tx) => createPosting(tx, input));
+  await c.as("hrAll", (tx) => movePosting(tx, busy, 1, "publish", 60));
+  for (let n = 20; n < 26; n++) {
+    const one = { ...entry(n), postingId: busy };
+    await intake.apply(slug, `192.0.2.${n}`, one);
+    const mail = await intake.finish(slug, one.ticket, one.application.email, 0);
+    await intake.confirm(slug, String(mail.testPath).split("#token=")[1]);
+  }
+  const stagesNow = async () =>
+    (
+      await c.as("hrAll", (tx) =>
+        tx.execute(
+          sql`select id, stage, stage_version as version from ats_applications where posting_id = ${busy} order by id`,
+        ),
+      )
+    ).rows as { id: string; stage: string; version: number }[];
+  const people = await stagesNow();
+  assert.equal(people.length, 6);
+  for (const [version, stages] of [
+    [0, ["document", "interview"]],
+    [1, ["final", "rejected"]],
+  ] as const) {
+    const targets = people.map(({ id }) => ({ id, version }));
+    const moves = await Promise.allSettled([
+      c.as("hrAll", (tx) => moveApplicants(tx, busy, targets, stages[0])),
+      c.as("hrSales", (tx) => moveApplicants(tx, busy, [...targets].reverse(), stages[1])),
+    ]);
+    assert.deepEqual(moves.map((r) => r.status).sort(), ["fulfilled", "rejected"]);
+    const lost = moves.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    assert.match(String(lost.reason), /그사이/);
+    // 진 쪽이 옮긴 사람이 섞여 남지 않는다.
+    const after = await stagesNow();
+    assert.equal(new Set(after.map((a) => `${a.stage}:${a.version}`)).size, 1);
+    assert.equal(after[0].version, version + 1);
+  }
+
+  // 8) 보관 점검 역할은 회사 ID만 읽는다.
   const asOwner = (statement: ReturnType<typeof sql>) =>
     db.transaction(async (tx) => {
       await tx.execute(sql`set local role operator_archive_check_owner`);
@@ -268,6 +306,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
     sql`ats_posting_revisions`,
     sql`ats_applications`,
     sql`ats_career_slugs`,
+    sql`ats_application_events`,
   ]) {
     const found = await asOwner(
       sql`select 1 from public.${table} where tenant_id = ${c.tenantId}::uuid`,
@@ -279,6 +318,6 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
     );
   }
   console.log(
-    "채용 공고 실제 잠금 경합4종(게시·삭제·마감·보관 기간)·접수 경합4종(중복 제출·중복 확인·종료 선후)·보관 역할 최소 권한 통과",
+    "채용 공고 실제 잠금 경합4종(게시·삭제·마감·보관 기간)·접수 경합4종(중복 제출·중복 확인·종료 선후)·지원자 단계 동시 이동·보관 역할 최소 권한 통과",
   );
 }

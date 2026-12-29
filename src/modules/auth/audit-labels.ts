@@ -199,6 +199,10 @@ export const AUDIT_LABELS: Record<string, string> = {
   "ats.settings.update": "지원자 정보 보관 기간 변경",
   "ats.career.update": "채용 페이지 주소·공개 변경",
   "ats.application.receive": "지원서 접수",
+  "ats.application.list": "지원자 목록 열람",
+  "ats.application.view": "지원서 열람",
+  "ats.application.file": "지원서 첨부 열람",
+  "ats.application.move": "지원자 단계 이동",
 };
 
 // 화면 거르기용 묶음. 앞부분이 같은 종류를 함께 고른다.
