@@ -3,6 +3,7 @@ import { getDb } from "@/db/client";
 import {
   formatTimeInTimezone,
   listCorrectionRequests,
+  listPendingPlaceChecks,
   localDateInTimezone,
 } from "@/modules/attendance";
 import { hasPermission, myEmployeeId, withSession } from "@/modules/auth";
@@ -12,6 +13,7 @@ import {
   CancelCorrectionButton,
   CorrectionRequestForm,
   DecideCorrectionForm,
+  DecidePlaceCheckForm,
   HrManualEditForm,
 } from "./forms";
 
@@ -34,6 +36,7 @@ export default async function AttendanceCorrectionsPage() {
       const isHr = await hasPermission(tx, "hr");
       const mine = await listCorrectionRequests(tx, { scope: "mine" });
       const approvals = await listCorrectionRequests(tx, { scope: "pending_approvals" });
+      const placeChecks = await listPendingPlaceChecks(tx);
       let hrEmployees: Array<{ id: string; empNo: string; name: string }> = [];
       if (isHr) {
         const picker = await tx.execute<{ id: string; emp_no: string; name: string }>(
@@ -49,6 +52,7 @@ export default async function AttendanceCorrectionsPage() {
         isHr,
         mine,
         approvals,
+        placeChecks,
         hrEmployees,
       };
     } catch {
@@ -62,7 +66,7 @@ export default async function AttendanceCorrectionsPage() {
     );
   }
   const data = res;
-  if (!data.employeeId && !data.isHr && data.approvals.length === 0) {
+  if (!data.employeeId && !data.isHr && data.approvals.length + data.placeChecks.length === 0) {
     return (
       <section className="panel">
         <h2>정정 요청·승인</h2>
@@ -83,6 +87,48 @@ export default async function AttendanceCorrectionsPage() {
             반영됩니다.
           </p>
           <CorrectionRequestForm defaultDate={data.today} />
+        </section>
+      )}
+
+      {data.placeChecks.length > 0 && (
+        <section className="panel" id="place-checks">
+          <h2>출퇴근 장소 사유 승인 대기 ({data.placeChecks.length})</h2>
+          <p className="muted">
+            사업장에서 체크했는지 확인되지 않아 사유를 적은 기록입니다. 반려해도 출퇴근 시각은
+            지워지지 않습니다.
+          </p>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>사번</th>
+                  <th>이름</th>
+                  <th>체크</th>
+                  <th>사유</th>
+                  <th>처리</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.placeChecks.map((check) => (
+                  <tr key={check.id}>
+                    <td className="nowrap">{check.empNo}</td>
+                    <td className="nowrap">{check.name}</td>
+                    <td className="nowrap">
+                      {check.workDate} {check.kind === "clock_in" ? "출근" : "퇴근"}{" "}
+                      {formatTimeInTimezone(
+                        check.kind === "clock_in" ? check.clockInAt : check.clockOutAt,
+                        data.timezone,
+                      )}
+                    </td>
+                    <td>{check.reason}</td>
+                    <td>
+                      <DecidePlaceCheckForm checkId={check.id} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
       )}
 

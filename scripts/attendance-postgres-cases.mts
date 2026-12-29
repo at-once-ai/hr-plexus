@@ -5,17 +5,23 @@ import type { Db, Tx } from "@/db/client";
 import {
   cancelCorrectionRequest,
   cancelLeaveRequest,
+  clock,
   clockIn,
   createWorkType,
   decideCorrectionRequest,
   decideLeaveRequest,
+  decidePlaceCheck,
   ensureDefaultLeaveTypes,
   getMyWeeklySummary,
   getTeamAttendanceStatus,
   listLeaveTypes,
+  listMyLocationUsages,
+  listPendingPlaceChecks,
   requestCorrection,
   requestLeave,
+  setLocationConsent,
   syncEmployeeAnnualLeave,
+  updateAttendanceSettings,
 } from "@/modules/attendance";
 import { withContext } from "@/modules/auth";
 import { startSubscription } from "@/modules/subscription";
@@ -212,5 +218,65 @@ export async function attendancePostgresCases(db: Db, blockedRace: Race) {
 
   console.log(
     "근태·휴가 2-1a/2-1b/2-1c 실제 PostgreSQL 18 동시 출근·정정·휴가 잔여 초과 경합·주52시간 팀 격리·타사/보관역할 격리 통과",
+  );
+
+  // 9) 2-1e 장소 사유 동시 처리·위치 동의 철회와 체크 경합·보관 역할 격리(실제 PostgreSQL)
+  await c.as("hrAll", (tx) =>
+    updateAttendanceSettings(tx, {
+      weekStartDay: 1,
+      defaultPlaceRule: "office",
+      ipRestrictionEnabled: false,
+      allowedCidrs: [],
+      locationRestrictionEnabled: true,
+      allowedLocations: [{ name: "본사", lat: 37.5012, lng: 127.0396, radiusMeters: 1000 }],
+    }),
+  );
+  const coords = { lat: 37.5012, lng: 127.0396 };
+  const day = (time: string) => new Date(`2026-10-21T${time}:00+09:00`);
+  await c.as("a1", (tx) => clockIn(tx, { now: day("09:00"), reason: "현장 출근" }));
+  const [pending] = await c.as("lead1", (tx) => listPendingPlaceChecks(tx));
+  assert.ok(pending);
+  const decisions = await blockedRace(
+    (ready, gate) =>
+      c.as("lead1", async (tx) => {
+        await decidePlaceCheck(tx, { checkId: pending.id, decision: "approved" });
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      c.as("hrAll", async (tx) => {
+        await mark(tx);
+        return decidePlaceCheck(tx, { checkId: pending.id, decision: "rejected", note: "반려" });
+      }),
+  );
+  assert.deepEqual(
+    decisions.map((r) => r.status),
+    ["fulfilled", "rejected"],
+  );
+  await c.as("a1", (tx) => setLocationConsent(tx, "agreed"));
+  // 철회가 먼저 진행 중이면 뒤따르는 체크는 좌표를 받아도 쓰지 않는다
+  const withdrawal = await blockedRace(
+    (ready, gate) =>
+      c.as("a1", async (tx) => {
+        await setLocationConsent(tx, "withdrawn");
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      c.as("a1", async (tx) => {
+        await mark(tx);
+        return clock(tx, "clock_out", { now: day("18:00"), coords });
+      }),
+  );
+  assert.equal(withdrawal[0].status, "fulfilled");
+  assert.ok(withdrawal[1].status === "fulfilled");
+  assert.equal((withdrawal[1].value as { step?: string }).step, "reason");
+  assert.deepEqual(await c.as("a1", (tx) => listMyLocationUsages(tx)), []);
+  await assert.rejects(
+    db.transaction(async (tx) => {
+      await tx.execute(sql`set local role operator_archive_check_owner`);
+      await tx.execute(sql`select reason from public.attendance_place_checks`);
+    }),
+    (error: unknown) => (error as { cause?: { code?: string } }).cause?.code === "42501",
   );
 }

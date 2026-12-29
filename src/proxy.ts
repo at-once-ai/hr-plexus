@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { isProduction } from "@/config/env";
+import { attendanceLocationEnabled, isProduction } from "@/config/env";
 
 // 모든 요청의 공통 보안 처리(PRD 14.4-13).
 // - 운영: HTTP로 들어온 요청은 HTTPS로 보내고 HSTS를 붙인다(개발 PC localhost는 HTTP 허용).
@@ -73,7 +73,12 @@ export function proxy(request: NextRequest) {
   response.headers.set("X-Content-Type-Options", "nosniff");
   response.headers.set("X-Frame-Options", "DENY");
   response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
-  response.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  // 위치는 출퇴근 체크를 위해 우리 사이트에만, 그것도 위치 확인을 켠 환경에서만 연다(2-1e L7).
+  const geolocation = attendanceLocationEnabled() ? "(self)" : "()";
+  response.headers.set(
+    "Permissions-Policy",
+    `camera=(), microphone=(), geolocation=${geolocation}`,
+  );
   if (production && !local) {
     response.headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   }

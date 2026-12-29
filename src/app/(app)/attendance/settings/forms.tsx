@@ -2,7 +2,12 @@
 
 import { useState } from "react";
 import type { AttendanceSettingsDto } from "@/modules/attendance";
-import { WEEKDAY_LABELS, WORK_TYPE_KIND_LABELS } from "@/modules/attendance/labels";
+import {
+  formatMinuteOfDay,
+  PLACE_RULE_LABELS,
+  WEEKDAY_LABELS,
+  WORK_TYPE_KIND_LABELS,
+} from "@/modules/attendance/labels";
 import { settingsAction } from "../actions";
 import { useAttendanceForm } from "../use-form";
 import { LocationFields } from "./location-fields";
@@ -151,12 +156,22 @@ export function AssignWorkTypeForm({
   defaultDate,
 }: {
   employees: Array<{ id: string; empNo: string; name: string }>;
-  workTypes: Array<{ id: string; code: string; name: string }>;
+  workTypes: Array<{
+    id: string;
+    code: string;
+    name: string;
+    kind: string;
+    startMinute: number;
+    flexStartMin: number | null;
+    flexStartMax: number | null;
+  }>;
   defaultDate: string;
 }) {
   const { state, pending, form } = useAttendanceForm(settingsAction);
+  const [workTypeId, setWorkTypeId] = useState("");
+  const staggered = workTypes.find((wt) => wt.id === workTypeId && wt.kind === "staggered");
   return (
-    <form {...form} className="grid-form">
+    <form {...form} onReset={() => setWorkTypeId("")} className="grid-form">
       <input type="hidden" name="op" value="assign_work_type" />
       <label>
         사원
@@ -171,7 +186,12 @@ export function AssignWorkTypeForm({
       </label>
       <label>
         근무 유형
-        <select name="workTypeId" required>
+        <select
+          name="workTypeId"
+          value={workTypeId}
+          onChange={(e) => setWorkTypeId(e.target.value)}
+          required
+        >
           <option value="">근무 유형 선택</option>
           {workTypes.map((wt) => (
             <option key={wt.id} value={wt.id}>
@@ -180,6 +200,21 @@ export function AssignWorkTypeForm({
           ))}
         </select>
       </label>
+      {staggered && (
+        <label>
+          이 사원의 출근 시각
+          <input
+            key={staggered.id}
+            type="time"
+            name="startTime"
+            min={formatMinuteOfDay(staggered.flexStartMin ?? 0)}
+            max={formatMinuteOfDay(staggered.flexStartMax ?? 1439)}
+            defaultValue={formatMinuteOfDay(staggered.startMinute)}
+            aria-describedby="staggered-help"
+            required
+          />
+        </label>
+      )}
       <label>
         적용 시작일
         <input type="date" name="effectiveFrom" defaultValue={defaultDate} required />
@@ -188,6 +223,13 @@ export function AssignWorkTypeForm({
         배정 메모(선택)
         <input type="text" name="note" maxLength={200} placeholder="예: 2027년 1월 교대조 편성" />
       </label>
+      {staggered && (
+        <p className="field-help full" id="staggered-help">
+          출근 시각은 {formatMinuteOfDay(staggered.flexStartMin ?? 0)}~
+          {formatMinuteOfDay(staggered.flexStartMax ?? 1439)} 사이로 정합니다. 지각·조퇴의 기준이
+          됩니다.
+        </p>
+      )}
       {state.ok && (
         <p className="alert success" role="status">
           {state.ok}
@@ -205,7 +247,71 @@ export function AssignWorkTypeForm({
   );
 }
 
-export function AttendanceSettingsForm({ settings }: { settings: AttendanceSettingsDto }) {
+export function AssignPlaceRuleForm({
+  employees,
+  defaultDate,
+}: {
+  employees: Array<{ id: string; empNo: string; name: string }>;
+  defaultDate: string;
+}) {
+  const { state, pending, form } = useAttendanceForm(settingsAction);
+  return (
+    <form {...form} className="grid-form">
+      <input type="hidden" name="op" value="assign_place_rule" />
+      <label>
+        사원
+        <select name="employeeId" required>
+          <option value="">사원 선택</option>
+          {employees.map((e) => (
+            <option key={e.id} value={e.id}>
+              {e.empNo} {e.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        체크 장소 규칙
+        <select name="rule" required>
+          <option value="">규칙 선택</option>
+          {(["office", "hybrid", "remote"] as const).map((rule) => (
+            <option key={rule} value={rule}>
+              {PLACE_RULE_LABELS[rule]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        적용 시작일
+        <input type="date" name="effectiveFrom" defaultValue={defaultDate} required />
+      </label>
+      <label>
+        배정 메모(선택)
+        <input type="text" name="note" maxLength={200} placeholder="예: 주 2일 재택" />
+      </label>
+      {state.ok && (
+        <p className="alert success" role="status">
+          {state.ok}
+        </p>
+      )}
+      {state.error && (
+        <p className="alert danger" role="alert">
+          {state.error}
+        </p>
+      )}
+      <button type="submit" className="btn" disabled={pending}>
+        {pending ? "배정 중..." : "장소 규칙 배정"}
+      </button>
+    </form>
+  );
+}
+
+export function AttendanceSettingsForm({
+  settings,
+  locationAvailable,
+}: {
+  settings: AttendanceSettingsDto;
+  locationAvailable: boolean;
+}) {
   const { state, pending, form } = useAttendanceForm(settingsAction, { reset: false });
   return (
     <form {...form} className="grid-form">
@@ -227,15 +333,26 @@ export function AttendanceSettingsForm({ settings }: { settings: AttendanceSetti
           <option value="fiscal_year">회계연도 기준(1월 1일)</option>
         </select>
       </label>
+      <label>
+        회사 기본 체크 장소 규칙
+        <select name="defaultPlaceRule" defaultValue={settings.defaultPlaceRule}>
+          <option value="remote">원격(장소 확인 없음)</option>
+          <option value="office">출근 전용(사업장 확인)</option>
+          <option value="hybrid">혼합(사무실·재택·외근 선택)</option>
+        </select>
+      </label>
+      <p className="field-help full">
+        출근 전용·혼합 규칙은 아래 방법으로 사업장을 확인합니다. 둘 다 켜면 하나만 맞아도 됩니다.
+      </p>
       <fieldset className="form">
-        <legend>사내 네트워크 제한</legend>
+        <legend>사업장 확인 1: 사내 네트워크</legend>
         <label>
           <input
             type="checkbox"
             name="ipRestrictionEnabled"
             defaultChecked={settings.ipRestrictionEnabled}
           />
-          등록한 사내 네트워크에서만 출퇴근 체크 허용
+          등록한 사내 네트워크이면 사업장으로 확인
         </label>
         <label>
           허용 네트워크 주소
@@ -252,22 +369,24 @@ export function AttendanceSettingsForm({ settings }: { settings: AttendanceSetti
         </p>
       </fieldset>
       <fieldset className="form">
-        <legend>사업장 위치 제한</legend>
-        <p className="alert">
-          아직 켜지 마세요. 보안 설정이 위치 확인을 막고 있어, 켜면 직원이 출퇴근을 체크할 수
-          없습니다. 직원 위치 동의 절차와 함께 준비하고 있습니다.
-        </p>
+        <legend>사업장 확인 2: 사업장 반경</legend>
+        {!locationAvailable && (
+          <p className="alert">
+            이 서비스는 아직 위치 확인을 제공하지 않습니다. 사내 네트워크 확인을 사용해 주세요.
+          </p>
+        )}
         <label>
           <input
             type="checkbox"
             name="locationRestrictionEnabled"
-            defaultChecked={settings.locationRestrictionEnabled}
+            defaultChecked={locationAvailable && settings.locationRestrictionEnabled}
+            disabled={!locationAvailable}
           />
-          등록한 사업장 반경 안에서만 출퇴근 체크 허용
+          등록한 사업장 반경 안이면 사업장으로 확인
         </label>
         <p className="field-help">
-          모든 직원에게 똑같이 적용됩니다. 직원의 위치 좌표는 저장하지 않고 반경 안인지 여부와
-          사업장 이름만 기록합니다.
+          동의한 직원만 위치를 확인합니다. 좌표는 저장하지 않고 반경 안인지 여부와 사업장 이름만
+          기록합니다. 켜기 전에 직원에게 알리고 노사협의가 필요한지 확인하세요.
         </p>
         <LocationFields initial={settings.allowedLocations} />
       </fieldset>

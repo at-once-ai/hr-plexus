@@ -82,7 +82,7 @@
   ```bash
   npm run events:daily
   ```
-- 발령 효력 발생 이벤트 발행·전달(`tenants` 전 고객사 목록 조회)과 만료된 증명서 빈도 제한 기록(`hr_certificate_rate_limits`) 정리를 수행하므로, 앱 런타임 계정(`hr_app_runtime`)이 아니라 **마이그레이션/배치 전용 DB 계정**으로 실행한다.
+- 발령 효력 발생 이벤트 발행·전달(`tenants` 전 고객사 목록 조회)과 만료된 증명서 빈도 제한 기록(`hr_certificate_rate_limits`) 정리, 6개월 지난 출퇴근 위치 확인 결과 삭제를 수행하므로, 앱 런타임 계정(`hr_app_runtime`)이 아니라 **마이그레이션/배치 전용 DB 계정**으로 실행한다.
 
 ---
 

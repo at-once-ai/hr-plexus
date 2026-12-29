@@ -120,3 +120,41 @@ export const COMPLIANCE_SEVERITY_BADGE: Record<ComplianceSeverity, string> = {
   warning: "badge warning",
   info: "badge info",
 };
+
+// 2-1e 체크 장소 규칙(L2)과 장소·확인 상태 이름
+export type PlaceRule = "office" | "remote" | "hybrid";
+export type CheckPlace = "office" | "home" | "field";
+
+export const PLACE_RULE_LABELS: Record<PlaceRule, string> = {
+  office: "출근 전용",
+  remote: "원격",
+  hybrid: "혼합",
+};
+
+export const PLACE_RULE_HELP: Record<PlaceRule, string> = {
+  office: "사업장에서만 체크합니다. 확인되지 않으면 사유를 적고 승인받습니다.",
+  remote: "어디서나 체크합니다. 장소를 확인하지 않습니다.",
+  hybrid: "체크할 때 사무실·재택·외근 중 고릅니다. 사무실만 확인합니다.",
+};
+
+export const CHECK_PLACE_LABELS: Record<CheckPlace, string> = {
+  office: "사무실",
+  home: "재택",
+  field: "외근",
+};
+
+export const PLACE_CHECK_STATUS_LABELS = {
+  pending: "확인 필요",
+  approved: "사유 승인",
+  rejected: "사유 반려",
+} as const;
+
+// 위치 동의 안내(L6). 문구를 바꾸면 버전도 올린다. 운영에서 켜기 전에 법무 확인을 받아야 하는 초안이다.
+export const LOCATION_NOTICE_VERSION = "2026-12-29";
+export const LOCATION_NOTICE = [
+  "목적: 출근·퇴근 체크 때 등록된 사업장 반경 안인지 확인",
+  "항목: 단추를 누른 순간의 현재 위치(한 번). 계속 추적하지 않습니다.",
+  "보관: 위치 좌표는 저장하지 않습니다. 확인한 일시·결과와 확인된 사업장 이름을 6개월 보관한 뒤 지웁니다.",
+  "열람: 확인 기록은 본인만 봅니다. 출퇴근 기록에 남는 확인된 사업장 이름은 담당 HR·리더·경영진도 볼 수 있습니다.",
+  "선택: 동의하지 않아도 불이익이 없으며 사유를 적어 체크할 수 있습니다. 언제든지 잠시 멈추거나 철회할 수 있고, 철회하면 확인 기록을 지웁니다.",
+] as const;

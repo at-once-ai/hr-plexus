@@ -8,6 +8,7 @@ import { startSubscription } from "@/modules/subscription";
 import { setupAuthCompany } from "@/test/auth-fixture";
 import { approved } from "@/test/core-hr-fixture";
 import { createTestDb } from "@/test/db";
+import { setLocationConsent } from "./place-service";
 import { attendanceRecords } from "./schema";
 import {
   assignWorkType,
@@ -160,6 +161,7 @@ describe("2-1a 근태·휴가 MVP 기반(근무 유형·배정·출퇴근·제�
     await c.as("hrAll", (tx) =>
       updateAttendanceSettings(tx, {
         weekStartDay: 1,
+        defaultPlaceRule: "office",
         ipRestrictionEnabled: true,
         allowedCidrs: ["203.0.113.0/24"],
         locationRestrictionEnabled: true,
@@ -177,9 +179,10 @@ describe("2-1a 근태·휴가 MVP 기반(근무 유형·배정·출퇴근·제�
           proxyToken,
         }),
       ),
-    ).rejects.toThrow(/사내 네트워크/);
+    ).rejects.toThrow(/동의가 필요/);
+    await c.as("a1", (tx) => setLocationConsent(tx, "agreed"));
 
-    // 허용 반경 밖이면 차단
+    // 네트워크도 맞지 않고 허용 반경 밖이면 차단
     const validHeaders = new Headers({
       "x-attendance-proxy-token": proxyToken,
       "x-attendance-client-ip": "203.0.113.10",
@@ -188,7 +191,6 @@ describe("2-1a 근태·휴가 MVP 기반(근무 유형·배정·출퇴근·제�
       c.as("a1", (tx) =>
         clockIn(tx, {
           now: new Date("2026-10-15T00:00:00Z"),
-          headers: validHeaders,
           coords: { lat: 37.55, lng: 127.0396 },
           proxyToken,
         }),
@@ -199,13 +201,12 @@ describe("2-1a 근태·휴가 MVP 기반(근무 유형·배정·출퇴근·제�
     const inRec = await c.as("a1", (tx) =>
       clockIn(tx, {
         now: new Date("2026-10-15T00:00:00Z"), // KST 09:00
-        headers: validHeaders,
         coords: { lat: 37.5013, lng: 127.0396 },
         proxyToken,
       }),
     );
     expect(inRec.workDate).toBe("2026-10-15");
-    expect(inRec.ipVerified).toBe(true);
+    expect(inRec.ipVerified).toBeNull();
     expect(inRec.locationVerified).toBe(true);
     expect(inRec.locationLabel).toBe("강남 본사");
 
@@ -228,6 +229,8 @@ describe("2-1a 근태·휴가 MVP 기반(근무 유형·배정·출퇴근·제�
         proxyToken,
       }),
     );
+    // 네트워크가 맞으면 좌표를 보내도 쓰지 않는다
+    expect(outRec.ipVerified).toBe(true);
     expect(outRec.workedMinutes).toBe(540);
     expect(outRec.regularMinutes).toBe(480);
     expect(outRec.overtimeMinutes).toBe(60);
@@ -256,6 +259,7 @@ describe("2-1a 근태·휴가 MVP 기반(근무 유형·배정·출퇴근·제�
     await c.as("hrAll", (tx) =>
       updateAttendanceSettings(tx, {
         weekStartDay: 1,
+        defaultPlaceRule: "remote",
         ipRestrictionEnabled: false,
         allowedCidrs: [],
         locationRestrictionEnabled: false,

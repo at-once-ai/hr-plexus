@@ -99,6 +99,45 @@ export function DecideCorrectionForm({ requestId }: { requestId: string }) {
   );
 }
 
+export function DecidePlaceCheckForm({ checkId }: { checkId: string }) {
+  const { state, pending, form } = useAttendanceForm(correctionAction);
+  return (
+    <form {...form} className="inline-row">
+      <input type="hidden" name="checkId" value={checkId} />
+      <input
+        type="text"
+        name="note"
+        maxLength={300}
+        placeholder="처리 메모 (반려 시 필수)"
+        aria-label="처리 메모"
+      />
+      <button
+        type="submit"
+        name="op"
+        value="place_approve"
+        className="btn small"
+        disabled={pending}
+      >
+        승인
+      </button>
+      <button
+        type="submit"
+        name="op"
+        value="place_reject"
+        className="danger small"
+        disabled={pending}
+      >
+        반려
+      </button>
+      {state.error && (
+        <p className="alert danger" role="alert">
+          {state.error}
+        </p>
+      )}
+    </form>
+  );
+}
+
 export function HrManualEditForm({
   employees,
   defaultDate,

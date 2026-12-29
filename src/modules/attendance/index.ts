@@ -39,6 +39,8 @@ export {
   registerAttendanceEventSubscriber,
 } from "./events";
 export {
+  CHECK_PLACE_LABELS,
+  type CheckPlace,
   COMPLIANCE_RULE_LABELS,
   COMPLIANCE_SEVERITY_BADGE,
   COMPLIANCE_SEVERITY_LABELS,
@@ -50,6 +52,11 @@ export {
   LEAVE_UNIT_LABELS,
   type LeaveRequestStatus,
   type LeaveUnit,
+  LOCATION_NOTICE,
+  PLACE_CHECK_STATUS_LABELS,
+  PLACE_RULE_HELP,
+  PLACE_RULE_LABELS,
+  type PlaceRule,
   WEEKLY_LEVEL_BADGE,
   WEEKLY_LEVEL_LABELS,
   WEEKLY_LIMITS,
@@ -84,6 +91,17 @@ export {
   syncEmployeeAnnualLeave,
   toggleLeaveType,
 } from "./leave-service";
+export type { ClockStep } from "./place-check";
+export {
+  assignPlaceRule,
+  decidePlaceCheck,
+  listMyLocationUsages,
+  listPendingPlaceChecks,
+  listPlaceAssignments,
+  purgeExpiredLocation,
+  setLocationConsent,
+} from "./place-service";
+export type { Punctuality } from "./punctuality";
 export {
   type AllowedLocation,
   attendanceCorrectionRequests,
@@ -93,19 +111,26 @@ export {
   attendanceLeaveRequests,
   attendanceLeaveTypes,
   attendanceLeaveUnit,
+  attendanceLocationConsents,
+  attendanceLocationUsages,
+  attendancePlaceAssignments,
+  attendancePlaceChecks,
   attendanceRecordSource,
   attendanceRecords,
   attendanceSettings,
   attendanceWorkAssignments,
   attendanceWorkTypeKind,
   attendanceWorkTypes,
+  type LocationConsentAction,
 } from "./schema";
 export {
   type AttendanceSettingsDto,
   assignWorkType,
   type ClockContext,
+  type ClockOutcome,
   type CreateWorkTypeInput,
   cancelCorrectionRequest,
+  clock,
   clockIn,
   clockOut,
   clockPanelState,

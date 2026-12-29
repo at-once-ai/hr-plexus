@@ -66,6 +66,10 @@ describe("1-10 PostgreSQL 연결·TLS 환경변수 검증(O2)", () => {
     });
   });
 
+  it("위치 확인 설정의 오타는 요청이 아니라 시작할 때 막는다", () => {
+    expect(() => loadEnv({ ATTENDANCE_LOCATION_MODE: "on" })).toThrow(/ATTENDANCE_LOCATION_MODE/);
+  });
+
   it("운영 원격 DB에서 TLS 비활성화·위험 쿼리 파라미터(ssl/host/options/중복 sslmode)를 차단하고 비밀번호를 노출하지 않는다", () => {
     const remoteUrl = pgUrl("postgres", "db.internal:5432/hr_plexus");
     const loopbackUrl = pgUrl("postgres", "127.0.0.1:5432/hr_plexus");

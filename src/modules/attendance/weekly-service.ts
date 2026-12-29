@@ -10,6 +10,7 @@ import { getTenant, loadOrgNames } from "@/modules/core-hr";
 import { localDateInTimezone, type WorkTypeRule } from "./calc";
 import { AttendanceError } from "./errors";
 import type { WeeklyLevel } from "./labels";
+import { loadPunctuality } from "./punctuality";
 import { attendanceRecords, attendanceWorkTypes } from "./schema";
 import { getAttendanceSettings, requireAttendanceSubscription } from "./service";
 import { addDays, summarizeWeek, type WeeklySummary, weekRange } from "./weekly";
@@ -22,6 +23,8 @@ const LEVEL_ORDER: Record<WeeklyLevel, number> = { critical: 3, warning: 2, noti
 export type AttendanceWeek = { start: string; end: string; days: string[]; isCurrent: boolean };
 
 type RecordRow = {
+  id: string;
+  workTypeId: string | null;
   employeeId: string;
   workDate: string;
   clockInAt: Date | null;
@@ -68,6 +71,8 @@ async function loadRecords(tx: Tx, employeeIds: string[], from: string, to: stri
   if (employeeIds.length === 0) return [] as RecordRow[];
   return tx
     .select({
+      id: attendanceRecords.id,
+      workTypeId: attendanceRecords.workTypeId,
       employeeId: attendanceRecords.employeeId,
       workDate: attendanceRecords.workDate,
       clockInAt: attendanceRecords.clockInAt,
@@ -161,6 +166,9 @@ export type TeamMemberStatus = {
   todayClockInAt: Date | null;
   todayClockOutAt: Date | null;
   flexible: boolean;
+  // 이번에 보는 주의 지각·조퇴 횟수(2-1e L5)
+  lateDays: number;
+  earlyDays: number;
   summary: WeeklySummary;
 };
 
@@ -277,6 +285,13 @@ export async function getTeamAttendanceStatus(
     else byEmployee.set(r.employeeId, [r]);
   }
   const orgNames = await loadOrgNames(tx);
+  // 지각·조퇴는 개인을 볼 수 있는 범위에서만 계산한다(경영진 요약에는 없음).
+  const detailIds = new Set(detailRows.map((r) => r.id));
+  const punctuality = await loadPunctuality(
+    tx,
+    records.filter((r) => detailIds.has(r.employeeId) && r.workDate >= week.start),
+    tenant.timezone,
+  );
   const nowMs = now.getTime();
 
   const computed = summarySet.map((cand) => {
@@ -308,6 +323,8 @@ export async function getTeamAttendanceStatus(
         todayClockInAt: open?.clockInAt ?? todayRow?.clockInAt ?? null,
         todayClockOutAt: open ? null : (todayRow?.clockOutAt ?? null),
         flexible,
+        lateDays: rows.filter((r) => (punctuality.get(r.id)?.lateMinutes ?? 0) > 0).length,
+        earlyDays: rows.filter((r) => (punctuality.get(r.id)?.earlyMinutes ?? 0) > 0).length,
         summary,
       } satisfies TeamMemberStatus,
     };

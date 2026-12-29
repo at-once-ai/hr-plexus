@@ -114,6 +114,7 @@ describe("2-1b 주 52시간 관리·팀 근태 현황(A1·A4)", () => {
 
     // 주 시작 요일을 일요일(0)로 바꾸면 주간 범위가 10-25~10-31로 이동한다
     const baseSettings = {
+      defaultPlaceRule: "remote" as const,
       ipRestrictionEnabled: false,
       allowedCidrs: [],
       locationRestrictionEnabled: false,
