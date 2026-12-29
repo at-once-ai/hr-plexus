@@ -13,6 +13,7 @@ import {
 import { useFormAction } from "../../form-tools";
 import {
   type AtsState,
+  careerAction,
   deleteDraftAction,
   movePostingAction,
   retentionAction,
@@ -377,12 +378,67 @@ export function RetentionForm({ days, version }: { days: number; version: number
           defaultValue={days}
         />
         <span className="field-help">
-          {RETENTION.min}~{RETENTION.max}일에서 정합니다. 처음 값은 {RETENTION.default}일입니다.
+          회사 내부 규칙에 맞춰 {RETENTION.min}일~3년(1,095일)에서 정합니다. 1년은 365일, 2년은
+          730일입니다. 처음 값은 {RETENTION.default}일입니다.
+        </span>
+        <span className="field-help">
+          지원자는 지원할 때 이 기간에 동의합니다. 길게 정할 때는 내부 규칙 같은 근거를 갖춰 주세요.
         </span>
       </label>
       <Result state={state} />
       <button type="submit" disabled={pending}>
         {pending ? "저장 중…" : "보관 기간 저장"}
+      </button>
+    </form>
+  );
+}
+
+export function CareerForm({
+  slug,
+  open,
+  version,
+}: {
+  slug: string;
+  open: boolean;
+  version: number;
+}) {
+  const { state, pending, form } = useAtsForm(careerAction);
+  const [value, setValue] = useState(slug);
+  const [on, setOn] = useState(open);
+  return (
+    <form {...form} className="form">
+      <input type="hidden" name="version" value={version} />
+      <label>
+        주소
+        <input
+          name="slug"
+          required
+          minLength={3}
+          maxLength={40}
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="예: my-company"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+        />
+        <span className="field-help">
+          영문 소문자, 숫자, 붙임표(-)로 3~40자. 채용 페이지는 /careers/{value.trim() || "주소"}
+          입니다.
+        </span>
+      </label>
+      <label className="consent">
+        <input type="checkbox" name="open" checked={on} onChange={(e) => setOn(e.target.checked)} />{" "}
+        채용 페이지 열기
+      </label>
+      {open && (!on || value.trim() !== slug) ? (
+        <label className="consent">
+          <input type="checkbox" name="confirmed" required /> 이미 알린 주소와 지원자가 받은 확인
+          링크를 쓸 수 없게 됨을 확인했습니다.
+        </label>
+      ) : null}
+      <Result state={state} />
+      <button type="submit" disabled={pending}>
+        {pending ? "저장 중…" : "채용 페이지 저장"}
       </button>
     </form>
   );

@@ -8,6 +8,7 @@ import {
   deleteDraft,
   movePosting,
   type PostingInput,
+  setCareer,
   setRetention,
   updatePosting,
 } from "@/modules/ats";
@@ -122,4 +123,21 @@ export async function retentionAction(_prev: AtsState, data: FormData): Promise<
   if (result.error !== undefined) return { error: result.error };
   revalidatePath("/ats", "layout");
   return { message: "보관 기간을 바꿨습니다. 앞으로 게시하는 공고부터 적용됩니다." };
+}
+
+export async function careerAction(_prev: AtsState, data: FormData): Promise<AtsState> {
+  const open = data.get("open") === "on";
+  const result = await run((tx) =>
+    setCareer(tx, {
+      slug: text(data, "slug"),
+      open,
+      version: whole(trimmed(data, "version")),
+      confirmed: data.get("confirmed") === "on",
+    }),
+  );
+  if (result.error !== undefined) return { error: result.error };
+  revalidatePath("/ats", "layout");
+  return {
+    message: open ? "채용 페이지를 열었습니다." : "저장했습니다. 채용 페이지는 닫혀 있습니다.",
+  };
 }

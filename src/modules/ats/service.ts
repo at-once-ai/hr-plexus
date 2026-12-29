@@ -3,6 +3,7 @@
 // - 조회: 위와 같고 경영진은 전사를 읽기만 한다. 리더·구성원·시스템 관리자는 볼 수 없다.
 // - 보관 기간 설정: 전사 HR. DB 정책과 트리거(0062)가 같은 규칙을 다시 막는다.
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { atsApplyMode } from "@/config/env";
 import type { Tx } from "@/db/client";
 import { hasOption, isCalendarDate } from "@/lib/input";
 import { AccessDeniedError, recordAudit } from "@/modules/auth";
@@ -12,6 +13,7 @@ import { headcountVacancies, listJobProfiles } from "@/modules/hris";
 import { isSubscribed, requireSubscribed } from "@/modules/subscription";
 import {
   type ApplicationForm,
+  CAREER_SLUG,
   CONTENT_KEYS,
   CONTENT_LABELS,
   contentText,
@@ -31,14 +33,14 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const MAX_LIST = 300;
 
 export class AtsError extends Error {
-  readonly code: "INVALID_INPUT" | "NOT_FOUND" | "CONFLICT";
+  readonly code: "INVALID_INPUT" | "NOT_FOUND" | "CONFLICT" | "GONE" | "LIMITED" | "BUSY";
   constructor(code: AtsError["code"], message: string) {
     super(message);
     this.name = "AtsError";
     this.code = code;
   }
 }
-const invalid = (message: string) => new AtsError("INVALID_INPUT", message);
+export const invalid = (message: string) => new AtsError("INVALID_INPUT", message);
 const stale = () =>
   new AtsError(
     "CONFLICT",
@@ -96,7 +98,7 @@ async function requireWrite(tx: Tx, orgId: string, action: string) {
 
 // ---- 입력 확인 ----
 
-function clean(value: string, label: string, max: number, multiline = false) {
+export function clean(value: string, label: string, max: number, multiline = false) {
   const text = (multiline ? value.replace(/\r\n?/g, "\n") : value).trim();
   // 폭 없는 문자만 있으면 빈 값이다(제목이 보이지 않는 공고 방지).
   if (!text.replace(INVISIBLE, "").trim()) return "";
@@ -189,7 +191,7 @@ function assertPublishable(content: PostingContent, today: string) {
   }
 }
 
-const contentOf = (row: PostingContent): PostingContent =>
+export const contentOf = (row: PostingContent): PostingContent =>
   Object.fromEntries(CONTENT_KEYS.map((key) => [key, row[key]])) as PostingContent;
 
 const changedKeys = (a: PostingContent, b: PostingContent) =>
@@ -347,6 +349,11 @@ const STEPS = {
   end: { from: "closed", to: "ended", message: "마감한 공고만 종료할 수 있습니다." },
 } as const;
 export type PostingStep = keyof typeof STEPS;
+const hasApplicants = () =>
+  new AtsError(
+    "CONFLICT",
+    "접수한 지원자가 있어 종료할 수 없습니다. 결과를 알리는 기능이 만들어진 뒤 모두에게 알리고 종료합니다.",
+  );
 
 // 게시할 때는 화면에서 확인한 보관 기간(seenDays)을 함께 받는다. 게시하면 그 기간이 고정된다.
 export async function movePosting(
@@ -365,7 +372,14 @@ export async function movePosting(
     // 작성한 뒤 조직이 없어졌을 수 있다.
     await checkPlacement(tx, row, today);
   }
-  const { retentionDays } = await change(tx, row, { status: to });
+  if (step === "end" && (await receivedCounts(tx)).has(id)) {
+    throw hasApplicants();
+  }
+  const { retentionDays } = await change(tx, row, { status: to }).catch((error) => {
+    // 종료하는 사이 접수가 끝났으면 DB가 막는다.
+    const e = error as { code?: string; cause?: { code?: string } };
+    throw step === "end" && (e.cause?.code ?? e.code) === "23514" ? hasApplicants() : error;
+  });
   if (step === "publish" && retentionDays !== seenDays) {
     throw new AtsError(
       "CONFLICT",
@@ -400,6 +414,14 @@ export async function deleteDraft(tx: Tx, id: string, version: number) {
 
 // ---- 조회 ----
 
+// 접수를 마친 인원수. 볼 수 있는 공고만 센다. 지원서 내용은 여기서 읽을 수 없다(B10).
+async function receivedCounts(tx: Tx) {
+  const { rows } = await tx.execute<{ posting_id: string; received: number }>(
+    sql`select posting_id, received from public.app_ats_received_counts()`,
+  );
+  return new Map(rows.map((r) => [r.posting_id, Number(r.received)]));
+}
+
 const jobNames = async (tx: Tx) =>
   tx
     .select({ id: codes.id, code: codes.code, name: codes.name })
@@ -417,6 +439,7 @@ export async function listPostings(tx: Tx) {
   const access = await requireRead(tx);
   const orgs = await loadOrgNames(tx);
   const jobs = new Map((await jobNames(tx)).map((j) => [j.id, j.name]));
+  const received = await receivedCounts(tx);
   const found = await tx
     .select()
     .from(atsPostings)
@@ -434,6 +457,7 @@ export async function listPostings(tx: Tx) {
     jobName: p.jobCodeId ? (jobs.get(p.jobCodeId) ?? null) : null,
     headcount: p.headcount,
     closesOn: p.closesOn,
+    received: received.get(p.id) ?? 0,
     // 접수 마감일이 지났는데 아직 마감하지 않은 공고
     overdue: p.status === "published" && p.closesOn !== null && p.closesOn < access.today,
   }));
@@ -480,6 +504,7 @@ export async function listPostings(tx: Tx) {
   return {
     postings,
     truncated: found.length > MAX_LIST,
+    career: await readCareer(tx),
     vacancies,
     moreVacancies,
     canWrite: access.canWrite,
@@ -581,6 +606,8 @@ export async function viewPosting(tx: Tx, id: string) {
     // 게시 전에는 지금 설정값을 미리 보여 준다.
     retentionDays: row.retentionDays ?? (await readRetention(tx)).days,
     overdue: row.status === "published" && row.closesOn !== null && row.closesOn < access.today,
+    received: (await receivedCounts(tx)).get(id) ?? 0,
+    career: await readCareer(tx),
     missing: missingForPublish(content),
     wording: postingWording(content),
     history: history.reverse(),
@@ -589,7 +616,85 @@ export async function viewPosting(tx: Tx, id: string) {
   };
 }
 
+// ---- 채용 페이지 주소 ----
+
+async function readCareer(tx: Tx) {
+  const [row] = await tx.select().from(atsSettings);
+  // 접수를 막아 둔 환경에서는 열어 두었어도 밖에서 볼 수 없다(B12).
+  const available = atsApplyMode() !== "disabled";
+  return {
+    slug: row?.careerSlug ?? "",
+    open: available && (row?.careerOpen ?? false),
+    available,
+  };
+}
+
+export async function setCareer(
+  tx: Tx,
+  input: { slug: string; open: boolean; version: number; confirmed: boolean },
+) {
+  const access = await requireRead(tx);
+  if (!access.canSetRetention) {
+    throw new AccessDeniedError("채용 페이지는 전사 범위 HR 담당자만 바꿀 수 있습니다.", {
+      action: "ats.career.update",
+    });
+  }
+  const { open, version } = input;
+  const slug = input.slug.trim();
+  if (!CAREER_SLUG.test(slug)) {
+    throw invalid(
+      "주소는 영문 소문자, 숫자, 붙임표(-)로 3~40자를 입력해 주세요. 처음과 끝에는 붙임표를 쓸 수 없습니다.",
+    );
+  }
+  if (open && atsApplyMode() === "disabled") {
+    throw invalid("이 환경에서는 아직 채용 페이지를 열 수 없습니다.");
+  }
+  const before = { ...(await readCareer(tx)), version: (await readRetention(tx)).version };
+  if (before.version !== version) throw settingsStale();
+  if (before.slug === slug && before.open === open) throw invalid("바뀐 내용이 없습니다.");
+  if (before.open && (before.slug !== slug || !open) && !input.confirmed) {
+    throw invalid(
+      "페이지를 닫거나 주소를 바꾸면 이미 알린 주소와 확인 링크를 쓸 수 없습니다. 확인란에 체크해 주세요.",
+    );
+  }
+  let rows: { version: number }[];
+  try {
+    // 주소가 겹쳐도 바깥 트랜잭션이 이어지게 저장점 안에서 쓴다.
+    rows = await tx.transaction((sp) =>
+      sp
+        .insert(atsSettings)
+        .values({ careerSlug: slug, careerOpen: open })
+        .onConflictDoUpdate({
+          target: atsSettings.tenantId,
+          set: { careerSlug: slug, careerOpen: open, version: version + 1 },
+          setWhere: eq(atsSettings.version, version),
+        })
+        .returning({ version: atsSettings.version }),
+    );
+  } catch (error) {
+    const e = error as { code?: string; cause?: { code?: string } };
+    if ((e.cause?.code ?? e.code) === "23505") {
+      throw invalid("이미 다른 곳에서 쓰는 주소입니다. 다른 주소를 입력해 주세요.");
+    }
+    if ((e.cause?.code ?? e.code) === "23514") {
+      throw invalid(
+        "채용 페이지 주소는 회사마다 10개까지 쓸 수 있습니다. 쓰던 주소를 입력해 주세요.",
+      );
+    }
+    throw error;
+  }
+  if (rows.length === 0) throw settingsStale();
+  await recordAudit(tx, {
+    action: "ats.career.update",
+    targetType: "ats_settings",
+    detail: { before: { slug: before.slug, open: before.open }, after: { slug, open } },
+  });
+}
+
 // ---- 보관 기간 ----
+
+const settingsStale = () =>
+  new AtsError("CONFLICT", "그사이 설정이 바뀌었습니다. 새로 고친 뒤 다시 시도해 주세요.");
 
 async function readRetention(tx: Tx) {
   const [row] = await tx.select().from(atsSettings);
@@ -598,7 +703,11 @@ async function readRetention(tx: Tx) {
 
 export async function retentionSetting(tx: Tx) {
   const access = await requireRead(tx);
-  return { ...(await readRetention(tx)), canEdit: access.canSetRetention };
+  return {
+    ...(await readRetention(tx)),
+    career: await readCareer(tx),
+    canEdit: access.canSetRetention,
+  };
 }
 
 export async function setRetention(tx: Tx, days: number, version: number) {
@@ -609,12 +718,10 @@ export async function setRetention(tx: Tx, days: number, version: number) {
     });
   }
   if (!Number.isInteger(days) || days < RETENTION.min || days > RETENTION.max) {
-    throw invalid(`보관 기간은 ${RETENTION.min}~${RETENTION.max}일 사이로 입력해 주세요.`);
+    throw invalid(`보관 기간은 ${RETENTION.min}~${RETENTION.max}일(3년) 사이로 입력해 주세요.`);
   }
   const before = await readRetention(tx);
-  if (before.version !== version) {
-    throw new AtsError("CONFLICT", "그사이 설정이 바뀌었습니다. 새로 고친 뒤 다시 시도해 주세요.");
-  }
+  if (before.version !== version) throw settingsStale();
   if (before.days === days && version > 0) throw invalid("바뀐 내용이 없습니다.");
   // 처음 저장이 겹쳐도 version 조건으로 나중 요청을 막는다.
   const rows = await tx
@@ -626,9 +733,7 @@ export async function setRetention(tx: Tx, days: number, version: number) {
       setWhere: eq(atsSettings.version, version),
     })
     .returning({ version: atsSettings.version });
-  if (rows.length === 0) {
-    throw new AtsError("CONFLICT", "그사이 설정이 바뀌었습니다. 새로 고친 뒤 다시 시도해 주세요.");
-  }
+  if (rows.length === 0) throw settingsStale();
   await recordAudit(tx, {
     action: "ats.settings.update",
     targetType: "ats_settings",

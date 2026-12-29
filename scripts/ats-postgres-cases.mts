@@ -1,17 +1,23 @@
 // 2-3a 채용 공고: 실제 PostgreSQL에서 동시 처리와 최소 권한을 확인한다.
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
+import { atsKeys } from "@/config/env";
 import type { Db, Tx } from "@/db/client";
 import {
+  CareerIntake,
   createPosting,
   deleteDraft,
   movePosting,
   type PostingInput,
+  purgeUnconfirmedApplications,
   retentionSetting,
+  setCareer,
   setRetention,
   updatePosting,
   viewPosting,
 } from "@/modules/ats";
+import { NOTICE_VERSION } from "@/modules/ats/client";
 import { withContext } from "@/modules/auth";
 import { startSubscription } from "@/modules/subscription";
 import { setupAuthCompany, TODAY } from "@/test/auth-fixture";
@@ -114,13 +120,155 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
   assert.match(String((saved[1] as PromiseRejectedResult).reason), /그사이/);
   assert.equal((await c.as("exec", (tx) => retentionSetting(tx))).days, 60);
 
-  // 5) 보관 점검 역할은 회사 ID만 읽는다.
+  // 5) 접수(2-3b): 접수와 공고 종료, 두 번 누른 확인이 겹쳐도 결과가 하나다.
+  const keys = atsKeys({
+    ATS_ACTIVE_KEY_VERSION: "v1",
+    ATS_ENCRYPTION_KEYS: JSON.stringify({ v1: randomBytes(32).toString("base64") }),
+    ATS_LOOKUP_KEY: randomBytes(32).toString("base64"),
+  });
+  const slug = `pg-${randomBytes(4).toString("hex")}`;
+  await c.as("hrAll", (tx) => setCareer(tx, { slug, open: true, version: 1, confirmed: false }));
+  const intake = new CareerIntake(db, { today: TODAY, sender: async () => "mocked", keys });
+  const { id: open } = await c.as("hrAll", (tx) => createPosting(tx, input));
+  await c.as("hrAll", (tx) => movePosting(tx, open, 1, "publish", 60));
+  const entry = (n: number) => ({
+    postingId: open,
+    version: 2,
+    ticket: randomBytes(32).toString("base64url"),
+    consent: true,
+    notice: NOTICE_VERSION,
+    application: {
+      name: "합성지원자",
+      email: `pg${n}@example.com`,
+      phone: "010-0000-0000",
+      career: "",
+      education: "",
+      coverLetter: "",
+      answers: [],
+    },
+  });
+  const link = async (n: number) => {
+    const request = entry(n);
+    await intake.apply(slug, `192.0.2.${n}`, request);
+    const sent = await intake.finish(slug, request.ticket, request.application.email, 0);
+    return String(sent.testPath).split("#token=")[1];
+  };
+  const received = async () => (await c.as("exec", (tx) => viewPosting(tx, open))).received;
+
+  // 같은 표로 동시에 다섯 번 내도 지원서는 하나다.
+  const twin = entry(1);
+  await Promise.allSettled(
+    Array.from({ length: 5 }, (_, i) => intake.apply(slug, `192.0.2.1${i}`, twin)),
+  );
+  const rows = await db.execute(
+    sql`select count(*)::int as n from ats_applications where posting_id = ${open}`,
+  );
+  assert.equal((rows.rows[0] as { n: number }).n, 1);
+
+  const twice = await link(2);
+  const confirmed = await Promise.all(Array.from({ length: 5 }, () => intake.confirm(slug, twice)));
+  assert.equal(confirmed.length, 5);
+  assert.equal(await received(), 1);
+  const audits = await db.execute(
+    sql`select count(*)::int as n from audit_logs where action = 'ats.application.receive' and detail->>'postingId' = ${open}`,
+  );
+  assert.equal((audits.rows[0] as { n: number }).n, 1);
+
+  // 종료가 먼저 끝나면 기다리던 확인은 접수되지 않는다.
+  const { id: ending } = await c.as("hrAll", (tx) => createPosting(tx, input));
+  await c.as("hrAll", (tx) => movePosting(tx, ending, 1, "publish", 60));
+  const late = { ...entry(3), postingId: ending };
+  await intake.apply(slug, "192.0.2.3", late);
+  const lateSent = await intake.finish(slug, late.ticket, late.application.email, 0);
+  const lateLink = String(lateSent.testPath).split("#token=")[1];
+  await c.as("hrAll", (tx) => movePosting(tx, ending, 2, "close"));
+  const race = await blockedRace(
+    (ready, gate) =>
+      c.as("hrAll", async (tx) => {
+        await movePosting(tx, ending, 3, "end");
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      withContext(
+        db,
+        c.tenantId,
+        { kind: "system" },
+        async (tx) => {
+          await mark(tx);
+          await tx.execute(
+            sql`update ats_applications set status = 'received' where posting_id = ${ending}`,
+          );
+        },
+        { today: TODAY },
+      ),
+  );
+  assert.equal(race[0].status, "fulfilled");
+  assert.equal(race[1].status, "rejected");
+  await assert.rejects(intake.confirm(slug, lateLink), /접수가 끝났거나/);
+
+  // 실제 확인 요청과 종료를 함께 보내도 하나만 되고, 진 쪽은 알아볼 수 있는 안내를 받는다.
+  for (let n = 5; n < 9; n++) {
+    const { id: both } = await c.as("hrAll", (tx) => createPosting(tx, input));
+    await c.as("hrAll", (tx) => movePosting(tx, both, 1, "publish", 60));
+    const one = { ...entry(n), postingId: both };
+    await intake.apply(slug, `192.0.2.${n}`, one);
+    const mail = await intake.finish(slug, one.ticket, one.application.email, 0);
+    await c.as("hrAll", (tx) => movePosting(tx, both, 2, "close"));
+    const [confirmed, ended] = await Promise.allSettled([
+      intake.confirm(slug, String(mail.testPath).split("#token=")[1]),
+      c.as("hrAll", (tx) => movePosting(tx, both, 3, "end")),
+    ]);
+    assert.notEqual(confirmed.status, ended.status);
+    const lost = [confirmed, ended].find((r) => r.status === "rejected") as PromiseRejectedResult;
+    assert.match(String(lost.reason), /접수가 끝났거나|종료할 수 없습니다/);
+  }
+
+  // 확인이 먼저 끝나면 기다리던 종료는 막힌다.
+  const { id: kept } = await c.as("hrAll", (tx) => createPosting(tx, input));
+  await c.as("hrAll", (tx) => movePosting(tx, kept, 1, "publish", 60));
+  const early = { ...entry(4), postingId: kept };
+  await intake.apply(slug, "192.0.2.4", early);
+  await intake.finish(slug, early.ticket, early.application.email, 0);
+  await c.as("hrAll", (tx) => movePosting(tx, kept, 2, "close"));
+  const reverse = await blockedRace(
+    (ready, gate) =>
+      withContext(
+        db,
+        c.tenantId,
+        { kind: "system" },
+        async (tx) => {
+          await tx.execute(
+            sql`update ats_applications set status = 'received' where posting_id = ${kept}`,
+          );
+          ready();
+          await gate;
+        },
+        { today: TODAY },
+      ),
+    (mark) =>
+      c.as("hrAll", async (tx) => {
+        await mark(tx);
+        await movePosting(tx, kept, 3, "end");
+      }),
+  );
+  assert.equal(reverse[0].status, "fulfilled");
+  assert.equal(reverse[1].status, "rejected");
+  assert.equal(await purgeUnconfirmedApplications(db), 0);
+
+  // 6) 보관 점검 역할은 회사 ID만 읽는다.
   const asOwner = (statement: ReturnType<typeof sql>) =>
     db.transaction(async (tx) => {
       await tx.execute(sql`set local role operator_archive_check_owner`);
       return tx.execute(statement);
     });
-  for (const table of [sql`ats_settings`, sql`ats_postings`, sql`ats_posting_revisions`]) {
+  for (const table of [
+    sql`ats_settings`,
+    sql`ats_postings`,
+    sql`ats_posting_revisions`,
+    sql`ats_applications`,
+    sql`ats_career_slugs`,
+  ]) {
     const found = await asOwner(
       sql`select 1 from public.${table} where tenant_id = ${c.tenantId}::uuid`,
     );
@@ -130,5 +278,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
       (error: unknown) => (error as { cause?: { code?: string } }).cause?.code === "42501",
     );
   }
-  console.log("채용 공고 실제 잠금 경합4종(게시·삭제·마감·보관 기간)·보관 역할 최소 권한 통과");
+  console.log(
+    "채용 공고 실제 잠금 경합4종(게시·삭제·마감·보관 기간)·접수 경합4종(중복 제출·중복 확인·종료 선후)·보관 역할 최소 권한 통과",
+  );
 }

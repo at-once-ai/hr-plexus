@@ -13,7 +13,7 @@ export default function AtsLayout({ children }: { children: ReactNode }) {
         label="채용 메뉴"
         links={[
           { href: "/ats", label: "공고" },
-          { href: "/ats/settings", label: "보관 기간" },
+          { href: "/ats/settings", label: "채용 설정" },
         ]}
       />
       {children}

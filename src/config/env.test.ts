@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { accountKeys, EnvError, forbiddenProdEnvVars, identityCheckMode, loadEnv } from "./env";
+import {
+  accountKeys,
+  atsApplyMode,
+  atsKeys,
+  atsProxyToken,
+  EnvError,
+  forbiddenProdEnvVars,
+  identityCheckMode,
+  loadEnv,
+} from "./env";
 
 const key = (byte: number) => Buffer.alloc(32, byte).toString("base64");
 
@@ -180,5 +189,39 @@ describe("1-10 PostgreSQL 연결·TLS 환경변수 검증(O2)", () => {
         AI_EVALUATION_MODE: "openai",
       }),
     ).toEqual(["AI_EVALUATION_MODE", "POSTGRES_TEST_URL"]);
+  });
+});
+
+describe("채용 접수 설정", () => {
+  const key = (byte: number) => Buffer.alloc(32, byte).toString("base64");
+  const valid = {
+    ATS_ACTIVE_KEY_VERSION: "v1",
+    ATS_ENCRYPTION_KEYS: JSON.stringify({ v1: key(1) }),
+    ATS_LOOKUP_KEY: key(2),
+  };
+  it("개발에서만 열리고 운영에서는 닫힌다", () => {
+    expect(atsApplyMode({})).toBe("mock");
+    expect(atsApplyMode({ NODE_ENV: "production" })).toBe("disabled");
+    expect(() => atsApplyMode({ NODE_ENV: "production", ATS_APPLY_MODE: "mock" })).toThrow();
+    expect(() => atsApplyMode({ ATS_APPLY_MODE: "live" })).toThrow();
+  });
+  it("키가 없거나 형식이 다르면 값을 밝히지 않고 멈춘다", () => {
+    expect(atsKeys(valid).lookup).toHaveLength(32);
+    for (const over of [
+      { ATS_LOOKUP_KEY: "" },
+      { ATS_LOOKUP_KEY: "secret-value" },
+      { ATS_ENCRYPTION_KEYS: "{}" },
+    ]) {
+      let message = "";
+      try {
+        atsKeys({ ...valid, ...over });
+      } catch (error) {
+        message = String(error);
+      }
+      expect(message).toContain("ATS_");
+      expect(message).not.toContain("secret-value");
+    }
+    expect(atsProxyToken({})).toBeNull();
+    expect(() => atsProxyToken({ ATS_PROXY_TOKEN: "short" })).toThrow();
   });
 });

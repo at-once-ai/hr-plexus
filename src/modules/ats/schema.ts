@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   date,
   integer,
   jsonb,
@@ -10,6 +11,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { tenantId } from "@/db/tenants";
+import type { Envelope } from "./crypto";
 import type { ApplicationForm, EmploymentType, PostingStatus, RevisionContent } from "./labels";
 
 // 2-3a 채용 공고(PRD 5.2). 권한·상태 순서·이력은 0062 마이그레이션의 RLS와 트리거가 지킨다.
@@ -19,6 +21,8 @@ const lines = (name: string) => text(name).array().notNull().default(sql`ARRAY[]
 export const atsSettings = pgTable("ats_settings", {
   tenantId: tenantId().primaryKey(),
   retentionDays: integer("retention_days").notNull().default(90),
+  careerSlug: text("career_slug"),
+  careerOpen: boolean("career_open").notNull().default(false),
   version: integer("version").notNull().default(1),
   updatedBy: uuid("updated_by"),
   updatedAt: at("updated_at").notNull().defaultNow(),
@@ -68,4 +72,50 @@ export const atsPostingRevisions = pgTable(
     createdAt: at("created_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.tenantId, t.postingId, t.version] })],
+);
+
+// 2-3b 지원서. 접수 처리만 읽고 쓰며(0063) 이름·연락처·답변은 sealed 안에만 있다.
+export const atsApplications = pgTable("ats_applications", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: tenantId(),
+  postingId: uuid("posting_id").notNull(),
+  postingVersion: integer("posting_version").notNull(),
+  status: text("status").$type<"unconfirmed" | "received">().notNull().default("unconfirmed"),
+  sealed: jsonb("sealed").$type<Envelope>().notNull(),
+  emailKey: text("email_key").notNull(),
+  phoneKey: text("phone_key").notNull(),
+  noticeVersion: text("notice_version").notNull(),
+  consentedAt: at("consented_at").notNull().defaultNow(),
+  ticketHash: text("ticket_hash").notNull(),
+  linkHash: text("link_hash"),
+  mails: integer("mails").notNull().default(0),
+  uploads: integer("uploads").notNull().default(0),
+  expiresAt: at("expires_at").notNull().default(sql`now() + interval '7 days'`),
+  receivedAt: at("received_at"),
+  createdAt: at("created_at").notNull().defaultNow(),
+});
+
+export const atsApplicationFiles = pgTable(
+  "ats_application_files",
+  {
+    tenantId: tenantId(),
+    applicationId: uuid("application_id").notNull(),
+    fileNo: integer("file_no").notNull(),
+    sealed: jsonb("sealed").$type<Envelope>().notNull(),
+    pageCount: integer("page_count").notNull(),
+    createdAt: at("created_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.applicationId, t.fileNo] })],
+);
+
+export const atsApplicationPages = pgTable(
+  "ats_application_pages",
+  {
+    tenantId: tenantId(),
+    applicationId: uuid("application_id").notNull(),
+    fileNo: integer("file_no").notNull(),
+    page: integer("page").notNull(),
+    sealed: jsonb("sealed").$type<Envelope>().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.applicationId, t.fileNo, t.page] })],
 );

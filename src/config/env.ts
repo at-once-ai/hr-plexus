@@ -129,6 +129,45 @@ export function kakaoDeliveryMode(source: Source = process.env): "mock" | "disab
   return mode;
 }
 
+// 채용 페이지의 지원 접수(PRD 5.2 B12). 자동 삭제(2-3e)와 법무 확인 전에는 운영에서 열 수 없다.
+export function atsApplyMode(source: Source = process.env): "mock" | "disabled" {
+  const mode = source.ATS_APPLY_MODE?.trim() || (isProduction(source) ? "disabled" : "mock");
+  if (mode !== "mock" && mode !== "disabled")
+    throw new EnvError(["ATS_APPLY_MODE (mock/disabled만 허용)"]);
+  if (mode === "mock" && isProduction(source))
+    throw new EnvError(["ATS_APPLY_MODE (운영에서는 disabled만 허용)"]);
+  return mode;
+}
+
+const SECRET32 = /^[A-Za-z0-9+/]{43}=$/;
+const isSecret32 = (value: string) =>
+  SECRET32.test(value) && Buffer.from(value, "base64").toString("base64") === value;
+
+// 지원서 전용 키(R14). 다른 모듈 키와 분리한다. lookup은 중복 지원과 접수 횟수 확인용 HMAC 키이다.
+export function atsKeys(source: Source = process.env): RecordKeys & { lookup: Buffer } {
+  try {
+    const lookup = source.ATS_LOOKUP_KEY ?? "";
+    if (!isSecret32(lookup)) throw new Error();
+    return {
+      ...recordKeys({
+        HRIS_ACTIVE_KEY_VERSION: source.ATS_ACTIVE_KEY_VERSION,
+        HRIS_ENCRYPTION_KEYS: source.ATS_ENCRYPTION_KEYS,
+      }),
+      lookup: Buffer.from(lookup, "base64"),
+    };
+  } catch {
+    throw new EnvError(["ATS_ACTIVE_KEY_VERSION", "ATS_ENCRYPTION_KEYS", "ATS_LOOKUP_KEY"]);
+  }
+}
+
+// 접속 주소를 알려 주는 신뢰 프록시의 토큰. 없으면 모든 접속을 한 곳으로 세어 더 엄격하게 막는다.
+export function atsProxyToken(source: Source = process.env): string | null {
+  const value = source.ATS_PROXY_TOKEN?.trim() ?? "";
+  if (!value) return null;
+  if (!isSecret32(value)) throw new EnvError(["ATS_PROXY_TOKEN"]);
+  return value;
+}
+
 function hasControlChar(value: string): boolean {
   for (let i = 0; i < value.length; i++) {
     const code = value.charCodeAt(i);

@@ -1,14 +1,22 @@
 // 브라우저에서도 쓸 수 있는 공개 창구(서버 전용 코드 없음).
 export {
+  APPLY_LIMITS,
   type ApplicationForm,
+  type ApplicationInput,
+  CAREER_SLUG,
   EMPLOYMENT_TYPES,
   FIELD_USES,
+  FILES,
   FORM_FIELD_KEYS,
   FORM_FIELDS,
   type FormQuestion,
+  LINK_DAYS,
+  MAX_MAILS,
   MAX_QUESTIONS,
+  NOTICE_VERSION,
   POSTING_STATUS,
   type PostingContent,
   type PostingStatus,
   RETENTION,
+  retentionText,
 } from "./labels";

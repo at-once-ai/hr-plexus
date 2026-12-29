@@ -55,6 +55,9 @@
      GRANT app_user TO hr_app_runtime WITH SET TRUE, INHERIT FALSE;
      GRANT operator_auth TO hr_app_runtime WITH SET TRUE, INHERIT FALSE;
      GRANT EXECUTE ON FUNCTION public.app_verify_certificate(text, text, text) TO hr_app_runtime;
+     -- 채용 접수(2-3b, 0063). 운영에서는 아직 접수가 닫혀 있다.
+     GRANT EXECUTE ON FUNCTION public.app_career_tenant(text), public.app_career_rate(uuid, text, text), public.app_career_file_rate(text),
+       public.app_ats_purge_unconfirmed() TO hr_app_runtime;
      GRANT USAGE ON SCHEMA drizzle TO hr_app_runtime;
      GRANT SELECT ON TABLE drizzle.__drizzle_migrations TO hr_app_runtime;
      ```
@@ -74,6 +77,7 @@
   - 공통: `X-Forwarded-Proto`, `X-Forwarded-Host`
   - 운영사 콘솔(`/operator/*`): `X-Operator-Proxy-Token`, `X-Operator-Client-Ip` (또한 `Host` 헤더를 `OPERATOR_ORIGIN`과 일치하게 보존)
   - 증명서 공개 확인(`/api/certificates/verify`): **`X-Hr-Verify-Proxy`**, **`X-Hr-Client-Ip`** (`src/modules/hris/certificates/verification.ts` 기준)
+  - 채용 접수(`/api/careers/*`): `X-Ats-Proxy-Token`, `X-Ats-Client-Ip` (토큰은 `ATS_PROXY_TOKEN`)
 - 운영사 콘솔(`/operator/*`)은 별도 호스트(`OPERATOR_ORIGIN`, 예: `https://ops.example.com`) + 사내 VPN/허용 IP 대역으로만 개방한다.
 - 앱의 `src/proxy.ts`가 모든 응답에 CSP nonce, HSTS, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`를 자동 부여한다.
 
@@ -82,7 +86,7 @@
   ```bash
   npm run events:daily
   ```
-- 발령 효력 발생 이벤트 발행·전달(`tenants` 전 고객사 목록 조회)과 만료된 증명서 빈도 제한 기록(`hr_certificate_rate_limits`) 정리, 6개월 지난 출퇴근 위치 확인 결과 삭제를 수행하므로, 앱 런타임 계정(`hr_app_runtime`)이 아니라 **마이그레이션/배치 전용 DB 계정**으로 실행한다.
+- 발령 효력 발생 이벤트 발행·전달(`tenants` 전 고객사 목록 조회)과 만료된 증명서 빈도 제한 기록(`hr_certificate_rate_limits`) 정리, 6개월 지난 출퇴근 위치 확인 결과 삭제, 확인하지 않은 채용 지원서와 첨부 삭제를 수행하므로, 앱 런타임 계정(`hr_app_runtime`)이 아니라 **마이그레이션/배치 전용 DB 계정**으로 실행한다.
 
 ---
 

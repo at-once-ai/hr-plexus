@@ -442,6 +442,13 @@
       "when": 1799000600000,
       "tag": "0062_ats_postings",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1799000700000,
+      "tag": "0063_ats_applications",
+      "breakpoints": true
     }
   ]
 }
