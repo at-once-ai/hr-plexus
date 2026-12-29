@@ -18,6 +18,38 @@ export function formatMinuteOfDay(minute: number): string {
   return nextDay ? `익일 ${hhmm}` : hhmm;
 }
 
+// 2-1b 주 52시간 관리(A4): 45/48/52시간 단계 알림 기준(분)
+export const WEEKLY_LIMITS = {
+  standardMinutes: 40 * 60,
+  noticeMinutes: 45 * 60,
+  warningMinutes: 48 * 60,
+  limitMinutes: 52 * 60,
+} as const;
+
+export type WeeklyLevel = "ok" | "notice" | "warning" | "critical";
+
+export function weeklyLevel(workedMinutes: number): WeeklyLevel {
+  if (workedMinutes >= WEEKLY_LIMITS.limitMinutes) return "critical";
+  if (workedMinutes >= WEEKLY_LIMITS.warningMinutes) return "warning";
+  if (workedMinutes >= WEEKLY_LIMITS.noticeMinutes) return "notice";
+  return "ok";
+}
+
+export const WEEKLY_LEVEL_LABELS: Record<WeeklyLevel, string> = {
+  ok: "정상",
+  notice: "45시간 이상",
+  warning: "48시간 이상",
+  critical: "52시간 도달",
+};
+
+// 디자인 배지 클래스(globals.css .badge.info/.warning/.danger)
+export const WEEKLY_LEVEL_BADGE: Record<WeeklyLevel, string> = {
+  ok: "badge success",
+  notice: "badge info",
+  warning: "badge warning",
+  critical: "badge danger",
+};
+
 export function formatDurationMinutes(minutes: number): string {
   const safe = Math.max(0, Math.floor(minutes));
   const h = Math.floor(safe / 60);

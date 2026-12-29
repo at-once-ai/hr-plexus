@@ -22,12 +22,16 @@ export default async function AttendanceLayout({ children }: { children: ReactNo
     <main className="page wide">
       <header className="page-head">
         <h1>근태·휴가</h1>
-        <p className="muted">출퇴근 체크, 근무 유형 시점 배정, 정정 요청·승인을 관리합니다.</p>
+        <p className="muted">
+          출퇴근 체크, 주 52시간 관리, 팀 근태 현황, 근무 유형 시점 배정, 정정 요청·승인을
+          관리합니다.
+        </p>
       </header>
       <WorkspaceRouteTabs
         label="근태·휴가 메뉴"
         links={[
           { href: "/attendance", label: "내 출퇴근" },
+          { href: "/attendance/team", label: "팀 현황" },
           { href: "/attendance/corrections", label: "정정 요청·승인" },
           { href: "/attendance/settings", label: "근무 유형 · 설정" },
         ]}

@@ -18,6 +18,13 @@ export {
 } from "./calc";
 export { AttendanceError } from "./errors";
 export {
+  WEEKLY_LEVEL_BADGE,
+  WEEKLY_LEVEL_LABELS,
+  WEEKLY_LIMITS,
+  type WeeklyLevel,
+  weeklyLevel,
+} from "./labels";
+export {
   type AllowedLocation,
   attendanceCorrectionRequests,
   attendanceCorrectionStatus,
@@ -52,3 +59,15 @@ export {
   type UpdateSettingsInput,
   updateAttendanceSettings,
 } from "./service";
+export { addDays, summarizeWeek, type WeeklySummary, weekRange } from "./weekly";
+export {
+  type AttendanceWeek,
+  getMyWeeklySummary,
+  getTeamAttendanceStatus,
+  type MyWeeklyStatus,
+  type TeamAlertCounts,
+  type TeamAttendanceStatus,
+  type TeamMemberStatus,
+  type TeamOrgSummary,
+  type TeamTodayStatus,
+} from "./weekly-service";
