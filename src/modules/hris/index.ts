@@ -15,4 +15,33 @@ export {
   sectionOf,
   UUID,
 } from "./fields";
+export {
+  COMPETENCY_CATEGORY_LABELS,
+  type CompetencyCategory,
+  JD_INTERVIEW_QUESTIONNAIRE,
+  JD_WRITING_GUIDE,
+  JOB_PROFILE_STATUS_BADGE,
+  JOB_PROFILE_STATUS_LABELS,
+  type JobProfileStatus,
+  PROFICIENCY_LEVEL_LABELS,
+} from "./jobs-labels";
+export {
+  hrisCompetencies,
+  hrisCompetencyCategory,
+  hrisJobProfileCompetencies,
+  hrisJobProfileStatus,
+  hrisJobProfiles,
+} from "./jobs-schema";
+export {
+  type CreateCompetencyInput,
+  createCompetency,
+  HrisJobsError,
+  listCompetencies,
+  listJobCodes,
+  listJobProfiles,
+  type SaveJobProfileInput,
+  saveJobProfile,
+  setJobProfileStatus,
+  toggleCompetency,
+} from "./jobs-service";
 export { type ContactField, type ContactLookup, RecordCards, recordCards } from "./records";

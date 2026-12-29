@@ -414,6 +414,13 @@
       "when": 1798827600000,
       "tag": "0058_attendance_leave",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1798914000000,
+      "tag": "0059_hris_jobs_competencies",
+      "breakpoints": true
     }
   ]
 }
