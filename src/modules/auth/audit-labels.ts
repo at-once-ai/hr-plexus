@@ -183,6 +183,9 @@ export const AUDIT_LABELS: Record<string, string> = {
   "hris.job_profile.save": "직무기술서 저장",
   "hris.job_profile.status": "직무기술서 상태 변경",
   "hris.job_profile.competencies": "직무 필요 역량 설정",
+  "hris.headcount.create": "정원 계획 등록",
+  "hris.headcount.update": "정원 계획 수정",
+  "hris.headcount.cancel": "정원 계획 취소",
 };
 
 // 화면 거르기용 묶음. 앞부분이 같은 종류를 함께 고른다.

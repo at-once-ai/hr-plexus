@@ -42,6 +42,7 @@ import { econtractExternalPostgresCases } from "./econtract-external-postgres-ca
 import { econtractPostgresCases } from "./econtract-postgres-cases.mjs";
 import { econtractSigningPostgresCases } from "./econtract-signing-postgres-cases.mjs";
 import { functionSearchPathPostgresCases } from "./function-search-path-postgres-cases.mjs";
+import { headcountPostgresCases } from "./headcount-postgres-cases.mjs";
 import { helpdeskAnswerPostgresCases } from "./helpdesk-answer-postgres-cases.mjs";
 import { helpdeskConversationPostgresCases } from "./helpdesk-conversation-postgres-cases.mjs";
 import { helpdeskCreditPostgresCases } from "./helpdesk-credit-postgres-cases.mjs";
@@ -146,6 +147,7 @@ try {
   await helpdeskInquiryPostgresCases(db, blockedRace);
   await auditTransactionPostgresCases(db);
   await attendancePostgresCases(db, blockedRace);
+  await headcountPostgresCases(db, blockedRace);
   await helpdeskRaceBoundaryPostgresCases(db);
   const c = await setupAuthCompany(db);
   const other = await setupAuthCompany(db);

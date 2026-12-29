@@ -107,3 +107,42 @@ export async function orgDisplayAsOf(tx: Tx, date: string, requestedPeople = fal
 export function flattenOrgDisplay(root: OrgDisplayNode): OrgDisplayNode[] {
   return [root, ...root.children.flatMap(flattenOrgDisplay)];
 }
+
+// 조직도를 위에서 아래로 펼친 목록(같은 층은 이름순). 사원 정보는 담지 않는다.
+export async function orgChartOrder(tx: Tx, date: string) {
+  const orgs = await loadOrgStates(tx, date);
+  const children = new Map<string, string[]>();
+  const tops: string[] = [];
+  const sorted = [...orgs.values()].sort((a, b) => a.name.localeCompare(b.name, "ko"));
+  for (const org of sorted) {
+    if (org.parentId && orgs.has(org.parentId)) {
+      children.set(org.parentId, [...(children.get(org.parentId) ?? []), org.orgId]);
+    } else tops.push(org.orgId);
+  }
+  const out: { id: string; name: string; depth: number }[] = [];
+  const visit = (id: string, depth: number) => {
+    out.push({ id, name: orgs.get(id)?.name ?? "", depth });
+    for (const child of children.get(id) ?? []) visit(child, depth + 1);
+  };
+  for (const id of tops) visit(id, 0);
+  return out;
+}
+
+// 조직별로 그 날짜에 없는지(폐지 확정·한시 조직 종료·아직 없음). 입력 순서대로 돌려준다.
+export async function orgsClosedOn(tx: Tx, items: { orgId: string; date: string }[]) {
+  if (items.length === 0) return [];
+  const values = sql.join(
+    items.map((i, n) => sql`(${n}::int, ${i.orgId}::uuid, ${i.date}::date)`),
+    sql`, `,
+  );
+  const result = await tx.execute<{ n: number }>(sql`
+    select v.n from (values ${values}) as v(n, org_id, day)
+    where coalesce((
+      select f.text_value from org_facts f
+      where f.org_id = v.org_id and f.dimension = 'existence' and f.active
+        and f.effective_from <= v.day and (f.effective_to is null or f.effective_to >= v.day)
+      order by f.effective_from desc, f.created_at desc limit 1
+    ), 'closed') <> 'open'`);
+  const closed = new Set(result.rows.map((r) => r.n));
+  return items.map((_, n) => closed.has(n));
+}

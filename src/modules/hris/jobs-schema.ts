@@ -1,7 +1,9 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  date,
   index,
+  integer,
   jsonb,
   pgEnum,
   pgTable,
@@ -85,5 +87,32 @@ export const hrisJobProfileCompetencies = pgTable(
   (t) => [
     uniqueIndex("hris_job_profile_comp_uniq").on(t.tenantId, t.jobProfileId, t.competencyId),
     index("hris_job_profile_comp_profile").on(t.tenantId, t.jobProfileId),
+  ],
+);
+
+// 2-2b 정원(TO) 계획(PRD v1.30.93 H1~H7). 겹침 검사와 권한은 0060 마이그레이션에 있다.
+export const hrisHeadcountPlans = pgTable(
+  "hris_headcount_plans",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    orgId: uuid("org_id").notNull(),
+    // 비어 있으면 조직 전체 계획
+    jobCodeId: uuid("job_code_id"),
+    startDate: date("start_date", { mode: "string" }).notNull(),
+    endDate: date("end_date", { mode: "string" }).notNull(),
+    plannedCount: integer("planned_count").notNull(),
+    note: text("note"),
+    version: integer("version").notNull().default(1),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    createdBy: uuid("created_by"),
+    updatedBy: uuid("updated_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("hris_headcount_plans_org")
+      .on(t.tenantId, t.orgId, t.startDate)
+      .where(sql`${t.cancelledAt} is null`),
   ],
 );

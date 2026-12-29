@@ -67,7 +67,13 @@ export {
   orgCodeProblem,
   ROOT_ORG_CODE,
 } from "./org-codes";
-export { flattenOrgDisplay, type OrgDisplayNode, orgDisplayAsOf } from "./org-display";
+export {
+  flattenOrgDisplay,
+  type OrgDisplayNode,
+  orgChartOrder,
+  orgDisplayAsOf,
+  orgsClosedOn,
+} from "./org-display";
 export {
   type EmployeeView,
   employeeAsOf,
