@@ -58,3 +58,35 @@ export function formatDurationMinutes(minutes: number): string {
   if (m === 0) return `${h}시간`;
   return `${h}시간 ${m}분`;
 }
+
+// 2-1c 휴가·연차 표시 보조(정수 0.1일 단위 tenths: 10 = 1일, 5 = 0.5일)
+export type LeaveUnit = "day" | "half_am" | "half_pm";
+export type LeaveRequestStatus = "pending" | "approved" | "rejected" | "cancelled";
+
+export const LEAVE_UNIT_LABELS: Record<LeaveUnit, string> = {
+  day: "일 단위",
+  half_am: "오전 반차",
+  half_pm: "오후 반차",
+};
+
+export const LEAVE_STATUS_LABELS: Record<LeaveRequestStatus, string> = {
+  pending: "승인 대기",
+  approved: "승인",
+  rejected: "반려",
+  cancelled: "취소",
+};
+
+export const LEAVE_STATUS_BADGE: Record<LeaveRequestStatus, string> = {
+  pending: "badge info",
+  approved: "badge success",
+  rejected: "badge danger",
+  cancelled: "badge",
+};
+
+export function formatLeaveDays(tenths: number): string {
+  const sign = tenths < 0 ? "-" : "";
+  const abs = Math.abs(Math.round(tenths));
+  const whole = Math.floor(abs / 10);
+  const frac = abs % 10;
+  return frac === 0 ? `${sign}${whole}일` : `${sign}${whole}.${frac}일`;
+}

@@ -156,3 +156,79 @@ export const attendanceCorrectionRequests = pgTable(
   },
   (t) => [index("attendance_correction_tenant_status").on(t.tenantId, t.status, t.createdAt)],
 );
+
+// 2-1c 휴가·연차(0058_attendance_leave.sql)
+export const attendanceLeaveUnit = pgEnum("attendance_leave_unit", ["day", "half_am", "half_pm"]);
+
+export const attendanceLeaveRequestStatus = pgEnum("attendance_leave_request_status", [
+  "pending",
+  "approved",
+  "rejected",
+  "cancelled",
+]);
+
+export const attendanceLeaveTypes = pgTable(
+  "attendance_leave_types",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    isAnnual: boolean("is_annual").notNull().default(false),
+    paid: boolean("paid").notNull().default(true),
+    allowHalfDay: boolean("allow_half_day").notNull().default(true),
+    maxDaysPerRequest: smallint("max_days_per_request"),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("attendance_leave_types_code").on(t.tenantId, t.code)],
+);
+
+export const attendanceLeaveGrants = pgTable(
+  "attendance_leave_grants",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    employeeId: uuid("employee_id").notNull(),
+    grantKey: text("grant_key").notNull(),
+    grantKind: text("grant_kind").notNull(),
+    grantedTenths: integer("granted_tenths").notNull(),
+    effectiveFrom: date("effective_from", { mode: "string" }).notNull(),
+    expiresOn: date("expires_on", { mode: "string" }).notNull(),
+    basis: text("basis").notNull(),
+    note: text("note"),
+    createdBy: uuid("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("attendance_leave_grants_key").on(t.tenantId, t.employeeId, t.grantKey),
+    index("attendance_leave_grants_emp").on(t.tenantId, t.employeeId, t.expiresOn),
+  ],
+);
+
+export const attendanceLeaveRequests = pgTable(
+  "attendance_leave_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    employeeId: uuid("employee_id").notNull(),
+    leaveTypeId: uuid("leave_type_id").notNull(),
+    startDate: date("start_date", { mode: "string" }).notNull(),
+    endDate: date("end_date", { mode: "string" }).notNull(),
+    unit: attendanceLeaveUnit("unit").notNull().default("day"),
+    daysTenths: integer("days_tenths").notNull(),
+    reason: text("reason").notNull(),
+    status: attendanceLeaveRequestStatus("status").notNull().default("pending"),
+    requestedBy: uuid("requested_by").notNull(),
+    decidedBy: uuid("decided_by"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decisionNote: text("decision_note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("attendance_leave_requests_emp_dates").on(t.tenantId, t.employeeId, t.startDate),
+    index("attendance_leave_requests_status").on(t.tenantId, t.status, t.createdAt),
+  ],
+);

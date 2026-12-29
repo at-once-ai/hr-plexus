@@ -18,6 +18,17 @@ export {
 } from "./calc";
 export { AttendanceError } from "./errors";
 export {
+  ATTENDANCE_SUBSCRIBER,
+  handleAttendanceEvent,
+  registerAttendanceEventSubscriber,
+} from "./events";
+export {
+  formatLeaveDays,
+  LEAVE_STATUS_BADGE,
+  LEAVE_STATUS_LABELS,
+  LEAVE_UNIT_LABELS,
+  type LeaveRequestStatus,
+  type LeaveUnit,
   WEEKLY_LEVEL_BADGE,
   WEEKLY_LEVEL_LABELS,
   WEEKLY_LIMITS,
@@ -25,9 +36,42 @@ export {
   weeklyLevel,
 } from "./labels";
 export {
+  addMonthsClamped,
+  calculateLeaveDaysTenths,
+  computeStatutoryLeaveGrants,
+  diffDaysUtc,
+  type LeaveBalanceSummary,
+  type LeaveGrantPlan,
+  summarizeLeaveBalance,
+} from "./leave-calc";
+export {
+  type AdjustAnnualLeaveInput,
+  adjustAnnualLeave,
+  type CreateLeaveTypeInput,
+  cancelLeaveRequest,
+  createLeaveType,
+  DEFAULT_LEAVE_TYPES,
+  decideLeaveRequest,
+  ensureDefaultLeaveTypes,
+  getEmployeeLeaveBalance,
+  getMyLeaveOverview,
+  listLeaveRequests,
+  listLeaveTypes,
+  type RequestLeaveInput,
+  requestLeave,
+  syncAllAnnualLeave,
+  syncEmployeeAnnualLeave,
+  toggleLeaveType,
+} from "./leave-service";
+export {
   type AllowedLocation,
   attendanceCorrectionRequests,
   attendanceCorrectionStatus,
+  attendanceLeaveGrants,
+  attendanceLeaveRequestStatus,
+  attendanceLeaveRequests,
+  attendanceLeaveTypes,
+  attendanceLeaveUnit,
   attendanceRecordSource,
   attendanceRecords,
   attendanceSettings,
