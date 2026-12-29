@@ -5,7 +5,8 @@ import { MOVE_MAX, needsReason, STAGES, type Stage } from "@/modules/ats/client"
 import { moveApplicantsAction } from "../../actions";
 import { Result, useAtsForm } from "../../forms";
 
-type Target = { id: string; version: number; stage: Stage };
+// waiting: 아직 평가를 내지 않은 면접관 수
+type Target = { id: string; version: number; stage: Stage; waiting: number };
 
 // 목록에서는 표를 감싸 여러 명을, 지원서 화면에서는 한 명을 옮긴다.
 // 보이는 사람을 모두 옮겨 목록이 비어도 결과 안내는 남는다.
@@ -33,6 +34,9 @@ export function MoveForm({
     }
   };
   const reason = stage !== "" && targets.some((x) => needsReason(x.stage, stage as Stage));
+  // 면접 단계를 벗어나면 면접관 배정이 끝난다(V5). 평가를 못 받게 되므로 옮기기 전에 알린다.
+  const unfinished = targets.filter((x) => x.waiting > 0);
+  const losing = stage !== "" && stage !== "interview" && unfinished.length > 0;
   return (
     <form {...form} className="form">
       <input type="hidden" name="postingId" value={postingId} />
@@ -76,6 +80,13 @@ export function MoveForm({
               <textarea name="reason" rows={2} maxLength={500} required={!many} />
               <span className="field-help">단계 이력에 남고 이 조직을 맡은 HR만 봅니다.</span>
             </label>
+          ) : null}
+          {losing ? (
+            <p className="alert warning" role="status">
+              {many
+                ? `이 쪽에 평가 전인 면접관이 있는 지원자가 ${unfinished.length}명 있습니다. 옮기면 면접관 배정이 끝나 평가를 받을 수 없습니다.`
+                : `아직 평가를 내지 않은 면접관이 ${unfinished[0].waiting}명 있습니다. 옮기면 배정이 끝나 평가를 받을 수 없습니다.`}
+            </p>
           ) : null}
           <button type="submit" disabled={pending}>
             {pending ? "옮기는 중…" : "단계 옮기기"}

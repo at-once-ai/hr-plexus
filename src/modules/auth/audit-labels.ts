@@ -203,6 +203,11 @@ export const AUDIT_LABELS: Record<string, string> = {
   "ats.application.view": "지원서 열람",
   "ats.application.file": "지원서 첨부 열람",
   "ats.application.move": "지원자 단계 이동",
+  "ats.interview.plan": "면접 차수·평가 항목 변경",
+  "ats.interview.assign": "면접관 배정",
+  "ats.interview.end": "면접관 배정 종료",
+  "ats.interview.view": "면접관의 지원서 열람",
+  "ats.evaluation.submit": "면접 평가 제출",
 };
 
 // 화면 거르기용 묶음. 앞부분이 같은 종류를 함께 고른다.

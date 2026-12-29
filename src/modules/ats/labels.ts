@@ -145,6 +145,22 @@ export function needsReason(from: Stage, to: Stage) {
   return to !== "rejected" && order.indexOf(to) < order.indexOf(from);
 }
 
+// ---- 면접(2-3c-2) ----
+
+export type InterviewItem = { name: string; guide: string };
+export const INTERVIEW = {
+  rounds: 5,
+  roundName: 30,
+  items: 10,
+  itemName: 50,
+  guide: 300,
+  note: 1000,
+  comment: 2000,
+  // 한 공고의 지원자에게 한꺼번에 배정할 수 있는 인원
+  assign: 200,
+} as const;
+export const SCORES = [1, 2, 3, 4, 5] as const;
+
 export const CAREER_SLUG = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
 
 export type ApplicationInput = {

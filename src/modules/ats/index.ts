@@ -2,6 +2,17 @@
 export { applicantPage, listApplicants, moveApplicants, viewApplicant } from "./applicants";
 export { CareerIntake, clientKey, purgeUnconfirmedApplications } from "./applications";
 export {
+  applicantInterviews,
+  assignInterviewer,
+  endAssignment,
+  interviewPlan,
+  myInterviewCount,
+  myInterviews,
+  setInterviewPlan,
+  submitEvaluation,
+  viewInterview,
+} from "./interviews";
+export {
   AtsError,
   atsAccess,
   createPosting,
