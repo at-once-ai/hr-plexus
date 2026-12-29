@@ -1827,8 +1827,20 @@ details > summary {
   gap: var(--space-3);
 }
 
-.clock-actions input {
+.clock-actions input[type="number"] {
   width: 120px;
+}
+
+.clock-place {
+  margin: 0;
+}
+
+.consent-actions {
+  margin-bottom: var(--space-4);
+}
+
+.clock-panel ul {
+  margin: var(--space-2) 0 var(--space-3);
 }
 
 .clock-button {
@@ -1854,7 +1866,7 @@ details > summary {
     width: 100%;
   }
 
-  .clock-actions input {
+  .clock-actions input[type="number"] {
     width: 100%;
   }
 }

@@ -278,6 +278,15 @@ export function attendanceProxyConfig(source: Source = process.env): { proxyToke
   return { proxyToken: raw };
 }
 
+// 출퇴근 위치 확인(2-1e L7). 위치정보 사업 등록·신고 여부를 확인하기 전에는 운영에서 켜지 않는다(기본 꺼짐).
+export function attendanceLocationEnabled(source: Source = process.env): boolean {
+  const mode =
+    source.ATTENDANCE_LOCATION_MODE?.trim() || (isProduction(source) ? "disabled" : "enabled");
+  if (mode !== "enabled" && mode !== "disabled")
+    throw new EnvError(["ATTENDANCE_LOCATION_MODE (enabled/disabled만 허용)"]);
+  return mode === "enabled";
+}
+
 export type RecordKeys = { active: string; keys: Map<string, Buffer> };
 export function recordKeys(source: Source = process.env): RecordKeys {
   try {
@@ -551,6 +560,12 @@ export function loadEnv(source: Source = process.env): Env {
     missing.push("PGLITE_DATA_DIR 또는 DATABASE_URL");
   }
   const postgres = parsePostgresConfig(source, production, invalid);
+  // 모든 요청의 헤더에 쓰이므로 잘못된 값은 시작할 때 막는다.
+  try {
+    attendanceLocationEnabled(source);
+  } catch {
+    invalid.push("ATTENDANCE_LOCATION_MODE");
+  }
 
   let bcryptCost = PRODUCTION_BCRYPT_COST;
   if (!production && source.BCRYPT_COST) {

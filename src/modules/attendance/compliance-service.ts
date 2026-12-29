@@ -8,6 +8,7 @@ import { type ComplianceFinding, evaluateEmployeeCompliance } from "./compliance
 import { AttendanceError } from "./errors";
 import type { ComplianceRuleCode, ComplianceSeverity, WeeklyLevel } from "./labels";
 import { getEmployeeLeaveBalance, listLeaveRequests } from "./leave-service";
+import { listPendingPlaceChecks } from "./place-service";
 import {
   attendanceLeaveGrants,
   attendanceLeaveRequests,
@@ -318,6 +319,8 @@ export type AttendanceHomeWidget = {
   remainingLeaveTenths: number | null;
   pendingCorrections: number;
   pendingLeaves: number;
+  // 승인할 출퇴근 장소 사유(2-1e L4)
+  pendingPlaceChecks: number;
   // 홈에서 바로 누르는 출퇴근 체크에 필요한 값. 사원과 연결되지 않은 계정은 null.
   clock: ReturnType<typeof clockPanelState> | null;
 };
@@ -339,13 +342,16 @@ export async function getAttendanceHomeWidget(
     return null;
   }
 
-  const [pendingCorrections, pendingLeaves] = await Promise.all([
+  const [pendingCorrections, pendingLeaves, pendingPlaceChecks] = await Promise.all([
     listCorrectionRequests(tx, { scope: "pending_approvals" }).catch(() => []),
     listLeaveRequests(tx, { scope: "pending_approvals" }).catch(() => []),
+    listPendingPlaceChecks(tx).catch(() => []),
   ]);
 
   if (!overview.linkedEmployeeId) {
-    if (pendingCorrections.length === 0 && pendingLeaves.length === 0) return null;
+    if (pendingCorrections.length + pendingLeaves.length + pendingPlaceChecks.length === 0) {
+      return null;
+    }
     return {
       linkedEmployee: false,
       todayStatus: null,
@@ -354,6 +360,7 @@ export async function getAttendanceHomeWidget(
       remainingLeaveTenths: null,
       pendingCorrections: pendingCorrections.length,
       pendingLeaves: pendingLeaves.length,
+      pendingPlaceChecks: pendingPlaceChecks.length,
       clock: null,
     };
   }
@@ -377,6 +384,7 @@ export async function getAttendanceHomeWidget(
     remainingLeaveTenths: balance.remainingTenths,
     pendingCorrections: pendingCorrections.length,
     pendingLeaves: pendingLeaves.length,
+    pendingPlaceChecks: pendingPlaceChecks.length,
     clock: clockPanelState(overview),
   };
 }

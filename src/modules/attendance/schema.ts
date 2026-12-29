@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   date,
   index,
@@ -55,6 +56,7 @@ export const attendanceSettings = pgTable("attendance_settings", {
     .notNull()
     .default(sql`'[]'::jsonb`),
   annualLeaveBasis: text("annual_leave_basis").notNull().default("hire_date"),
+  defaultPlaceRule: text("default_place_rule").$type<PlaceRule>().notNull().default("remote"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   updatedBy: uuid("updated_by"),
 });
@@ -93,6 +95,8 @@ export const attendanceWorkAssignments = pgTable(
     workTypeId: uuid("work_type_id").notNull(),
     effectiveFrom: date("effective_from", { mode: "string" }).notNull(),
     effectiveTo: date("effective_to", { mode: "string" }),
+    // 시차출퇴근 사원에게 배정한 출근 시각(2-1e L5)
+    startMinute: smallint("start_minute"),
     note: text("note"),
     createdBy: uuid("created_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -232,3 +236,58 @@ export const attendanceLeaveRequests = pgTable(
     index("attendance_leave_requests_status").on(t.tenantId, t.status, t.createdAt),
   ],
 );
+
+// 2-1e 근무 형태별 출퇴근 체크(0061_attendance_place_rules.sql). 좌표는 저장하지 않는다.
+export type PlaceRule = "office" | "remote" | "hybrid";
+export type CheckPlace = "office" | "home" | "field";
+export type PlaceCheckStatus = "none" | "pending" | "approved" | "rejected";
+export type LocationConsentAction = "agreed" | "declined" | "paused" | "withdrawn";
+
+export const attendancePlaceAssignments = pgTable("attendance_place_assignments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: tenantId(),
+  employeeId: uuid("employee_id").notNull(),
+  rule: text("rule").$type<PlaceRule>().notNull(),
+  effectiveFrom: date("effective_from", { mode: "string" }).notNull(),
+  effectiveTo: date("effective_to", { mode: "string" }),
+  note: text("note"),
+  createdBy: uuid("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const attendancePlaceChecks = pgTable("attendance_place_checks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: tenantId(),
+  employeeId: uuid("employee_id").notNull(),
+  recordId: uuid("record_id").notNull(),
+  kind: text("kind").$type<"clock_in" | "clock_out">().notNull(),
+  rule: text("rule").$type<PlaceRule>().notNull(),
+  place: text("place").$type<CheckPlace>(),
+  verified: boolean("verified").notNull().default(false),
+  status: text("status").$type<PlaceCheckStatus>().notNull(),
+  reason: text("reason"),
+  requestedBy: uuid("requested_by").notNull(),
+  decidedBy: uuid("decided_by"),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
+  decisionNote: text("decision_note"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const attendanceLocationConsents = pgTable("attendance_location_consents", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+  tenantId: tenantId(),
+  employeeId: uuid("employee_id").notNull(),
+  action: text("action").$type<LocationConsentAction>().notNull(),
+  noticeVersion: text("notice_version").notNull(),
+  createdBy: uuid("created_by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const attendanceLocationUsages = pgTable("attendance_location_usages", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+  tenantId: tenantId(),
+  employeeId: uuid("employee_id").notNull(),
+  purpose: text("purpose").$type<"clock_in" | "clock_out">().notNull(),
+  matched: boolean("matched").notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }).notNull().defaultNow(),
+});

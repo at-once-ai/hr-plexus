@@ -1,11 +1,15 @@
 import { sql } from "drizzle-orm";
+import { attendanceLocationEnabled } from "@/config/env";
 import { getDb } from "@/db/client";
 import {
   formatMinuteOfDay,
   getAttendanceSettings,
+  listPlaceAssignments,
   listWorkAssignments,
   listWorkTypes,
   localDateInTimezone,
+  PLACE_RULE_HELP,
+  PLACE_RULE_LABELS,
   WEEKDAY_LABELS,
   WORK_TYPE_KIND_LABELS,
 } from "@/modules/attendance";
@@ -13,6 +17,7 @@ import { hasPermission, withSession } from "@/modules/auth";
 import { getTenant } from "@/modules/core-hr";
 import { requireSession } from "../../../session";
 import {
+  AssignPlaceRuleForm,
   AssignWorkTypeForm,
   AttendanceSettingsForm,
   CreateWorkTypeForm,
@@ -32,6 +37,7 @@ export default async function AttendanceSettingsPage() {
       const settings = await getAttendanceSettings(tx);
       const workTypes = await listWorkTypes(tx, isHrAll);
       const assignments = await listWorkAssignments(tx);
+      const placeAssignments = await listPlaceAssignments(tx);
       let hrEmployees: Array<{ id: string; empNo: string; name: string }> = [];
       if (isHr) {
         const picker = await tx.execute<{ id: string; emp_no: string; name: string }>(
@@ -51,6 +57,7 @@ export default async function AttendanceSettingsPage() {
         settings,
         workTypes,
         assignments,
+        placeAssignments,
         hrEmployees,
       };
     } catch {
@@ -158,6 +165,62 @@ export default async function AttendanceSettingsPage() {
                     <td>
                       <span className="badge">{WORK_TYPE_KIND_LABELS[a.workTypeKind]}</span>{" "}
                       {a.workTypeName} ({a.workTypeCode})
+                      {a.startMinute !== null && ` · ${formatMinuteOfDay(a.startMinute)} 출근`}
+                    </td>
+                    <td className="nowrap">{a.effectiveFrom}</td>
+                    <td className="nowrap">{a.effectiveTo ?? "진행 중"}</td>
+                    <td>{a.note ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="panel" id="place-rules">
+        <h2>체크 장소 규칙</h2>
+        <p>
+          회사 기본은{" "}
+          <span className="badge">{PLACE_RULE_LABELS[data.settings.defaultPlaceRule]}</span>
+          입니다. 따로 배정한 사원은 배정한 규칙을 따릅니다.
+        </p>
+        <ul>
+          {(["office", "hybrid", "remote"] as const).map((rule) => (
+            <li key={rule}>
+              <strong>{PLACE_RULE_LABELS[rule]}</strong>: {PLACE_RULE_HELP[rule]}
+            </li>
+          ))}
+        </ul>
+        {!data.settings.ipRestrictionEnabled &&
+          data.settings.locationRestrictionEnabled &&
+          !attendanceLocationEnabled() && (
+            <p className="alert">
+              지금은 위치 확인을 제공하지 않아 사업장을 확인할 방법이 없습니다. 출근 전용·혼합의
+              사무실 체크는 모두 사유를 적고 승인받습니다. 사내 네트워크 확인을 켜 주세요.
+            </p>
+          )}
+        {data.isHr && <AssignPlaceRuleForm employees={data.hrEmployees} defaultDate={data.today} />}
+        {data.placeAssignments.length === 0 ? (
+          <p className="empty">따로 배정한 사원이 없습니다.</p>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>사번</th>
+                  <th>장소 규칙</th>
+                  <th>적용 시작</th>
+                  <th>적용 종료</th>
+                  <th>메모</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.placeAssignments.map((a) => (
+                  <tr key={a.id}>
+                    <td className="nowrap">{a.empNo}</td>
+                    <td className="nowrap">
+                      <span className="badge">{PLACE_RULE_LABELS[a.rule]}</span>
                     </td>
                     <td className="nowrap">{a.effectiveFrom}</td>
                     <td className="nowrap">{a.effectiveTo ?? "진행 중"}</td>
@@ -173,7 +236,10 @@ export default async function AttendanceSettingsPage() {
       {data.isHrAll && (
         <section className="panel">
           <h2>회사 근태 기본 설정 (전사 HR)</h2>
-          <AttendanceSettingsForm settings={data.settings} />
+          <AttendanceSettingsForm
+            settings={data.settings}
+            locationAvailable={attendanceLocationEnabled()}
+          />
         </section>
       )}
     </>

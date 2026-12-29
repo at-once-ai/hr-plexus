@@ -118,6 +118,7 @@ export default async function AttendanceTeamPage({
                     <th>주간 실근로</th>
                     <th>주 40시간 초과</th>
                     <th>야간 / 휴일</th>
+                    <th>지각 / 조퇴</th>
                     <th>단계</th>
                   </tr>
                 </thead>
@@ -147,6 +148,9 @@ export default async function AttendanceTeamPage({
                       <td className="nowrap">
                         {formatDurationMinutes(m.summary.nightMinutes)} /{" "}
                         {formatDurationMinutes(m.summary.holidayMinutes)}
+                      </td>
+                      <td className="nowrap">
+                        {m.flexible ? "—" : `${m.lateDays}회 / ${m.earlyDays}회`}
                       </td>
                       <td className="nowrap">
                         <span className={WEEKLY_LEVEL_BADGE[m.summary.level]}>

@@ -3,7 +3,7 @@
 
 import { sql } from "drizzle-orm";
 import { openDb } from "@/db/client";
-import { registerAttendanceEventSubscriber } from "@/modules/attendance";
+import { purgeExpiredLocation, registerAttendanceEventSubscriber } from "@/modules/attendance";
 import { runDailyEvents } from "@/modules/core-hr";
 import { deliverEvents } from "@/modules/events";
 
@@ -14,6 +14,8 @@ try {
   await handle.db.execute(
     sql`delete from hr_certificate_rate_limits where expires_at<clock_timestamp()`,
   );
+  // 출퇴근 위치 확인 결과(좌표 없음)는 6개월만 보관한다(PRD 5.3 2-1e L7).
+  await purgeExpiredLocation(handle.db);
   const emitted = await runDailyEvents(handle.db);
   const delivered = await deliverEvents(handle.db);
   console.log(

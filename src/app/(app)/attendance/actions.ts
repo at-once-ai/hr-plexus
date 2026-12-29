@@ -5,15 +5,21 @@ import { headers } from "next/headers";
 import { getDb } from "@/db/client";
 import {
   AttendanceError,
+  assignPlaceRule,
   assignWorkType,
+  type CheckPlace,
+  type ClockStep,
   cancelCorrectionRequest,
-  clockIn,
-  clockOut,
+  clock,
   createWorkType,
   decideCorrectionRequest,
+  decidePlaceCheck,
   editAttendanceRecord,
+  type LocationConsentAction,
   localDateTimeToUtc,
+  type PlaceRule,
   requestCorrection,
+  setLocationConsent,
   toggleWorkType,
   updateAttendanceSettings,
 } from "@/modules/attendance";
@@ -79,31 +85,64 @@ function parseOptionalCoords(form: FormData): { lat: number; lng: number } | nul
   return { lat, lng };
 }
 
-export async function clockAction(
+export type ClockActionState = AttendanceActionState & { step?: ClockStep; message?: string };
+
+function readOptional(form: FormData, key: string, max: number): string | null {
+  return form.has(key) ? readStr(form, key, max) : null;
+}
+
+export async function clockAction(form: FormData): Promise<ClockActionState> {
+  const session = await requireSession();
+  try {
+    const kind = readStr(form, "kind", 16);
+    if (kind !== "clock_in" && kind !== "clock_out") {
+      throw new AttendanceError("INVALID_INPUT", "유효하지 않은 체크 요청입니다.");
+    }
+    const consent = readOptional(form, "consent", 16);
+    if (consent !== null) {
+      if (consent !== "agreed" && consent !== "declined") {
+        throw new AttendanceError("INVALID_INPUT", "동의 여부를 확인해 주세요.");
+      }
+      await withSession(getDb(), session, (tx) => setLocationConsent(tx, consent));
+    }
+    const ctx = {
+      source: form.get("source") === "mobile" ? ("mobile" as const) : ("web" as const),
+      headers: await headers(),
+      coords: parseOptionalCoords(form),
+      place: readOptional(form, "place", 16) as CheckPlace | null,
+      reason: readOptional(form, "reason", 320),
+      manualBreakMinutes: readOptionalInt(form, "manualBreakMinutes") ?? 0,
+    };
+    const outcome = await withSession(getDb(), session, (tx) => clock(tx, kind, ctx));
+    if (!outcome.record) return { step: outcome.step, message: outcome.message };
+    revalidatePath("/attendance", "layout");
+    revalidatePath("/");
+    const done = kind === "clock_in" ? "출근을 기록했습니다." : "퇴근을 기록했습니다.";
+    return { ok: outcome.needsApproval ? `${done} 장소 사유는 승인을 기다립니다.` : done };
+  } catch (error) {
+    return toUserError(error);
+  }
+}
+
+export async function locationConsentAction(
   _: AttendanceActionState,
   form: FormData,
 ): Promise<AttendanceActionState> {
   const session = await requireSession();
   try {
-    const kind = readStr(form, "kind", 16);
-    const sourceRaw = form.get("source");
-    const source = sourceRaw === "mobile" ? "mobile" : "web";
-    const coords = parseOptionalCoords(form);
-    const reqHeaders = await headers();
-    const manualBreakMinutes = readOptionalInt(form, "manualBreakMinutes") ?? 0;
-
-    await withSession(getDb(), session, async (tx) => {
-      if (kind === "clock_in") {
-        await clockIn(tx, { source, headers: reqHeaders, coords });
-      } else if (kind === "clock_out") {
-        await clockOut(tx, { source, headers: reqHeaders, coords, manualBreakMinutes });
-      } else {
-        throw new AttendanceError("INVALID_INPUT", "유효하지 않은 체크 요청입니다.");
-      }
-    });
+    const action = readStr(form, "action", 16) as LocationConsentAction;
+    await withSession(getDb(), session, (tx) => setLocationConsent(tx, action));
     revalidatePath("/attendance", "layout");
-    revalidatePath("/");
-    return { ok: kind === "clock_in" ? "출근을 기록했습니다." : "퇴근을 기록했습니다." };
+    return {
+      ok:
+        action === "agreed"
+          ? "위치 확인에 동의했습니다."
+          : action === "paused"
+            ? "위치 확인을 잠시 멈췄습니다."
+            : action === "declined"
+              ? "위치 확인에 동의하지 않았습니다."
+              : "동의를 철회하고 위치 확인 기록을 지웠습니다.",
+    };
   } catch (error) {
     return toUserError(error);
   }
@@ -148,6 +187,12 @@ export async function correctionAction(
           requestId: readStr(form, "requestId", 40),
           decision: op === "approve" ? "approved" : "rejected",
           note: typeof noteVal === "string" ? noteVal : null,
+        });
+      } else if (op === "place_approve" || op === "place_reject") {
+        await decidePlaceCheck(tx, {
+          checkId: readStr(form, "checkId", 40),
+          decision: op === "place_approve" ? "approved" : "rejected",
+          note: readOptional(form, "note", 320),
         });
       } else if (op === "hr_edit") {
         const employeeId = readStr(form, "employeeId", 40);
@@ -231,7 +276,17 @@ export async function settingsAction(
           employeeId: readStr(form, "employeeId", 40),
           workTypeId: readStr(form, "workTypeId", 40),
           effectiveFrom: readStr(form, "effectiveFrom", 12),
+          startMinute: form.has("startTime")
+            ? parseHhmmToMinute(readStr(form, "startTime", 8))
+            : null,
           note: typeof noteVal === "string" ? noteVal : null,
+        });
+      } else if (op === "assign_place_rule") {
+        await assignPlaceRule(tx, {
+          employeeId: readStr(form, "employeeId", 40),
+          rule: readStr(form, "rule", 16) as PlaceRule,
+          effectiveFrom: readStr(form, "effectiveFrom", 12),
+          note: readOptional(form, "note", 220),
         });
       } else if (op === "update_settings") {
         const weekStartDay = readOptionalInt(form, "weekStartDay") ?? 1;
@@ -275,6 +330,7 @@ export async function settingsAction(
           locationRestrictionEnabled,
           allowedLocations,
           annualLeaveBasis,
+          defaultPlaceRule: readStr(form, "defaultPlaceRule", 16) as PlaceRule,
         });
       } else {
         throw new AttendanceError("INVALID_INPUT", "설정 작업 종류를 확인해 주세요.");

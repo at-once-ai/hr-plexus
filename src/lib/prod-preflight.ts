@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { sql } from "drizzle-orm";
 import {
   accountKeys,
+  attendanceLocationEnabled,
   certificateVerificationConfig,
   EnvError,
   econtractKeys,
@@ -178,6 +179,13 @@ export function checkProdEnv(source?: Source): PreflightItem[] {
       }
       return `identity=${idMode}, kakao=${kakaoMode}`;
     }),
+  );
+  items.push(
+    check("출퇴근 위치 확인(ATTENDANCE_LOCATION_MODE)", () =>
+      attendanceLocationEnabled(source)
+        ? "enabled — 위치정보 사업 등록·신고와 동의 문구의 법무 확인을 마쳤는지 다시 확인하세요"
+        : "disabled",
+    ),
   );
   items.push(
     check("고객센터 외부 연결(SUPPORT_PORTAL_URL/EMAIL)", () => {

@@ -55,7 +55,7 @@ export default async function Home({
       consentCounts = null;
     }
   }
-  // 근태·휴가 홈 위젯(2-1d): attendance 구독 고객사의 사원·리더·HR에게만 표시(사원과 연결된 시스템 관리자는 단추 없이 요약만).
+  // 근태·휴가 홈 위젯(2-1d): attendance 구독 고객사의 사원·리더·HR에게만 표시. 사원과 연결된 시스템 관리자는 본인 체크만 한다(2-1e L8).
   let attendanceWidget: AttendanceHomeWidget | null = null;
   if (shell.modules.includes("attendance")) {
     try {
@@ -107,7 +107,7 @@ export default async function Home({
           비밀번호를 바꿨습니다.
         </p>
       )}
-      {attendanceWidget?.clock && !shell.admin ? (
+      {attendanceWidget?.clock ? (
         <ClockPanel
           state={attendanceWidget.clock}
           openClockInLabel={
@@ -324,6 +324,11 @@ function AttendanceSummary({ widget }: { widget: AttendanceHomeWidget }) {
       )}
       {widget.pendingCorrections > 0 && (
         <a href="/attendance/corrections">정정 승인 대기 {widget.pendingCorrections}건</a>
+      )}
+      {widget.pendingPlaceChecks > 0 && (
+        <a href="/attendance/corrections#place-checks">
+          장소 사유 승인 대기 {widget.pendingPlaceChecks}건
+        </a>
       )}
       {widget.pendingLeaves > 0 && (
         <a href="/attendance/leave">휴가 승인 대기 {widget.pendingLeaves}건</a>

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
-import { attendanceProxyConfig } from "@/config/env";
+import { and, desc, eq, gte, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { attendanceLocationEnabled } from "@/config/env";
 import type { Tx } from "@/db/client";
 import { isCalendarDate } from "@/lib/input";
 import { currentActor, hasPermission, recordAudit } from "@/modules/auth";
@@ -8,103 +8,47 @@ import { getTenant } from "@/modules/core-hr";
 import { employees } from "@/modules/core-hr/schema";
 import {
   calculateWorkBreakdown,
-  extractTrustedAttendanceIp,
   isValidCidr,
   localDateInTimezone,
-  matchAllowedLocation,
-  matchesAllowedCidrs,
   type WorkTypeRule,
 } from "./calc";
+import {
+  assertCleanText,
+  currentSelfEmployeeId,
+  dayBefore,
+  isEmployedActiveOn,
+  isHrForEmployee,
+  isLeaderForEmployee,
+  lockAttendanceEmployee,
+  parsePgErrorCode,
+  requireAttendanceSubscription,
+  UUID_RE,
+} from "./common";
 import { AttendanceError } from "./errors";
+import { formatMinuteOfDay, PLACE_RULE_LABELS } from "./labels";
+import {
+  type ClockContext,
+  type ClockStep,
+  effectivePlaceRule,
+  evaluatePlace,
+  myLocationConsent,
+  type PlaceResult,
+} from "./place-check";
+import { loadPunctuality, settlementSummary } from "./punctuality";
 import {
   type AllowedLocation,
   attendanceCorrectionRequests,
+  attendancePlaceAssignments,
+  attendancePlaceChecks,
   attendanceRecords,
   attendanceSettings,
   attendanceWorkAssignments,
   attendanceWorkTypes,
+  type PlaceRule,
 } from "./schema";
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function hasControlChar(value: string): boolean {
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f) return true;
-  }
-  return false;
-}
-
-function assertCleanText(value: string, label: string, min: number, max: number): string {
-  if (hasControlChar(value)) {
-    throw new AttendanceError("INVALID_INPUT", `${label}에 제어 문자를 사용할 수 없습니다.`);
-  }
-  const trimmed = value.trim();
-  if (trimmed.length < min || trimmed.length > max) {
-    throw new AttendanceError(
-      "INVALID_INPUT",
-      `${label}은(는) ${min}~${max}자 이내로 입력해 주세요.`,
-    );
-  }
-  return trimmed;
-}
-
-function dayBefore(ymd: string): string {
-  const d = new Date(`${ymd}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() - 1);
-  return d.toISOString().slice(0, 10);
-}
-
-function parsePgErrorCode(error: unknown): string | undefined {
-  const err = error as { code?: string; cause?: { code?: string } } | null;
-  return err?.code ?? err?.cause?.code;
-}
-
-export async function lockAttendanceEmployee(tx: Tx, employeeId: string) {
-  await tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(public.app_tenant_id()::text || ':attendance:' || (${employeeId}::uuid)::text, 0))`,
-  );
-}
-
-export async function requireAttendanceSubscription(tx: Tx) {
-  const res = await tx.execute<{ ok: boolean }>(
-    sql`select public.app_module_subscribed('attendance', public.app_today()) as ok`,
-  );
-  if (!res.rows[0]?.ok) {
-    throw new AttendanceError(
-      "SUBSCRIPTION_REQUIRED",
-      "근태·휴가 모듈을 구독 중인 회사만 이용할 수 있습니다.",
-    );
-  }
-}
-
-async function currentSelfEmployeeId(tx: Tx): Promise<string | null> {
-  const res = await tx.execute<{ id: string | null }>(
-    sql`select public.app_attendance_self_employee() as id`,
-  );
-  return res.rows[0]?.id ?? null;
-}
-
-async function isHrForEmployee(tx: Tx, employeeId: string): Promise<boolean> {
-  const res = await tx.execute<{ ok: boolean }>(
-    sql`select public.app_attendance_hr(${employeeId}::uuid) as ok`,
-  );
-  return Boolean(res.rows[0]?.ok);
-}
-
-async function isLeaderForEmployee(tx: Tx, employeeId: string): Promise<boolean> {
-  const res = await tx.execute<{ ok: boolean }>(
-    sql`select public.app_attendance_leader(${employeeId}::uuid) as ok`,
-  );
-  return Boolean(res.rows[0]?.ok);
-}
-
-async function isEmployedActiveOn(tx: Tx, employeeId: string, ymd: string): Promise<boolean> {
-  const res = await tx.execute<{ ok: boolean }>(
-    sql`select public.app_attendance_employed(${employeeId}::uuid, ${ymd}::date) as ok`,
-  );
-  return Boolean(res.rows[0]?.ok);
-}
+export { lockAttendanceEmployee, requireAttendanceSubscription } from "./common";
+export type { ClockContext } from "./place-check";
 
 async function canReadMeta(tx: Tx): Promise<boolean> {
   const res = await tx.execute<{ ok: boolean }>(
@@ -120,6 +64,7 @@ export type AttendanceSettingsDto = {
   locationRestrictionEnabled: boolean;
   allowedLocations: AllowedLocation[];
   annualLeaveBasis: "hire_date" | "fiscal_year";
+  defaultPlaceRule: PlaceRule;
 };
 
 const DEFAULT_SETTINGS: AttendanceSettingsDto = {
@@ -129,6 +74,7 @@ const DEFAULT_SETTINGS: AttendanceSettingsDto = {
   locationRestrictionEnabled: false,
   allowedLocations: [],
   annualLeaveBasis: "hire_date",
+  defaultPlaceRule: "remote",
 };
 
 export async function getAttendanceSettings(tx: Tx): Promise<AttendanceSettingsDto> {
@@ -145,7 +91,14 @@ export async function getAttendanceSettings(tx: Tx): Promise<AttendanceSettingsD
     locationRestrictionEnabled: row.locationRestrictionEnabled,
     allowedLocations: Array.isArray(row.allowedLocations) ? row.allowedLocations : [],
     annualLeaveBasis: row.annualLeaveBasis === "fiscal_year" ? "fiscal_year" : "hire_date",
+    defaultPlaceRule: row.defaultPlaceRule,
   };
+}
+
+export async function lockPlaceSettings(tx: Tx) {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(public.app_tenant_id()::text || ':attendance-place-settings', 0))`,
+  );
 }
 
 export type UpdateSettingsInput = {
@@ -161,6 +114,7 @@ export type UpdateSettingsInput = {
     radiusMeters: number;
   }>;
   annualLeaveBasis?: "hire_date" | "fiscal_year";
+  defaultPlaceRule: PlaceRule;
 };
 
 export async function updateAttendanceSettings(
@@ -223,6 +177,46 @@ export async function updateAttendanceSettings(
       "위치 제한을 켜려면 허용 사업장 위치를 1곳 이상 등록해야 합니다.",
     );
   }
+  if (input.locationRestrictionEnabled && !attendanceLocationEnabled()) {
+    throw new AttendanceError(
+      "INVALID_INPUT",
+      "이 서비스는 아직 위치 확인을 제공하지 않습니다. 사내 네트워크 확인을 사용해 주세요.",
+    );
+  }
+  const defaultPlaceRule = input.defaultPlaceRule;
+  if (!Object.hasOwn(PLACE_RULE_LABELS, defaultPlaceRule)) {
+    throw new AttendanceError("INVALID_INPUT", "회사 기본 체크 장소 규칙을 확인해 주세요.");
+  }
+  // 배정과 설정이 동시에 바뀌어 확인 방법 없는 출근 전용 사원이 생기지 않게 회사 단위로 줄을 세운다.
+  await lockPlaceSettings(tx);
+  if (!input.ipRestrictionEnabled && !input.locationRestrictionEnabled) {
+    if (defaultPlaceRule !== "remote") {
+      throw new AttendanceError(
+        "INVALID_INPUT",
+        "출근 전용·혼합 규칙을 쓰려면 사내 네트워크나 사업장 반경 확인을 하나 이상 켜야 합니다.",
+      );
+    }
+    const today = localDateInTimezone(new Date(), (await getTenant(tx)).timezone);
+    const [needed] = await tx
+      .select({ id: attendancePlaceAssignments.id })
+      .from(attendancePlaceAssignments)
+      .where(
+        and(
+          ne(attendancePlaceAssignments.rule, "remote"),
+          or(
+            isNull(attendancePlaceAssignments.effectiveTo),
+            gte(attendancePlaceAssignments.effectiveTo, today),
+          ),
+        ),
+      )
+      .limit(1);
+    if (needed) {
+      throw new AttendanceError(
+        "CONFLICT",
+        "출근 전용·혼합 규칙을 배정받은 사원이 있어 사업장 확인 방법을 모두 끌 수 없습니다.",
+      );
+    }
+  }
   const basis = input.annualLeaveBasis ?? "hire_date";
   if (basis !== "hire_date" && basis !== "fiscal_year") {
     throw new AttendanceError(
@@ -242,6 +236,7 @@ export async function updateAttendanceSettings(
       locationRestrictionEnabled: input.locationRestrictionEnabled,
       allowedLocations: locations,
       annualLeaveBasis: basis,
+      defaultPlaceRule,
       updatedAt: now,
       updatedBy,
     })
@@ -254,6 +249,7 @@ export async function updateAttendanceSettings(
         locationRestrictionEnabled: input.locationRestrictionEnabled,
         allowedLocations: locations,
         annualLeaveBasis: basis,
+        defaultPlaceRule,
         updatedAt: now,
         updatedBy,
       },
@@ -268,6 +264,7 @@ export async function updateAttendanceSettings(
       locationRestrictionEnabled: input.locationRestrictionEnabled,
       locationCount: locations.length,
       annualLeaveBasis: basis,
+      defaultPlaceRule,
     },
   });
   return {
@@ -277,6 +274,7 @@ export async function updateAttendanceSettings(
     locationRestrictionEnabled: input.locationRestrictionEnabled,
     allowedLocations: locations,
     annualLeaveBasis: basis,
+    defaultPlaceRule,
   };
 }
 
@@ -467,7 +465,13 @@ export async function toggleWorkType(tx: Tx, workTypeId: string, active: boolean
 
 export async function assignWorkType(
   tx: Tx,
-  input: { employeeId: string; workTypeId: string; effectiveFrom: string; note?: string | null },
+  input: {
+    employeeId: string;
+    workTypeId: string;
+    effectiveFrom: string;
+    startMinute?: number | null;
+    note?: string | null;
+  },
 ) {
   await requireAttendanceSubscription(tx);
   if (!UUID_RE.test(input.employeeId) || !UUID_RE.test(input.workTypeId)) {
@@ -493,6 +497,22 @@ export async function assignWorkType(
     .limit(1);
   if (!workType) {
     throw new AttendanceError("NOT_FOUND", "사용 중인 근무 유형을 찾을 수 없습니다.");
+  }
+
+  // 시차출퇴근은 지각·조퇴 기준이 되는 본인 출근 시각을 함께 정한다(2-1e L5).
+  let startMinute: number | null = null;
+  if (workType.kind === "staggered") {
+    startMinute = input.startMinute ?? workType.startMinute;
+    if (
+      !Number.isInteger(startMinute) ||
+      startMinute < (workType.flexStartMin ?? 0) ||
+      startMinute > (workType.flexStartMax ?? 1439)
+    ) {
+      throw new AttendanceError(
+        "INVALID_INPUT",
+        `시차 출근 시각은 ${formatMinuteOfDay(workType.flexStartMin ?? 0)}~${formatMinuteOfDay(workType.flexStartMax ?? 1439)} 사이로 정해 주세요.`,
+      );
+    }
   }
 
   const existing = await tx
@@ -534,6 +554,7 @@ export async function assignWorkType(
       workTypeId: workType.id,
       effectiveFrom: input.effectiveFrom,
       effectiveTo,
+      startMinute,
       note,
       createdBy: actor?.kind === "user" ? actor.userId : null,
     })
@@ -549,12 +570,17 @@ export async function assignWorkType(
       workTypeCode: workType.code,
       effectiveFrom: input.effectiveFrom,
       effectiveTo,
+      startMinute,
     },
   });
   return created;
 }
 
 export async function effectiveWorkTypeForDate(tx: Tx, employeeId: string, workDate: string) {
+  return (await effectiveWorkAssignment(tx, employeeId, workDate))?.workType ?? null;
+}
+
+async function effectiveWorkAssignment(tx: Tx, employeeId: string, workDate: string) {
   const rows = await tx
     .select({
       assignment: attendanceWorkAssignments,
@@ -577,7 +603,7 @@ export async function effectiveWorkTypeForDate(tx: Tx, employeeId: string, workD
     )
     .orderBy(desc(attendanceWorkAssignments.effectiveFrom))
     .limit(1);
-  return rows[0]?.workType ?? null;
+  return rows[0] ?? null;
 }
 
 export async function listWorkAssignments(tx: Tx, employeeId?: string) {
@@ -593,6 +619,7 @@ export async function listWorkAssignments(tx: Tx, employeeId?: string) {
       workTypeKind: attendanceWorkTypes.kind,
       effectiveFrom: attendanceWorkAssignments.effectiveFrom,
       effectiveTo: attendanceWorkAssignments.effectiveTo,
+      startMinute: attendanceWorkAssignments.startMinute,
       note: attendanceWorkAssignments.note,
     })
     .from(attendanceWorkAssignments)
@@ -611,60 +638,51 @@ export async function listWorkAssignments(tx: Tx, employeeId?: string) {
   return base.orderBy(desc(attendanceWorkAssignments.effectiveFrom)).limit(200);
 }
 
-export type ClockContext = {
-  now?: Date;
-  source?: "web" | "mobile";
-  headers?: Headers | null;
-  coords?: { lat: number; lng: number } | null;
-  proxyToken?: string | null;
-  manualBreakMinutes?: number;
-};
+export type ClockOutcome =
+  | { record: typeof attendanceRecords.$inferSelect; needsApproval: boolean; step?: undefined }
+  | { record?: undefined; step: ClockStep; message: string };
 
-async function verifyClockRestrictions(
+// 화면용 체크: 장소 확인이 더 필요하면 오류 대신 다음 단계를 돌려준다. 이때도 위치 이용 기록은 남는다.
+export async function clock(
   tx: Tx,
-  ctx: ClockContext,
-): Promise<{
-  ipVerified: boolean | null;
-  locationVerified: boolean | null;
-  locationLabel: string | null;
-}> {
-  const settings = await getAttendanceSettings(tx);
-  let ipVerified: boolean | null = null;
-  let locationVerified: boolean | null = null;
-  let locationLabel: string | null = null;
+  kind: "clock_in" | "clock_out",
+  ctx: ClockContext = {},
+): Promise<ClockOutcome> {
+  return kind === "clock_in" ? runClockIn(tx, ctx) : runClockOut(tx, ctx);
+}
 
-  if (settings.ipRestrictionEnabled) {
-    const token =
-      ctx.proxyToken !== undefined ? ctx.proxyToken : (attendanceProxyConfig()?.proxyToken ?? null);
-    const trustedIp = extractTrustedAttendanceIp(ctx.headers, token);
-    if (!trustedIp) {
-      throw new AttendanceError(
-        "CHECK_RESTRICTED",
-        "허용된 사내 네트워크 확인에 실패했습니다. 신뢰 프록시 설정 또는 사내망 연결을 확인해 주세요.",
-      );
-    }
-    if (!matchesAllowedCidrs(trustedIp, settings.allowedCidrs)) {
-      throw new AttendanceError(
-        "CHECK_RESTRICTED",
-        "허용된 사내 IP 대역에서만 출퇴근 체크가 가능합니다.",
-      );
-    }
-    ipVerified = true;
-  }
+function mustRecord(outcome: ClockOutcome) {
+  if (!outcome.record) throw new AttendanceError("CHECK_RESTRICTED", outcome.message);
+  return outcome.record;
+}
 
-  if (settings.locationRestrictionEnabled) {
-    const matched = matchAllowedLocation(ctx.coords, settings.allowedLocations);
-    if (!matched) {
-      throw new AttendanceError(
-        "CHECK_RESTRICTED",
-        "허용된 사업장 반경 내에서만 출퇴근 체크가 가능합니다. 위치 권한을 허용한 뒤 다시 시도해 주세요.",
-      );
-    }
-    locationVerified = true;
-    locationLabel = matched.name;
-  }
+export async function clockIn(tx: Tx, ctx: ClockContext = {}) {
+  return mustRecord(await runClockIn(tx, ctx));
+}
 
-  return { ipVerified, locationVerified, locationLabel };
+export async function clockOut(tx: Tx, ctx: ClockContext = {}) {
+  return mustRecord(await runClockOut(tx, ctx));
+}
+
+async function savePlaceCheck(
+  tx: Tx,
+  record: { id: string; employeeId: string },
+  kind: "clock_in" | "clock_out",
+  place: PlaceResult,
+) {
+  const actor = await currentActor(tx);
+  if (actor?.kind !== "user") return;
+  await tx.insert(attendancePlaceChecks).values({
+    employeeId: record.employeeId,
+    recordId: record.id,
+    kind,
+    rule: place.rule,
+    place: place.place,
+    verified: place.verified,
+    status: place.reason ? "pending" : "none",
+    reason: place.reason,
+    requestedBy: actor.userId,
+  });
 }
 
 function toRule(workType: typeof attendanceWorkTypes.$inferSelect | null): WorkTypeRule | null {
@@ -676,7 +694,27 @@ function toRule(workType: typeof attendanceWorkTypes.$inferSelect | null): WorkT
   };
 }
 
-export async function clockIn(tx: Tx, ctx: ClockContext = {}) {
+// 본인이 퇴근 체크로 닫을 수 있는 기록인지. HR 수정·정정으로 바뀌었거나 이미 퇴근을 체크했던 기록은 정정으로만 닫는다.
+async function selfClosable(tx: Tx, record: { id: string; clockInSource: string | null }) {
+  if (!selfClocked(record)) return false;
+  const [checkedOut] = await tx
+    .select({ id: attendancePlaceChecks.id })
+    .from(attendancePlaceChecks)
+    .where(
+      and(
+        eq(attendancePlaceChecks.recordId, record.id),
+        eq(attendancePlaceChecks.kind, "clock_out"),
+      ),
+    )
+    .limit(1);
+  return !checkedOut;
+}
+
+function selfClocked(record: { clockInSource: string | null }) {
+  return record.clockInSource === "web" || record.clockInSource === "mobile";
+}
+
+async function runClockIn(tx: Tx, ctx: ClockContext): Promise<ClockOutcome> {
   await requireAttendanceSubscription(tx);
   const employeeId = await currentSelfEmployeeId(tx);
   if (!employeeId) {
@@ -694,7 +732,6 @@ export async function clockIn(tx: Tx, ctx: ClockContext = {}) {
     throw new AttendanceError("FORBIDDEN", "재직 중인 사원만 출근 체크할 수 있습니다.");
   }
 
-  const restrictions = await verifyClockRestrictions(tx, ctx);
   await lockAttendanceEmployee(tx, employeeId);
 
   // 어제 야간·교대 미퇴근 기록이 24시간 이내에 열려 있으면 중복 출근 차단
@@ -711,7 +748,9 @@ export async function clockIn(tx: Tx, ctx: ClockContext = {}) {
     .limit(1);
   if (
     openShift[0]?.clockInAt &&
-    now.getTime() - openShift[0].clockInAt.getTime() < 24 * 60 * 60_000
+    now.getTime() - openShift[0].clockInAt.getTime() < 24 * 60 * 60_000 &&
+    // 본인이 닫을 수 없는 기록 때문에 오늘 출근이 막히지 않게 한다.
+    (await selfClosable(tx, openShift[0]))
   ) {
     throw new AttendanceError(
       "CONFLICT",
@@ -730,6 +769,10 @@ export async function clockIn(tx: Tx, ctx: ClockContext = {}) {
     throw new AttendanceError("CONFLICT", `${workDate} 출근 기록이 이미 존재합니다.`);
   }
 
+  // 이미 체크한 사람에게 위치를 묻지 않도록 장소 확인은 중복 검사 뒤에 한다.
+  const settings = await getAttendanceSettings(tx);
+  const place = await evaluatePlace(tx, "clock_in", { employeeId, workDate, settings, ctx });
+  if ("step" in place) return place;
   const workType = await effectiveWorkTypeForDate(tx, employeeId, workDate);
   const source = ctx.source === "mobile" ? "mobile" : "web";
   try {
@@ -741,11 +784,12 @@ export async function clockIn(tx: Tx, ctx: ClockContext = {}) {
         workTypeId: workType?.id ?? null,
         clockInAt: now,
         clockInSource: source,
-        ipVerified: restrictions.ipVerified,
-        locationVerified: restrictions.locationVerified,
-        locationLabel: restrictions.locationLabel,
+        ipVerified: place.ipVerified,
+        locationVerified: place.locationVerified,
+        locationLabel: place.locationLabel,
       })
       .returning();
+    await savePlaceCheck(tx, created, "clock_in", place);
 
     await recordAudit(tx, {
       action: "attendance.clock_in",
@@ -754,12 +798,9 @@ export async function clockIn(tx: Tx, ctx: ClockContext = {}) {
       detail: {
         workDate,
         source,
-        ipVerified: restrictions.ipVerified,
-        locationVerified: restrictions.locationVerified,
-        locationLabel: restrictions.locationLabel,
       },
     });
-    return created;
+    return { record: created, needsApproval: place.reason !== null };
   } catch (error) {
     if (parsePgErrorCode(error) === "23505") {
       throw new AttendanceError("CONFLICT", `${workDate} 출근 기록이 이미 존재합니다.`);
@@ -768,7 +809,7 @@ export async function clockIn(tx: Tx, ctx: ClockContext = {}) {
   }
 }
 
-export async function clockOut(tx: Tx, ctx: ClockContext = {}) {
+async function runClockOut(tx: Tx, ctx: ClockContext): Promise<ClockOutcome> {
   await requireAttendanceSubscription(tx);
   const employeeId = await currentSelfEmployeeId(tx);
   if (!employeeId) {
@@ -787,7 +828,6 @@ export async function clockOut(tx: Tx, ctx: ClockContext = {}) {
     throw new AttendanceError("INVALID_INPUT", "휴게시간은 0~480분 사이로 입력해 주세요.");
   }
 
-  const restrictions = await verifyClockRestrictions(tx, ctx);
   await lockAttendanceEmployee(tx, employeeId);
 
   // 오늘 또는 어제(자정 넘김 교대·야간) 미퇴근 기록 탐색
@@ -819,6 +859,20 @@ export async function clockOut(tx: Tx, ctx: ClockContext = {}) {
   if (!(await isEmployedActiveOn(tx, employeeId, target.workDate))) {
     throw new AttendanceError("FORBIDDEN", "재직 중인 사원만 퇴근 체크할 수 있습니다.");
   }
+
+  // HR 수정·정정으로 퇴근을 비운 기록은 다시 체크하지 않고 정정으로 받는다(첫 체크의 장소 기록을 덮지 않는다).
+  const fixed = "HR 수정이나 정정으로 바뀐 기록입니다. 정정 요청으로 퇴근 시각을 보내 주세요.";
+  // 위치를 쓰기 전에 막아야 이용 기록 없이 좌표만 쓰는 일이 없다.
+  if (!(await selfClosable(tx, target))) throw new AttendanceError("CONFLICT", fixed);
+
+  const settings = await getAttendanceSettings(tx);
+  const place = await evaluatePlace(tx, "clock_out", {
+    employeeId,
+    workDate: target.workDate,
+    settings,
+    ctx,
+  });
+  if ("step" in place) return place;
 
   const workType = target.workTypeId
     ? ((
@@ -852,13 +906,20 @@ export async function clockOut(tx: Tx, ctx: ClockContext = {}) {
       overtimeMinutes: breakdown.overtimeMinutes,
       nightMinutes: breakdown.nightMinutes,
       holidayMinutes: breakdown.holidayMinutes,
-      ipVerified: restrictions.ipVerified ?? target.ipVerified,
-      locationVerified: restrictions.locationVerified ?? target.locationVerified,
-      locationLabel: restrictions.locationLabel ?? target.locationLabel,
+      ipVerified: place.ipVerified ?? target.ipVerified,
+      locationVerified: place.locationVerified ?? target.locationVerified,
+      locationLabel: place.locationLabel ?? target.locationLabel,
       updatedAt: now,
     })
     .where(eq(attendanceRecords.id, target.id))
-    .returning();
+    .returning()
+    .catch((error: unknown) => {
+      // 정정으로 바뀐 기록은 DB 정책이 본인 수정을 막는다.
+      if (parsePgErrorCode(error) === "42501") throw new AttendanceError("CONFLICT", fixed);
+      throw error;
+    });
+
+  await savePlaceCheck(tx, updated, "clock_out", place);
 
   await recordAudit(tx, {
     action: "attendance.clock_out",
@@ -873,7 +934,7 @@ export async function clockOut(tx: Tx, ctx: ClockContext = {}) {
       holidayMinutes: updated.holidayMinutes,
     },
   });
-  return updated;
+  return { record: updated, needsApproval: place.reason !== null };
 }
 
 export async function editAttendanceRecord(
@@ -1327,22 +1388,46 @@ export async function getMyAttendanceOverview(tx: Tx, now: Date = new Date()) {
       todayRecord: null,
       recentRecords: [],
       employedToday: false,
+      assignedStartMinute: null,
+      settlement: null,
+      place: null,
     };
   }
 
-  const workType = await effectiveWorkTypeForDate(tx, employeeId, today);
-  const recentRecords = await tx
+  const assigned = await effectiveWorkAssignment(tx, employeeId, today);
+  const workType = assigned?.workType ?? null;
+  const rows = await tx
     .select()
     .from(attendanceRecords)
     .where(eq(attendanceRecords.employeeId, employeeId))
     .orderBy(desc(attendanceRecords.workDate))
     .limit(14);
+  const placeChecks = rows.length
+    ? await tx
+        .select()
+        .from(attendancePlaceChecks)
+        .where(
+          inArray(
+            attendancePlaceChecks.recordId,
+            rows.map((r) => r.id),
+          ),
+        )
+    : [];
+  const punctuality = await loadPunctuality(tx, rows, tenant.timezone);
+  const recentRecords = rows.map((row) => ({
+    ...row,
+    placeChecks: placeChecks.filter((check) => check.recordId === row.id),
+    punctuality: punctuality.get(row.id) ?? null,
+  }));
 
   const todayRecord = recentRecords.find((r) => r.workDate === today) ?? null;
+  const closable = (r: (typeof recentRecords)[number]) =>
+    selfClocked(r) && !r.placeChecks.some((check) => check.kind === "clock_out");
+  // 어제 기록이 HR 수정·정정으로 바뀌었으면 열린 근무로 보지 않고 "퇴근 기록 없음"으로 안내한다.
   const openRecord =
     recentRecords.find(
       (r) =>
-        (r.workDate === today || r.workDate === yesterday) &&
+        (r.workDate === today || (r.workDate === yesterday && closable(r))) &&
         r.clockInAt &&
         !r.clockOutAt &&
         now.getTime() - r.clockInAt.getTime() <= 24 * 60 * 60_000,
@@ -1358,6 +1443,16 @@ export async function getMyAttendanceOverview(tx: Tx, now: Date = new Date()) {
     todayRecord,
     recentRecords,
     employedToday: await isEmployedActiveOn(tx, employeeId, today),
+    assignedStartMinute: assigned?.assignment.startMinute ?? null,
+    settlement: assigned
+      ? await settlementSummary(tx, assigned, today, settings.weekStartDay)
+      : null,
+    place: {
+      rule: await effectivePlaceRule(tx, employeeId, openRecord?.workDate ?? today, settings),
+      network: settings.ipRestrictionEnabled,
+      location: settings.locationRestrictionEnabled && attendanceLocationEnabled(),
+      consent: await myLocationConsent(tx, employeeId),
+    },
   };
 }
 
@@ -1375,15 +1470,20 @@ export function clockPanelState(overview: Awaited<ReturnType<typeof getMyAttenda
   );
   return {
     employedToday,
-    canClockOut: Boolean(openRecord),
+    // HR 수정·정정으로 바뀐 기록은 단추 대신 정정 요청을 안내한다.
+    canClockOut: Boolean(
+      openRecord &&
+        selfClocked(openRecord) &&
+        !openRecord.placeChecks.some((c) => c.kind === "clock_out"),
+    ),
     canClockIn: employedToday && !openRecord && !todayRecord,
     today,
     openWorkDate: openRecord?.workDate ?? null,
     openClockInAt: openRecord?.clockInAt ?? null,
+    openPlace: openRecord?.placeChecks.find((c) => c.kind === "clock_in")?.place ?? null,
     missedWorkDate: missed?.workDate ?? null,
     timezone: overview.timezone,
-    ipRestrictionEnabled: overview.settings.ipRestrictionEnabled,
-    locationRestrictionEnabled: overview.settings.locationRestrictionEnabled,
+    place: overview.place,
   };
 }
 
