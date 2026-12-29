@@ -1326,6 +1326,7 @@ export async function getMyAttendanceOverview(tx: Tx, now: Date = new Date()) {
       openRecord: null,
       todayRecord: null,
       recentRecords: [],
+      employedToday: false,
     };
   }
 
@@ -1356,6 +1357,33 @@ export async function getMyAttendanceOverview(tx: Tx, now: Date = new Date()) {
     openRecord,
     todayRecord,
     recentRecords,
+    employedToday: await isEmployedActiveOn(tx, employeeId, today),
+  };
+}
+
+// 홈과 근태 화면이 함께 쓰는 출퇴근 단추 상태. 누를 수 있는지의 최종 판단은 clockIn·clockOut이 한다.
+export function clockPanelState(overview: Awaited<ReturnType<typeof getMyAttendanceOverview>>) {
+  const { openRecord, todayRecord, recentRecords, employedToday, today } = overview;
+  const weekAgo = new Date(Date.parse(today) - 7 * 24 * 60 * 60_000).toISOString().slice(0, 10);
+  const missed = recentRecords.find(
+    (r) =>
+      r.clockInAt &&
+      !r.clockOutAt &&
+      r.id !== openRecord?.id &&
+      r.workDate < today &&
+      r.workDate >= weekAgo,
+  );
+  return {
+    employedToday,
+    canClockOut: Boolean(openRecord),
+    canClockIn: employedToday && !openRecord && !todayRecord,
+    today,
+    openWorkDate: openRecord?.workDate ?? null,
+    openClockInAt: openRecord?.clockInAt ?? null,
+    missedWorkDate: missed?.workDate ?? null,
+    timezone: overview.timezone,
+    ipRestrictionEnabled: overview.settings.ipRestrictionEnabled,
+    locationRestrictionEnabled: overview.settings.locationRestrictionEnabled,
   };
 }
 

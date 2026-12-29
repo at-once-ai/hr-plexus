@@ -1,15 +1,12 @@
 "use client";
 
-import { useActionState } from "react";
-import { type AttendanceActionState, correctionAction } from "../actions";
+import { correctionAction } from "../actions";
+import { useAttendanceForm } from "../use-form";
 
 export function CorrectionRequestForm({ defaultDate }: { defaultDate: string }) {
-  const [state, action, pending] = useActionState<AttendanceActionState, FormData>(
-    correctionAction,
-    {},
-  );
+  const { state, pending, form } = useAttendanceForm(correctionAction);
   return (
-    <form action={action} className="grid-form">
+    <form {...form} className="grid-form">
       <input type="hidden" name="op" value="request" />
       <label>
         근무일
@@ -28,10 +25,10 @@ export function CorrectionRequestForm({ defaultDate }: { defaultDate: string }) 
         <input type="number" name="breakMinutes" min={0} max={480} defaultValue={0} />
       </label>
       <label className="consent">
-        <input type="checkbox" name="clockOutNextDay" /> 퇴근 시각이 익일(야간·교대 자정 넘김)임
+        <input type="checkbox" name="clockOutNextDay" /> 퇴근이 다음 날입니다(야간·교대)
       </label>
-      <label>
-        정정 사유(필수)
+      <label className="full">
+        정정 사유
         <input
           type="text"
           name="reason"
@@ -40,8 +37,16 @@ export function CorrectionRequestForm({ defaultDate }: { defaultDate: string }) 
           required
         />
       </label>
-      {state.ok && <p className="alert ok">{state.ok}</p>}
-      {state.error && <p className="alert danger">{state.error}</p>}
+      {state.ok && (
+        <p className="alert success" role="status">
+          {state.ok}
+        </p>
+      )}
+      {state.error && (
+        <p className="alert danger" role="alert">
+          {state.error}
+        </p>
+      )}
       <button type="submit" className="btn" disabled={pending}>
         {pending ? "요청 중..." : "정정 요청 제출"}
       </button>
@@ -50,29 +55,27 @@ export function CorrectionRequestForm({ defaultDate }: { defaultDate: string }) 
 }
 
 export function CancelCorrectionButton({ requestId }: { requestId: string }) {
-  const [state, action, pending] = useActionState<AttendanceActionState, FormData>(
-    correctionAction,
-    {},
-  );
+  const { state, pending, form } = useAttendanceForm(correctionAction);
   return (
-    <form action={action}>
+    <form {...form}>
       <input type="hidden" name="op" value="cancel" />
       <input type="hidden" name="requestId" value={requestId} />
       <button type="submit" className="secondary small" disabled={pending}>
         {pending ? "취소 중..." : "요청 취소"}
       </button>
-      {state.error && <p className="alert danger">{state.error}</p>}
+      {state.error && (
+        <p className="alert danger" role="alert">
+          {state.error}
+        </p>
+      )}
     </form>
   );
 }
 
 export function DecideCorrectionForm({ requestId }: { requestId: string }) {
-  const [state, action, pending] = useActionState<AttendanceActionState, FormData>(
-    correctionAction,
-    {},
-  );
+  const { state, pending, form } = useAttendanceForm(correctionAction);
   return (
-    <form action={action} className="filters">
+    <form {...form} className="inline-row">
       <input type="hidden" name="requestId" value={requestId} />
       <input
         type="text"
@@ -87,7 +90,11 @@ export function DecideCorrectionForm({ requestId }: { requestId: string }) {
       <button type="submit" name="op" value="reject" className="danger small" disabled={pending}>
         반려
       </button>
-      {state.error && <p className="alert danger">{state.error}</p>}
+      {state.error && (
+        <p className="alert danger" role="alert">
+          {state.error}
+        </p>
+      )}
     </form>
   );
 }
@@ -99,12 +106,9 @@ export function HrManualEditForm({
   employees: Array<{ id: string; empNo: string; name: string }>;
   defaultDate: string;
 }) {
-  const [state, action, pending] = useActionState<AttendanceActionState, FormData>(
-    correctionAction,
-    {},
-  );
+  const { state, pending, form } = useAttendanceForm(correctionAction);
   return (
-    <form action={action} className="grid-form">
+    <form {...form} className="grid-form">
       <input type="hidden" name="op" value="hr_edit" />
       <label>
         대상 사원
@@ -134,10 +138,10 @@ export function HrManualEditForm({
         <input type="number" name="breakMinutes" min={0} max={480} defaultValue={0} />
       </label>
       <label className="consent">
-        <input type="checkbox" name="clockOutNextDay" /> 퇴근 시각 익일(자정 넘김)
+        <input type="checkbox" name="clockOutNextDay" /> 퇴근이 다음 날입니다(야간·교대)
       </label>
-      <label>
-        HR 수정 사유(필수·감사 기록)
+      <label className="full">
+        수정 사유(감사 기록에 남습니다)
         <input
           type="text"
           name="reason"
@@ -146,8 +150,16 @@ export function HrManualEditForm({
           required
         />
       </label>
-      {state.ok && <p className="alert ok">{state.ok}</p>}
-      {state.error && <p className="alert danger">{state.error}</p>}
+      {state.ok && (
+        <p className="alert success" role="status">
+          {state.ok}
+        </p>
+      )}
+      {state.error && (
+        <p className="alert danger" role="alert">
+          {state.error}
+        </p>
+      )}
       <button type="submit" className="btn" disabled={pending}>
         {pending ? "저장 중..." : "근태 기록 수정 저장"}
       </button>

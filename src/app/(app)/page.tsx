@@ -3,6 +3,7 @@ import {
   type AttendanceHomeWidget,
   formatDurationMinutes,
   formatLeaveDays,
+  formatTimeInTimezone,
   getAttendanceHomeWidget,
   WEEKLY_LEVEL_BADGE,
   WEEKLY_LEVEL_LABELS,
@@ -16,6 +17,7 @@ import {
   type PublishedAnnouncement,
 } from "@/modules/support";
 import { WorkspaceIcon } from "../workspace-icon";
+import { ClockPanel } from "./attendance/clock-panel";
 import { formatAt, loadShell, ROLE_NAMES } from "./shell";
 
 export const dynamic = "force-dynamic";
@@ -53,7 +55,7 @@ export default async function Home({
       consentCounts = null;
     }
   }
-  // 근태·휴가 홈 위젯(2-1d): attendance 구독 고객사의 사원·리더·HR에게만 표시(시스템 관리자 미표시).
+  // 근태·휴가 홈 위젯(2-1d): attendance 구독 고객사의 사원·리더·HR에게만 표시(사원과 연결된 시스템 관리자는 단추 없이 요약만).
   let attendanceWidget: AttendanceHomeWidget | null = null;
   if (shell.modules.includes("attendance")) {
     try {
@@ -100,6 +102,33 @@ export default async function Home({
           <span>{shell.roles.map((r) => ROLE_NAMES[r]).join(" · ") || "역할 없음"}</span>
         </p>
       </header>
+      {changed && (
+        <p className="notice" role="status">
+          비밀번호를 바꿨습니다.
+        </p>
+      )}
+      {attendanceWidget?.clock && !shell.admin ? (
+        <ClockPanel
+          state={attendanceWidget.clock}
+          openClockInLabel={
+            attendanceWidget.clock.openClockInAt
+              ? formatTimeInTimezone(
+                  attendanceWidget.clock.openClockInAt,
+                  attendanceWidget.clock.timezone,
+                )
+              : null
+          }
+        >
+          <AttendanceSummary widget={attendanceWidget} />
+        </ClockPanel>
+      ) : (
+        attendanceWidget && (
+          <section className="panel" aria-labelledby="attendance-home-title">
+            <h2 id="attendance-home-title">근태·휴가</h2>
+            <AttendanceSummary widget={attendanceWidget} />
+          </section>
+        )
+      )}
       {announcements.length > 0 && (
         <section
           className="panel support-banner"
@@ -166,63 +195,6 @@ export default async function Home({
           ))}
         </div>
       </div>
-      {changed && (
-        <p className="notice" role="status">
-          비밀번호를 바꿨습니다.
-        </p>
-      )}
-      {attendanceWidget && (
-        <section className="panel" aria-labelledby="attendance-home-title">
-          <div className="workspace-section-head">
-            <div>
-              <h2 id="attendance-home-title">근태·휴가 현황</h2>
-              <p className="muted">
-                오늘 출퇴근, 이번 주 누적 근로시간, 잔여 연차와 승인 대기 건수입니다.
-              </p>
-            </div>
-            <a className="btn secondary" href="/attendance">
-              근태·휴가 바로가기
-            </a>
-          </div>
-          <p>
-            {attendanceWidget.linkedEmployee ? (
-              <>
-                <span className="badge">
-                  {attendanceWidget.todayStatus === "working"
-                    ? "근무 중"
-                    : attendanceWidget.todayStatus === "done"
-                      ? "퇴근 완료"
-                      : "출근 전"}
-                </span>{" "}
-                {attendanceWidget.weeklyLevel && attendanceWidget.weeklyWorkedMinutes !== null ? (
-                  <>
-                    이번 주{" "}
-                    <strong>{formatDurationMinutes(attendanceWidget.weeklyWorkedMinutes)}</strong>{" "}
-                    <span className={WEEKLY_LEVEL_BADGE[attendanceWidget.weeklyLevel]}>
-                      {WEEKLY_LEVEL_LABELS[attendanceWidget.weeklyLevel]}
-                    </span>{" "}
-                  </>
-                ) : null}
-                {attendanceWidget.remainingLeaveTenths !== null ? (
-                  <>
-                    · 잔여 연차{" "}
-                    <strong>{formatLeaveDays(attendanceWidget.remainingLeaveTenths)}</strong>
-                  </>
-                ) : null}
-              </>
-            ) : null}
-            {attendanceWidget.pendingCorrections > 0 || attendanceWidget.pendingLeaves > 0 ? (
-              <>
-                {attendanceWidget.linkedEmployee ? " · " : ""}
-                <a href="/attendance/corrections">
-                  정정 대기 {attendanceWidget.pendingCorrections}건
-                </a>{" "}
-                / <a href="/attendance/leave">휴가 대기 {attendanceWidget.pendingLeaves}건</a>
-              </>
-            ) : null}
-          </p>
-        </section>
-      )}
       {expiring && (expiring.hrCount > 0 || expiring.businessCount > 0) && (
         <section className="panel" aria-labelledby="expiring-home-title">
           <div className="workspace-section-head">
@@ -330,5 +302,33 @@ export default async function Home({
         </>
       )}
     </main>
+  );
+}
+
+// 이번 주 근로시간·잔여 연차와 승인 대기 건수(2-1d).
+function AttendanceSummary({ widget }: { widget: AttendanceHomeWidget }) {
+  return (
+    <p className="inline-row clock-summary">
+      {widget.weeklyLevel && widget.weeklyWorkedMinutes !== null && (
+        <span>
+          이번 주 <strong>{formatDurationMinutes(widget.weeklyWorkedMinutes)}</strong>{" "}
+          <span className={WEEKLY_LEVEL_BADGE[widget.weeklyLevel]}>
+            {WEEKLY_LEVEL_LABELS[widget.weeklyLevel]}
+          </span>
+        </span>
+      )}
+      {widget.remainingLeaveTenths !== null && (
+        <span>
+          잔여 연차 <strong>{formatLeaveDays(widget.remainingLeaveTenths)}</strong>
+        </span>
+      )}
+      {widget.pendingCorrections > 0 && (
+        <a href="/attendance/corrections">정정 승인 대기 {widget.pendingCorrections}건</a>
+      )}
+      {widget.pendingLeaves > 0 && (
+        <a href="/attendance/leave">휴가 승인 대기 {widget.pendingLeaves}건</a>
+      )}
+      <a href="/attendance">근태·휴가 자세히 보기</a>
+    </p>
   );
 }

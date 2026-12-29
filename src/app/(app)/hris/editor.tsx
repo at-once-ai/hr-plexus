@@ -33,6 +33,8 @@ export function CardEditor({
     <ActionForm
       action={cardAction}
       submit={hr ? "수정 저장" : "변경 요청 제출"}
+      // 양식이 비워져도 선택 칸 표시가 실제 보낼 값과 어긋나지 않게 다시 그린다.
+      onReset={() => setRows((now) => [...now])}
       confirm={hr ? "변경 내용과 사유를 확인했습니다." : "현재 값은 담당 HR이 승인한 뒤 바뀝니다."}
     >
       <input type="hidden" name="action" value={hr ? "save" : "request"} />

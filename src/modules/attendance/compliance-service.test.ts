@@ -10,7 +10,7 @@ import {
   requestLeave,
   syncEmployeeAnnualLeave,
 } from "./leave-service";
-import { clockIn, editAttendanceRecord } from "./service";
+import { clockIn, clockOut, editAttendanceRecord } from "./service";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let c: Awaited<ReturnType<typeof setupAuthCompany>>;
@@ -144,11 +144,34 @@ describe("2-1d 5대 법정 기준 점검·홈 위젯 권한 격리(A1·A6)", () 
     const a1Widget = await c.as("a1", (tx) => getAttendanceHomeWidget(tx, now));
     expect(a1Widget).not.toBeNull();
     expect(a1Widget?.todayStatus).toBe("working");
+    expect(a1Widget?.clock).toMatchObject({
+      canClockIn: false,
+      canClockOut: true,
+      openWorkDate: TODAY,
+    });
     expect(a1Widget?.weeklyLevel).toBe("critical");
     expect(a1Widget?.remainingLeaveTenths).toBe(140); // 15일 - 1일 대기
 
     const leadWidget = await c.as("lead1", (tx) => getAttendanceHomeWidget(tx, now));
     expect(leadWidget?.pendingLeaves).toBeGreaterThanOrEqual(1);
+    expect(leadWidget?.clock).toMatchObject({ canClockIn: true, canClockOut: false });
+
+    // 퇴근까지 기록하면 홈에서 다시 누를 수 없다.
+    const end = kst(TODAY, "18:00");
+    await c.as("a1", (tx) => clockOut(tx, { now: end }));
+    const done = await c.as("a1", (tx) => getAttendanceHomeWidget(tx, end));
+    expect(done?.todayStatus).toBe("done");
+    expect(done?.clock).toMatchObject({ canClockIn: false, canClockOut: false });
+
+    // 다음 날 24시간이 지나도록 퇴근이 없으면 새 출근은 되고 누락은 알린다.
+    await c.as("lead1", (tx) => clockIn(tx, { now }));
+    const later = new Date(now.getTime() + 25 * 60 * 60_000);
+    const missed = await c.as("lead1", (tx) => getAttendanceHomeWidget(tx, later));
+    expect(missed?.clock).toMatchObject({
+      canClockIn: true,
+      canClockOut: false,
+      missedWorkDate: TODAY,
+    });
 
     const adminWidget = await c.as("admin", (tx) => getAttendanceHomeWidget(tx, now));
     expect(adminWidget).toBeNull();

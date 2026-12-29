@@ -256,7 +256,10 @@ export default async function AttendanceLeavePage() {
               </table>
             </div>
           ) : null}
-          <CreateLeaveTypeForm />
+          <details className="fold">
+            <summary>새 휴가 유형 등록</summary>
+            <CreateLeaveTypeForm />
+          </details>
         </section>
       ) : null}
 

@@ -102,6 +102,7 @@ export async function clockAction(
       }
     });
     revalidatePath("/attendance", "layout");
+    revalidatePath("/");
     return { ok: kind === "clock_in" ? "출근을 기록했습니다." : "퇴근을 기록했습니다." };
   } catch (error) {
     return toUserError(error);

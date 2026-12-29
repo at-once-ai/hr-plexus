@@ -16,6 +16,7 @@ import {
   attendanceWorkTypes,
 } from "./schema";
 import {
+  clockPanelState,
   getAttendanceSettings,
   getMyAttendanceOverview,
   listCorrectionRequests,
@@ -317,6 +318,8 @@ export type AttendanceHomeWidget = {
   remainingLeaveTenths: number | null;
   pendingCorrections: number;
   pendingLeaves: number;
+  // 홈에서 바로 누르는 출퇴근 체크에 필요한 값. 사원과 연결되지 않은 계정은 null.
+  clock: ReturnType<typeof clockPanelState> | null;
 };
 
 export async function getAttendanceHomeWidget(
@@ -351,6 +354,7 @@ export async function getAttendanceHomeWidget(
       remainingLeaveTenths: null,
       pendingCorrections: pendingCorrections.length,
       pendingLeaves: pendingLeaves.length,
+      clock: null,
     };
   }
 
@@ -373,5 +377,6 @@ export async function getAttendanceHomeWidget(
     remainingLeaveTenths: balance.remainingTenths,
     pendingCorrections: pendingCorrections.length,
     pendingLeaves: pendingLeaves.length,
+    clock: clockPanelState(overview),
   };
 }

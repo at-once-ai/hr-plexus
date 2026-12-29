@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import {
   CERTIFICATE_KINDS,
   type CertificateSnapshot,
@@ -49,7 +49,18 @@ export function CertificateForm({
     setBusy(true);
     setError("");
     try {
-      setTargets(await jsonPost("/api/certificates/targets", { query, page }));
+      const found: typeof targets = await jsonPost("/api/certificates/targets", { query, page });
+      setTargets(found);
+      // 찾은 목록에 없는 이전 선택이 남아 다른 사람에게 발급되지 않게 한다.
+      setSelected((now) =>
+        found.rows.some((p) => p.id === now)
+          ? now
+          : query.trim() && page === 1 && !found.more && found.rows.length === 1
+            ? found.rows[0].id
+            : "",
+      );
+      setPreview(null);
+      setRequestKey("");
     } catch (error) {
       setError(error instanceof Error ? error.message : "검색하지 못했습니다.");
     } finally {
@@ -103,74 +114,82 @@ export function CertificateForm({
         }
       }}
     >
-      {hr && (
-        <fieldset>
-          <legend>발급 대상 검색</legend>
-          <label>
-            사번 또는 이름
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              maxLength={100}
-              autoComplete="off"
-            />
-          </label>
-          <button
-            type="button"
-            className="secondary"
-            disabled={busy}
-            onClick={() => loadTargets(1)}
-          >
-            대상 검색
-          </button>
-          {targets.page > 1 && (
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy}
-              onClick={() => loadTargets(targets.page - 1)}
-            >
-              이전 대상
-            </button>
-          )}
-          {targets.more && (
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy}
-              onClick={() => loadTargets(targets.page + 1)}
-            >
-              다음 대상
-            </button>
-          )}
-          <p>현재 권한의 재직·휴직·퇴사자만 검색합니다.</p>
-        </fieldset>
-      )}
       {hr ? (
-        <label>
-          발급 대상
-          <select value={selected} onChange={(e) => setSelected(e.target.value)} required>
-            <option value="">대상을 선택하세요</option>
-            {targets.rows.map((p) => (
-              <option value={p.id} key={p.id}>
-                {p.empNo} {p.name}
-              </option>
-            ))}
-            {selected && !targets.rows.some((p) => p.id === selected) && (
-              <option value={selected}>선택한 사원</option>
-            )}
-          </select>
-        </label>
+        <fieldset>
+          <legend>발급 대상</legend>
+          <div className="entry-list">
+            <div className="cert-search">
+              <label>
+                사번 또는 이름으로 찾기
+                <input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    // 검색 칸의 Enter가 미리보기로 넘어가지 않게 한다.
+                    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+                    e.preventDefault();
+                    if (!busy) loadTargets(1);
+                  }}
+                  maxLength={100}
+                  autoComplete="off"
+                />
+              </label>
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy}
+                onClick={() => loadTargets(1)}
+              >
+                찾기
+              </button>
+            </div>
+            <label>
+              사원 선택
+              <select value={selected} onChange={(e) => setSelected(e.target.value)} required>
+                <option value="">발급할 사원을 선택하세요</option>
+                {targets.rows.map((p) => (
+                  <option value={p.id} key={p.id}>
+                    {p.empNo} {p.name}
+                  </option>
+                ))}
+                {selected && !targets.rows.some((p) => p.id === selected) && (
+                  <option value={selected}>선택한 사원</option>
+                )}
+              </select>
+            </label>
+            <div className="inline-row">
+              {targets.page > 1 && (
+                <button
+                  type="button"
+                  className="secondary small"
+                  disabled={busy}
+                  onClick={() => loadTargets(targets.page - 1)}
+                >
+                  이전 대상
+                </button>
+              )}
+              {targets.more && (
+                <button
+                  type="button"
+                  className="secondary small"
+                  disabled={busy}
+                  onClick={() => loadTargets(targets.page + 1)}
+                >
+                  다음 대상
+                </button>
+              )}
+              {selected && (
+                <a href={`/hris/certificates?employee=${selected}`}>이 사원의 발급 대장 보기</a>
+              )}
+            </div>
+            <p className="field-help">담당 범위의 재직·휴직·퇴사자를 찾을 수 있습니다.</p>
+          </div>
+        </fieldset>
       ) : (
-        <p>연결된 본인 사원만 발급할 수 있습니다.</p>
-      )}
-      {hr && selected && (
-        <p>
-          <a href={`/hris/certificates?employee=${selected}`}>선택한 사원의 발급 대장 보기</a>
-        </p>
+        <p className="muted">내 증명서만 발급할 수 있습니다.</p>
       )}
       <label>
-        종류
+        증명서 종류
         <select name="kind">
           {Object.entries(CERTIFICATE_KINDS).map(([value, label]) => (
             <option key={value} value={value}>
@@ -180,46 +199,48 @@ export function CertificateForm({
         </select>
       </label>
       <fieldset>
-        <legend>선택 출력 항목</legend>
-        {Object.entries(PRINT_FIELDS).map(([value, label]) => (
-          <label key={value}>
-            <input name="fields" value={value} type="checkbox" />
-            {label}
-          </label>
-        ))}
+        <legend>증명서에 넣을 항목(선택)</legend>
+        <div className="options">
+          {Object.entries(PRINT_FIELDS).map(([value, label]) => (
+            <label key={value}>
+              <input name="fields" value={value} type="checkbox" />
+              {label}
+            </label>
+          ))}
+        </div>
       </fieldset>
       <label>
         용도(선택)
-        <input name="purpose" maxLength={100} autoComplete="off" />
+        <input name="purpose" maxLength={100} autoComplete="off" placeholder="예: 은행 제출용" />
       </label>
       <label>
         제출처(선택)
-        <input name="recipient" maxLength={100} autoComplete="off" />
+        <input name="recipient" maxLength={100} autoComplete="off" placeholder="예: OO은행" />
       </label>
+      <p className="field-help">
+        용도와 제출처에 주민등록번호·연락처·보수·계좌번호를 적지 마세요. 증명서 내용은 인사 정보에서
+        가져오며 여기서 고칠 수 없습니다.
+      </p>
       {selected !== own && (
-        <>
+        <Fragment key={selected}>
           <label>
-            대행 사유
-            <textarea name="reason" maxLength={2000} required />
+            대신 발급하는 사유
+            <textarea name="reason" maxLength={2000} rows={3} required />
           </label>
           <label>
             <input type="checkbox" name="confirmed" required />
             본인 요청과 전달 대상을 확인했습니다.
           </label>
-        </>
+        </Fragment>
       )}
-      <p className="hint">
-        주민등록번호·연락처·보수·계좌 등 제외 정보는 입력하지 마세요. 인사 원본은 발급 양식에서
-        수정하지 않습니다.
-      </p>
       {preview && (
-        <section className="panel">
+        <section className="panel" aria-label="증명서 미리보기">
           <h3>미리보기 · 정식 증명서 아님</h3>
-          <dl>
+          <dl className="facts">
             {Object.entries(preview.snapshot)
               .filter(([key, value]) => key !== "issuer" && typeof value === "string")
               .map(([key, value]) => (
-                <div key={key}>
+                <Fragment key={key}>
                   <dt>
                     {{
                       name: "성명",
@@ -237,7 +258,7 @@ export function CertificateForm({
                   <dd>
                     {key === "kind" ? CERTIFICATE_KINDS[preview.snapshot.kind] : String(value)}
                   </dd>
-                </div>
+                </Fragment>
               ))}
           </dl>
           <p>
@@ -263,7 +284,7 @@ export function CertificateForm({
         </section>
       )}
       <button type="submit" disabled={busy || !selected}>
-        {busy ? "처리 중…" : preview ? "확인한 내용으로 발급" : "미리보기"}
+        {busy ? "처리 중…" : preview ? "확인한 내용으로 발급" : "내용 미리보기"}
       </button>
       {error && (
         <p className="alert danger" role="alert">
@@ -287,6 +308,7 @@ export function IssuerForm({
   };
 }) {
   const [message, setMessage] = useState("");
+  const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const router = useRouter();
   return (
@@ -309,9 +331,11 @@ export function IssuerForm({
           });
           const data = await r.json();
           if (!r.ok) throw new Error(data.error);
+          setFailed(false);
           setMessage("발급기관 설정을 저장했습니다.");
           router.refresh();
         } catch (error) {
+          setFailed(true);
           setMessage(error instanceof Error ? error.message : "처리하지 못했습니다.");
         } finally {
           setBusy(false);
@@ -337,10 +361,11 @@ export function IssuerForm({
         <input name="address" maxLength={200} defaultValue={settings.address} />
       </label>
       <label>
-        직인 PNG · 256KiB/512px 이하
+        직인 이미지
         <input name="stamp" type="file" accept="image/png" required={!settings.hasStamp} />
       </label>
-      <p>
+      <p className="field-help">
+        PNG 파일, 256KiB·가로세로 512px 이하.{" "}
         {settings.hasStamp
           ? "직인이 등록되어 있습니다. 새 파일을 고르지 않으면 기존 직인을 유지합니다."
           : "직인을 먼저 등록하세요."}
@@ -351,17 +376,17 @@ export function IssuerForm({
       </label>
       <label>
         설정 변경 사유
-        <textarea name="reason" maxLength={2000} required />
+        <textarea name="reason" maxLength={2000} rows={3} required />
       </label>
       <label>
         <input type="checkbox" required />
         해당 발급기관과 직인의 사용 권한을 확인했습니다.
       </label>
       <button type="submit" disabled={busy}>
-        설정 저장
+        {busy ? "저장 중…" : "설정 저장"}
       </button>
       {message && (
-        <p className="alert" role="status">
+        <p className={failed ? "alert danger" : "alert success"} role={failed ? "alert" : "status"}>
           {message}
         </p>
       )}

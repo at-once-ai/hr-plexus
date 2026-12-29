@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { LEAVE_UNIT_LABELS } from "@/modules/attendance/labels";
+import { useFormAction } from "../../../form-tools";
 import {
   adjustAnnualLeaveAction,
   cancelLeaveAction,
@@ -16,6 +17,12 @@ import {
 
 const INIT: LeaveActionState = { ok: false };
 
+function useLeaveForm(
+  action: (state: LeaveActionState, data: FormData) => Promise<LeaveActionState>,
+) {
+  return useFormAction<LeaveActionState>(action, INIT, (state) => state.ok);
+}
+
 export function LeaveRequestForm({
   leaveTypes,
   today,
@@ -29,12 +36,12 @@ export function LeaveRequestForm({
   }>;
   today: string;
 }) {
-  const [state, action, pending] = useActionState(requestLeaveAction, INIT);
+  const { state, pending, form } = useLeaveForm(requestLeaveAction);
   if (leaveTypes.length === 0) {
     return <p className="muted">등록된 활성 휴가 유형이 없습니다. HR 담당자에게 문의해 주세요.</p>;
   }
   return (
-    <form action={action} className="grid-form">
+    <form {...form} className="grid-form">
       <label>
         휴가 유형
         <select name="leaveTypeId" required defaultValue={leaveTypes[0]?.id ?? ""}>
@@ -58,10 +65,10 @@ export function LeaveRequestForm({
         <input type="date" name="startDate" defaultValue={today} required />
       </label>
       <label>
-        종료일 (반차는 시작일과 동일)
+        종료일(반차는 시작일과 같게)
         <input type="date" name="endDate" defaultValue={today} required />
       </label>
-      <label>
+      <label className="full">
         사유
         <input
           type="text"
@@ -74,16 +81,24 @@ export function LeaveRequestForm({
       <button type="submit" disabled={pending}>
         {pending ? "신청 중…" : "휴가 신청"}
       </button>
-      {state.error ? <p className="alert danger">{state.error}</p> : null}
-      {state.message ? <p className="alert success">{state.message}</p> : null}
+      {state.error ? (
+        <p className="alert danger" role="alert">
+          {state.error}
+        </p>
+      ) : null}
+      {state.message ? (
+        <p className="alert success" role="status">
+          {state.message}
+        </p>
+      ) : null}
     </form>
   );
 }
 
 export function CancelLeaveButton({ requestId }: { requestId: string }) {
-  const [state, action, pending] = useActionState(cancelLeaveAction, INIT);
+  const { state, pending, form } = useLeaveForm(cancelLeaveAction);
   return (
-    <form action={action} className="inline-row">
+    <form {...form} className="inline-row">
       <input type="hidden" name="requestId" value={requestId} />
       <button type="submit" className="secondary" disabled={pending}>
         {pending ? "취소 중…" : "취소"}
@@ -94,9 +109,9 @@ export function CancelLeaveButton({ requestId }: { requestId: string }) {
 }
 
 export function DecideLeaveForm({ requestId }: { requestId: string }) {
-  const [state, action, pending] = useActionState(decideLeaveAction, INIT);
+  const { state, pending, form } = useLeaveForm(decideLeaveAction);
   return (
-    <form action={action} className="inline-row">
+    <form {...form} className="inline-row">
       <input type="hidden" name="requestId" value={requestId} />
       <input
         type="text"
@@ -121,7 +136,7 @@ export function HrLeaveSyncButtons() {
   const [seedState, seedAction, seedPending] = useActionState(seedDefaultLeaveTypesAction, INIT);
   const [syncState, syncAction, syncPending] = useActionState(syncAllAnnualLeaveAction, INIT);
   return (
-    <div className="row">
+    <div className="inline-row">
       <form action={seedAction}>
         <button type="submit" className="secondary" disabled={seedPending}>
           {seedPending ? "초기화 중…" : "기본 휴가 유형 4종 준비"}
@@ -141,9 +156,9 @@ export function HrLeaveSyncButtons() {
 }
 
 export function CreateLeaveTypeForm() {
-  const [state, action, pending] = useActionState(createLeaveTypeAction, INIT);
+  const { state, pending, form } = useLeaveForm(createLeaveTypeAction);
   return (
-    <form action={action} className="grid-form">
+    <form {...form} className="grid-form">
       <label>
         코드
         <input type="text" name="code" required maxLength={40} placeholder="예: REFRESH" />
@@ -156,20 +171,28 @@ export function CreateLeaveTypeForm() {
         1회 최대 일수(선택)
         <input type="number" name="maxDaysPerRequest" min={1} max={365} placeholder="예: 10" />
       </label>
-      <label className="row">
+      <label className="consent">
         <input type="checkbox" name="isAnnual" /> 연차 잔여에서 차감
       </label>
-      <label className="row">
+      <label className="consent">
         <input type="checkbox" name="paid" defaultChecked /> 유급 휴가
       </label>
-      <label className="row">
+      <label className="consent">
         <input type="checkbox" name="allowHalfDay" defaultChecked /> 반차 허용
       </label>
       <button type="submit" disabled={pending}>
         {pending ? "등록 중…" : "휴가 유형 등록"}
       </button>
-      {state.error ? <p className="alert danger">{state.error}</p> : null}
-      {state.message ? <p className="alert success">{state.message}</p> : null}
+      {state.error ? (
+        <p className="alert danger" role="alert">
+          {state.error}
+        </p>
+      ) : null}
+      {state.message ? (
+        <p className="alert success" role="status">
+          {state.message}
+        </p>
+      ) : null}
     </form>
   );
 }
@@ -181,9 +204,9 @@ export function ToggleLeaveTypeButton({
   leaveTypeId: string;
   active: boolean;
 }) {
-  const [state, action, pending] = useActionState(toggleLeaveTypeAction, INIT);
+  const { state, pending, form } = useLeaveForm(toggleLeaveTypeAction);
   return (
-    <form action={action} className="inline-row">
+    <form {...form} className="inline-row">
       <input type="hidden" name="leaveTypeId" value={leaveTypeId} />
       <input type="hidden" name="active" value={active ? "false" : "true"} />
       <button type="submit" className="secondary" disabled={pending}>
@@ -203,10 +226,10 @@ export function AdjustAnnualLeaveForm({
   today: string;
   yearEnd: string;
 }) {
-  const [state, action, pending] = useActionState(adjustAnnualLeaveAction, INIT);
+  const { state, pending, form } = useLeaveForm(adjustAnnualLeaveAction);
   if (employees.length === 0) return null;
   return (
-    <form action={action} className="grid-form">
+    <form {...form} className="grid-form">
       <label>
         대상 사원
         <select name="employeeId" required>
@@ -218,7 +241,7 @@ export function AdjustAnnualLeaveForm({
         </select>
       </label>
       <label>
-        조정 일수 (0.5일 단위, 음수 차감 가능)
+        조정 일수(0.5일 단위, 빼려면 음수)
         <input
           type="number"
           name="days"
@@ -237,7 +260,7 @@ export function AdjustAnnualLeaveForm({
         소멸일
         <input type="date" name="expiresOn" required defaultValue={yearEnd} />
       </label>
-      <label>
+      <label className="full">
         조정 사유
         <input
           type="text"
@@ -250,8 +273,16 @@ export function AdjustAnnualLeaveForm({
       <button type="submit" disabled={pending}>
         {pending ? "반영 중…" : "연차 수동 조정"}
       </button>
-      {state.error ? <p className="alert danger">{state.error}</p> : null}
-      {state.message ? <p className="alert success">{state.message}</p> : null}
+      {state.error ? (
+        <p className="alert danger" role="alert">
+          {state.error}
+        </p>
+      ) : null}
+      {state.message ? (
+        <p className="alert success" role="status">
+          {state.message}
+        </p>
+      ) : null}
     </form>
   );
 }

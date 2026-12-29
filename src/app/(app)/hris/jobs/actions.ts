@@ -13,6 +13,7 @@ import {
   toggleCompetency,
 } from "@/modules/hris";
 import { requireSession } from "../../../session";
+import { readCompetencySlots } from "./slots";
 
 export type JobsActionState = { ok: boolean; message?: string; error?: string };
 
@@ -85,17 +86,6 @@ export async function saveJobProfileAction(
     const requirements = splitLines(String(formData.get("requirements") ?? ""));
     const preferred = splitLines(String(formData.get("preferred") ?? ""));
 
-    // 선택 연결 역량(최대 3개 슬롯)
-    const competencies: Array<{ competencyId: string; requiredLevel: number; required: boolean }> =
-      [];
-    for (let i = 1; i <= 3; i++) {
-      const compId = String(formData.get(`compId${i}`) ?? "").trim();
-      const level = Number(formData.get(`compLevel${i}`) ?? "3");
-      if (compId) {
-        competencies.push({ competencyId: compId, requiredLevel: level, required: true });
-      }
-    }
-
     await withSession(getDb(), session, (tx) =>
       saveJobProfile(tx, {
         jobCodeId,
@@ -104,7 +94,7 @@ export async function saveJobProfileAction(
         responsibilities,
         requirements,
         preferred,
-        competencies: competencies.length > 0 ? competencies : undefined,
+        competencies: readCompetencySlots(formData),
       }),
     );
     revalidatePath("/hris/jobs");

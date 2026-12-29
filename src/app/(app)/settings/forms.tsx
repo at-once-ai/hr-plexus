@@ -1,6 +1,7 @@
 "use client";
 
-import { type ReactNode, useActionState } from "react";
+import type { ReactNode } from "react";
+import { useFormAction } from "../../form-tools";
 import type { SettingsState } from "./actions";
 
 type Action = (state: SettingsState, form: FormData) => Promise<SettingsState>;
@@ -35,6 +36,7 @@ export function ActionForm({
   className = "form",
   confirm,
   variant,
+  onReset,
   children,
 }: {
   action: Action;
@@ -45,11 +47,17 @@ export function ActionForm({
   confirm?: string;
   // 단추 종류: 기본(주요), secondary(보조), danger(되돌리기 어려운 처리)
   variant?: "secondary" | "danger";
+  // 성공 뒤 양식을 비울 때 부른다. 화면 상태로 값을 잡는 칸을 다시 맞출 때 쓴다.
+  onReset?: () => void;
   children?: ReactNode;
 }) {
-  const [state, run, pending] = useActionState(action, null);
+  const { state, pending, form } = useFormAction(
+    action,
+    null,
+    (next) => !!next && !("error" in next),
+  );
   return (
-    <form action={run} className={className}>
+    <form {...form} className={className} onReset={onReset}>
       {children}
       {confirm && (
         <label className="consent">

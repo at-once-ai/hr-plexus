@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { changePasswordAction, type FormState, loginAction } from "./actions";
 import { BusyButton, PasswordField, PendingStatus } from "./ui-feedback";
 
@@ -15,6 +15,8 @@ function ErrorMessage({ state }: { state: FormState }) {
 
 export function LoginForm() {
   const [state, action, pending] = useActionState(loginAction, null);
+  // 로그인에 실패해 양식이 비워져도 이메일은 남긴다. 비밀번호는 비운다.
+  const [email, setEmail] = useState("");
   return (
     <form action={action} className="form">
       <label htmlFor="email">이메일</label>
@@ -23,6 +25,8 @@ export function LoginForm() {
         name="email"
         type="email"
         autoComplete="username"
+        defaultValue={email}
+        onChange={(event) => setEmail(event.target.value)}
         required
         aria-describedby={state && "error" in state ? "auth-error" : undefined}
       />

@@ -28,7 +28,7 @@ export default async function HrisJobsPage() {
       const [competencies, jobCodes, profiles] = await Promise.all([
         listCompetencies(tx, isHrAll),
         listJobCodes(tx),
-        listJobProfiles(tx),
+        listJobProfiles(tx, { all: isHrAll }),
       ]);
       return { ok: true as const, isHrAll, competencies, jobCodes, profiles };
     } catch {
@@ -52,8 +52,8 @@ export default async function HrisJobsPage() {
       <section className="panel" aria-labelledby="jd-list-heading">
         <h2 id="jd-list-heading">직무기술서(JD) 목록 ({profiles.length}건)</h2>
         <p className="muted">
-          Core HR 직무 코드와 1:1로 연결된 직무기술서입니다. 게시된 직무기술서는 향후 ATS 채용공고
-          설계·성과관리·LMS 역량 진단의 공통 기준으로 활용됩니다.
+          직무마다 하나씩 작성합니다. 게시한 직무기술서는 채용·성과관리·교육에서 같은 기준으로
+          씁니다.
         </p>
         {profiles.length === 0 ? (
           <p className="empty">아직 등록된 직무기술서가 없습니다.</p>
@@ -192,12 +192,34 @@ export default async function HrisJobsPage() {
       {isHrAll ? (
         <>
           <section className="panel" aria-labelledby="jd-create-heading">
-            <h2 id="jd-create-heading">직무기술서 작성 · 수정 (전사 HR)</h2>
-            <SaveJobProfileForm jobCodes={jobCodes} competencies={activeCompetencies} />
+            <h2 id="jd-create-heading">직무기술서 작성·수정</h2>
+            <p className="muted">
+              전사 HR만 작성합니다. 새로 쓴 직무기술서는 목록에서 게시해야 직원에게 보이고, 이미
+              게시한 직무기술서는 저장하면 바로 바뀝니다.
+            </p>
+            <SaveJobProfileForm
+              jobCodes={jobCodes}
+              competencies={activeCompetencies.map(({ id, code, name }) => ({ id, code, name }))}
+              saved={profiles.map(({ profile, competencies: linked }) => ({
+                jobCodeId: profile.jobCodeId,
+                jobFamily: profile.jobFamily,
+                summary: profile.summary,
+                responsibilities: profile.responsibilities,
+                requirements: profile.requirements,
+                preferred: profile.preferred,
+                competencies: linked.map(({ competencyId, requiredLevel }) => ({
+                  competencyId,
+                  requiredLevel,
+                })),
+              }))}
+            />
           </section>
 
           <section className="panel" aria-labelledby="comp-create-heading">
-            <h2 id="comp-create-heading">역량 사전 등록 (전사 HR)</h2>
+            <h2 id="comp-create-heading">역량 등록</h2>
+            <p className="muted">
+              전사 HR만 등록합니다. 등록한 역량은 직무기술서에 연결할 수 있습니다.
+            </p>
             <CreateCompetencyForm />
           </section>
         </>
@@ -208,7 +230,8 @@ export default async function HrisJobsPage() {
         <ol className="steps">
           {JD_WRITING_GUIDE.map((g) => (
             <li key={g.step}>
-              <strong>{g.step}</strong> — <span className="muted">{g.tip}</span>
+              <strong>{g.step.replace(/^\d+\.\s*/, "")}</strong> —{" "}
+              <span className="muted">{g.tip}</span>
             </li>
           ))}
         </ol>
