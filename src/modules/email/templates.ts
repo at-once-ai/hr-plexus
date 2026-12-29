@@ -102,14 +102,14 @@ export function applicationConfirmEmail(
   const [company, title] = [input.company, input.title].map((v) =>
     v.replace(/\p{Cc}/gu, " ").trim(),
   );
-  const subject = `[${company}] 지원서 접수를 마쳐 주세요 (시험용)`;
-  const lead = `"${title}" 공고의 지원서를 받았습니다. 아래 링크에서 확인해야 접수됩니다. 링크는 ${input.days}일 동안 쓸 수 있습니다.`;
+  const subject = `[${company}] 지원서를 접수했습니다 (시험용)`;
+  const lead = `"${title}" 공고의 지원서를 접수했습니다. 채용 안내를 이 주소로 받을 수 있게, 아래 링크를 열어 확인 단추를 눌러 주세요. 링크는 ${input.days}일 동안 쓸 수 있습니다.`;
   const note =
-    "시험용 안내입니다. 지원한 적이 없으면 이 메일을 무시하세요. 확인하지 않은 지원서는 지워집니다.";
+    "시험용 안내입니다. 확인하지 않아도 접수는 그대로입니다. 지원한 적이 없으면 링크를 열지 말고 회사에 알려 주세요.";
   return {
     to,
     subject,
     text: `${company}\n\n${lead}\n${link}\n\n${note}`,
-    html: `<!doctype html><html lang="ko"><body><main><h1>${escapeHtml(company)}</h1><p>${escapeHtml(lead)}</p><p><a href="${escapeHtml(link)}">지원서 확인하기</a></p><p>${note}</p></main></body></html>`,
+    html: `<!doctype html><html lang="ko"><body><main><h1>${escapeHtml(company)}</h1><p>${escapeHtml(lead)}</p><p><a href="${escapeHtml(link)}">이메일 확인하기</a></p><p>${note}</p></main></body></html>`,
   };
 }

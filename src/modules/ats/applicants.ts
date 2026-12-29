@@ -1,0 +1,325 @@
+// 2-3c-1 지원자 목록·지원서 보기·단계 이동(PRD 5.2, v1.30.103 G1~G12).
+// 그 공고의 조직을 맡은 HR만 쓴다. DB 정책(0064)이 같은 규칙을 다시 막는다.
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { atsKeys, EnvError } from "@/config/env";
+import type { Tx } from "@/db/client";
+import { hasOption } from "@/lib/input";
+import { AccessDeniedError, recordAudit } from "@/modules/auth";
+import { getTenant } from "@/modules/core-hr";
+import type { Answers } from "./applications";
+import { type Envelope, type Place, sealJson, unseal } from "./crypto";
+import { MOVE_MAX, needsReason, STAGES, type Stage } from "./labels";
+import {
+  atsApplicationEvents,
+  atsApplicationFiles,
+  atsApplicationPages,
+  atsApplications,
+  atsPostingRevisions,
+  atsPostings,
+} from "./schema";
+import { AtsError, clean, invalid, requireRead, UUID_RE } from "./service";
+
+const PAGE = MOVE_MAX;
+type Keys = ReturnType<typeof atsKeys>;
+
+const notFound = () => new AtsError("NOT_FOUND", "지원서를 찾을 수 없습니다.");
+const moved = () =>
+  new AtsError(
+    "CONFLICT",
+    "그사이 다른 사람이 단계를 바꾼 지원자가 있습니다. 새로 고쳐 확인한 뒤 다시 시도해 주세요.",
+  );
+
+function keysOrRefuse(): Keys {
+  try {
+    return atsKeys();
+  } catch (error) {
+    if (!(error instanceof EnvError)) throw error;
+    throw new AtsError(
+      "BUSY",
+      "지원서를 여는 데 필요한 서버 설정이 없습니다. 시스템 관리자에게 알려 주세요.",
+    );
+  }
+}
+const open = <T>(value: Envelope, tenant: string, place: Place, keys: Keys) =>
+  JSON.parse(unseal(value, tenant, place, keys).toString("utf8")) as T;
+
+async function reviewPosting(tx: Tx, id: string, action: string) {
+  const access = await requireRead(tx);
+  const [posting] = UUID_RE.test(id)
+    ? await tx.select().from(atsPostings).where(eq(atsPostings.id, id))
+    : [];
+  if (!posting) throw new AtsError("NOT_FOUND", "채용 공고를 찾을 수 없습니다.");
+  if (!access.writes(posting.orgId)) {
+    throw new AccessDeniedError("지원자는 이 조직을 맡은 HR 담당자만 볼 수 있습니다.", {
+      action,
+      targetType: "ats_posting",
+      targetId: id,
+    });
+  }
+  return posting;
+}
+
+// 같은 공고에 이메일이나 휴대폰이 같은 다른 지원서가 있는지(G11).
+// 안쪽 표와 헷갈리지 않게 바깥 표 이름을 직접 적는다.
+const duplicated = sql<boolean>`exists (select 1 from ats_applications d
+  where d.posting_id = ats_applications.posting_id and d.id <> ats_applications.id and d.status = 'received'
+    and (d.email_key = ats_applications.email_key or d.phone_key = ats_applications.phone_key))`;
+
+export async function listApplicants(
+  tx: Tx,
+  postingId: string,
+  filter: { stage?: string; page?: number } = {},
+) {
+  const posting = await reviewPosting(tx, postingId, "ats.application.list");
+  const stage = filter.stage && hasOption(STAGES, filter.stage) ? (filter.stage as Stage) : null;
+  const counts = await tx
+    .select({ stage: atsApplications.stage, n: sql<number>`count(*)::int` })
+    .from(atsApplications)
+    .where(eq(atsApplications.postingId, postingId))
+    .groupBy(atsApplications.stage);
+  const byStage = new Map(counts.map((r) => [r.stage, r.n]));
+  const total = counts.reduce((sum, r) => sum + r.n, 0);
+  const matching = stage ? (byStage.get(stage) ?? 0) : total;
+  const pages = Math.max(1, Math.ceil(matching / PAGE));
+  const wanted = Number.isInteger(filter.page) ? (filter.page as number) : 1;
+  const page = Math.min(Math.max(wanted, 1), pages);
+  const rows = await tx
+    .select({
+      id: atsApplications.id,
+      sealed: atsApplications.sealed,
+      stage: atsApplications.stage,
+      version: atsApplications.stageVersion,
+      receivedAt: atsApplications.receivedAt,
+      viewedAt: atsApplications.firstViewedAt,
+      emailConfirmed: sql<boolean>`email_confirmed_at is not null`,
+      duplicated,
+      files: sql<number>`(select count(*)::int from ats_application_files f where f.application_id = ats_applications.id)`,
+    })
+    .from(atsApplications)
+    .where(
+      and(
+        eq(atsApplications.postingId, postingId),
+        stage ? eq(atsApplications.stage, stage) : undefined,
+      ),
+    )
+    .orderBy(desc(atsApplications.receivedAt), asc(atsApplications.id))
+    .limit(PAGE)
+    .offset((page - 1) * PAGE);
+  const tenant = (await getTenant(tx)).id;
+  const keys = rows.length > 0 ? keysOrRefuse() : null;
+  return {
+    posting: { id: posting.id, title: posting.title, status: posting.status },
+    stage,
+    page,
+    pages,
+    total,
+    byStage: Object.fromEntries(byStage) as Partial<Record<Stage, number>>,
+    applicants: rows.map(({ sealed, viewedAt, ...row }) => ({
+      ...row,
+      unread: viewedAt === null,
+      name: open<Answers>(sealed, tenant, [row.id, "application"], keys as Keys).name,
+    })),
+  };
+}
+
+async function readable(tx: Tx, id: string, action: string) {
+  await requireRead(tx);
+  const [row] = UUID_RE.test(id)
+    ? await tx.select().from(atsApplications).where(eq(atsApplications.id, id))
+    : [];
+  // 볼 수 없는 지원서는 있는지도 알리지 않는다.
+  if (!row) throw notFound();
+  await reviewPosting(tx, row.postingId, action);
+  return row;
+}
+
+type FileInfo = { name: string; omitted: string[]; pages: { width: number; height: number }[] };
+
+export async function viewApplicant(tx: Tx, given: string) {
+  const row = await readable(tx, given, "ats.application.view");
+  const { id } = row;
+  const keys = keysOrRefuse();
+  const tenant = (await getTenant(tx)).id;
+  const answers = open<Answers>(row.sealed, tenant, [id, "application"], keys);
+  // 낼 때 본 공고의 항목으로 보여 준다(G5).
+  const [revision] = await tx
+    .select({ content: atsPostingRevisions.content })
+    .from(atsPostingRevisions)
+    .where(
+      and(
+        eq(atsPostingRevisions.postingId, row.postingId),
+        eq(atsPostingRevisions.version, row.postingVersion),
+      ),
+    );
+  const [posting] = await tx
+    .select({ id: atsPostings.id, title: atsPostings.title })
+    .from(atsPostings)
+    .where(eq(atsPostings.id, row.postingId));
+  const files = await tx
+    .select()
+    .from(atsApplicationFiles)
+    .where(eq(atsApplicationFiles.applicationId, id))
+    .orderBy(asc(atsApplicationFiles.fileNo));
+  const events = await tx
+    .select()
+    .from(atsApplicationEvents)
+    .where(eq(atsApplicationEvents.applicationId, id))
+    .orderBy(desc(atsApplicationEvents.version));
+  const same = await tx
+    .select({ id: atsApplications.id, receivedAt: atsApplications.receivedAt })
+    .from(atsApplications)
+    .where(
+      and(
+        eq(atsApplications.postingId, row.postingId),
+        sql`${atsApplications.id} <> ${id}`,
+        sql`(${atsApplications.emailKey} = ${row.emailKey} or ${atsApplications.phoneKey} = ${row.phoneKey})`,
+      ),
+    )
+    .orderBy(desc(atsApplications.receivedAt))
+    .limit(20);
+  await tx.execute(sql`select public.app_ats_mark_viewed(${id}::uuid)`);
+  await recordAudit(tx, {
+    action: "ats.application.view",
+    targetType: "ats_application",
+    targetId: id,
+    detail: { postingId: row.postingId },
+  });
+  return {
+    id,
+    posting,
+    form: revision?.content.form ?? null,
+    answers,
+    stage: row.stage,
+    version: row.stageVersion,
+    emailConfirmed: row.emailConfirmedAt !== null,
+    receivedAt: row.receivedAt,
+    decidedAt: row.decidedAt,
+    files: files.map((f) => {
+      const info = open<FileInfo>(f.sealed, tenant, [id, "file", f.fileNo], keys);
+      return {
+        no: f.fileNo,
+        name: info.name,
+        omitted: info.omitted,
+        pages: info.pages.map(({ width, height }) => ({ width, height })),
+      };
+    }),
+    duplicates: same,
+    history: events.map((e) => ({
+      version: e.version,
+      from: e.fromStage,
+      to: e.toStage,
+      at: e.createdAt,
+      reason: e.reason
+        ? open<{ reason: string }>(e.reason, tenant, [id, "event", e.version], keys).reason
+        : null,
+    })),
+  };
+}
+
+// 첨부 한 쪽. 같은 파일을 넘겨 볼 때마다 기록이 쌓이지 않게, 기록할지는 부르는 쪽이 정한다(G12).
+export async function applicantPage(
+  tx: Tx,
+  given: string,
+  fileNo: number,
+  page: number,
+  record: boolean,
+) {
+  if (!Number.isInteger(fileNo) || !Number.isInteger(page)) throw notFound();
+  const row = await readable(tx, given, "ats.application.file");
+  const { id } = row;
+  const [found] = await tx
+    .select({ sealed: atsApplicationPages.sealed })
+    .from(atsApplicationPages)
+    .where(
+      and(
+        eq(atsApplicationPages.applicationId, id),
+        eq(atsApplicationPages.fileNo, fileNo),
+        eq(atsApplicationPages.page, page),
+      ),
+    );
+  if (!found) throw notFound();
+  const image = unseal(
+    found.sealed,
+    (await getTenant(tx)).id,
+    [id, "page", fileNo, page],
+    keysOrRefuse(),
+  );
+  if (record) {
+    await recordAudit(tx, {
+      action: "ats.application.file",
+      targetType: "ats_application",
+      targetId: id,
+      detail: { postingId: row.postingId, fileNo },
+    });
+  }
+  return image;
+}
+
+export async function moveApplicants(
+  tx: Tx,
+  postingId: string,
+  targets: { id: string; version: number }[],
+  to: string,
+  reason = "",
+) {
+  await reviewPosting(tx, postingId, "ats.application.move");
+  if (!hasOption(STAGES, to)) throw invalid("옮길 단계를 선택해 주세요.");
+  const stage = to as Stage;
+  const ids = [...new Set(targets.map((x) => x.id))].sort();
+  if (ids.length === 0) throw invalid("옮길 지원자를 선택해 주세요.");
+  if (ids.length > MOVE_MAX) throw invalid(`한 번에 ${MOVE_MAX}명까지 옮길 수 있습니다.`);
+  if (ids.length !== targets.length || !ids.every((id) => UUID_RE.test(id))) {
+    throw invalid("옮길 지원자를 다시 선택해 주세요.");
+  }
+  const why = clean(reason, "이유", 500, true);
+  const rows = await tx
+    .select({
+      id: atsApplications.id,
+      stage: atsApplications.stage,
+      version: atsApplications.stageVersion,
+    })
+    .from(atsApplications)
+    .where(and(eq(atsApplications.postingId, postingId), inArray(atsApplications.id, ids)));
+  if (rows.length !== ids.length) throw notFound();
+  const now = new Map(rows.map((r) => [r.id, r]));
+  for (const { id, version } of targets) {
+    const row = now.get(id);
+    if (row?.version !== version) throw moved();
+    if (row.stage === stage) {
+      throw invalid(`이미 "${STAGES[stage]}" 단계인 지원자가 있습니다. 선택을 확인해 주세요.`);
+    }
+    if (stage === "passed" && row.stage !== "final") {
+      throw invalid("합격은 최종 단계의 지원자만 표시할 수 있습니다. 먼저 최종으로 옮겨 주세요.");
+    }
+    if (needsReason(row.stage, stage) && !why) {
+      throw invalid("앞 단계로 되돌리거나 결과를 바꾸려면 이유를 적어 주세요.");
+    }
+  }
+  const tenant = (await getTenant(tx)).id;
+  const keys = why ? keysOrRefuse() : null;
+  // 여러 사람이 함께 옮겨도 서로 기다리다 멈추지 않게 같은 순서로 처리한다.
+  for (const id of ids) {
+    const row = now.get(id) as (typeof rows)[number];
+    const version = row.version + 1;
+    try {
+      await tx.insert(atsApplicationEvents).values({
+        applicationId: id,
+        version,
+        fromStage: row.stage,
+        toStage: stage,
+        reason: keys ? sealJson({ reason: why }, tenant, [id, "event", version], keys) : null,
+      });
+    } catch (error) {
+      const e = error as { code?: string; cause?: { code?: string } };
+      if (["40001", "23505"].includes(String(e.cause?.code ?? e.code))) throw moved();
+      throw error;
+    }
+    await recordAudit(tx, {
+      action: "ats.application.move",
+      targetType: "ats_application",
+      targetId: id,
+      detail: { postingId, from: row.stage, to: stage },
+    });
+  }
+  return ids.length;
+}

@@ -79,10 +79,19 @@ export default async function PostingPage({
           </p>
         ) : null}
         {p.status === "draft" ? null : (
-          <p>
-            접수한 지원자 <strong>{p.received}명</strong>{" "}
-            <span className="muted">지원서를 보는 화면은 다음 개발 단계에서 만듭니다.</span>
-          </p>
+          <>
+            <p>
+              접수한 지원자 <strong>{p.received}명</strong>
+              {p.received > 0 ? ` (읽지 않음 ${p.unread}명)` : ""}
+            </p>
+            {p.canWrite && p.received > 0 ? (
+              <p>
+                <Link className="btn" href={`/ats/${p.id}/applicants`} prefetch={false}>
+                  지원자 보기
+                </Link>
+              </p>
+            ) : null}
+          </>
         )}
         {p.canWrite && (p.status === "draft" || p.status === "published") ? (
           <p>

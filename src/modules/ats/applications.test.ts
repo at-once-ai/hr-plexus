@@ -227,31 +227,50 @@ describe("채용 페이지 설정", () => {
 });
 
 describe("지원서 접수", () => {
-  it("메일에서 확인해야 접수되고, 다시 확인해도 한 번만 접수된다", async () => {
+  it("제출하면 바로 접수되고, 메일 확인은 따로 남는다", async () => {
     const id = await publish({ title: "접수 흐름" });
     const app = application({ name: "비밀이름", career: "비밀경력" });
     const input = request(id, { application: app });
     await intake().apply("sample-co", ip(), input);
     const received = () => c.as("exec", async (tx) => (await viewPosting(tx, id)).received);
+    const state = async () =>
+      (
+        await raw<{ status: string; confirmed: boolean }>(
+          sql`select status, email_confirmed_at is not null as confirmed from ats_applications where posting_id = ${id}`,
+        )
+      )[0];
+    expect(await received()).toBe(0);
     mails.length = 0;
-    const sent = await intake().finish("sample-co", input.ticket, app.email, 0);
+    const finish = () => intake().finish("sample-co", input.ticket, app.email, 0);
+    const sent = await finish();
     expect(sent).toMatchObject({ delivered: true, left: 2 });
     expect(mails).toHaveLength(1);
     expect(mails[0].to).toBe(app.email);
     expect(JSON.stringify(mails[0])).not.toMatch(/비밀이름|비밀경력/);
-    expect(await received()).toBe(0);
-    const token = tokenOf(sent.testPath);
+    expect(await received()).toBe(1);
+    expect(await state()).toEqual({ status: "received", confirmed: false });
+    const list = await c.as("exec", (tx) => listPostings(tx));
+    expect(list.postings.find((p) => p.id === id)?.received).toBe(1);
+    // 메일을 다시 받으면 앞 링크는 끊긴다. 응답을 못 받아 다시 불러도 접수는 한 번이다.
+    const again = await finish();
+    expect(again.left).toBe(1);
+    await expect(intake().confirm("sample-co", tokenOf(sent.testPath))).rejects.toThrow(
+      "링크가 만료",
+    );
+    const token = tokenOf(again.testPath);
     const done = { company: expect.any(String), title: "접수 흐름" };
     expect(await intake().confirm("sample-co", token)).toEqual(done);
     expect(await intake().confirm("sample-co", token)).toEqual(done);
+    expect(await state()).toEqual({ status: "received", confirmed: true });
     expect(await received()).toBe(1);
-    const list = await c.as("exec", (tx) => listPostings(tx));
-    expect(list.postings.find((p) => p.id === id)?.received).toBe(1);
-    // 접수한 뒤에는 고치거나 메일을 다시 보낼 수 없다.
-    await expect(intake().apply("sample-co", ip(), input)).rejects.toThrow("이미 접수한");
-    await expect(intake().finish("sample-co", input.ticket, app.email, 0)).rejects.toThrow(
-      "이미 접수한",
-    );
+    await expect(finish()).rejects.toThrow("이메일을 이미 확인");
+    // 접수한 뒤에는 고칠 수 없다.
+    const sealed = () =>
+      raw(sql`select sealed, mails from ats_applications where posting_id = ${id}`);
+    const before = await sealed();
+    const changed = { ...input, application: { ...app, name: "바꾼이름" } };
+    expect(await intake().apply("sample-co", ip(), changed)).toEqual({ received: true, left: 0 });
+    expect(await sealed()).toEqual(before);
     const audits = await raw<{ detail: unknown }>(
       sql`select detail from audit_logs where action = 'ats.application.receive' and detail->>'postingId' = ${id}`,
     );
@@ -278,7 +297,7 @@ describe("지원서 접수", () => {
     expect(() => open(c.tenantId, crypto.randomUUID())).toThrow();
   });
 
-  it("같은 요청이 겹쳐도 지원서는 하나이고, 고쳐 내면 앞 링크는 쓸 수 없다", async () => {
+  it("같은 요청이 겹쳐도 지원서는 하나이고, 내기 전에는 고쳐 낼 수 있다", async () => {
     const id = await publish({ title: "중복 요청" });
     const input = request(id);
     const results = await Promise.allSettled([
@@ -294,14 +313,19 @@ describe("지원서 접수", () => {
       )[0].n;
     expect(await count()).toBe(1);
     const email = input.application.email;
-    const first = tokenOf((await intake().finish("sample-co", input.ticket, email, 0)).testPath);
-    await intake().apply("sample-co", ip(), input);
-    await expect(intake().confirm("sample-co", first)).rejects.toThrow("링크가 만료");
-    const second = tokenOf((await intake().finish("sample-co", input.ticket, email, 0)).testPath);
-    const third = tokenOf((await intake().finish("sample-co", input.ticket, email, 0)).testPath);
-    await expect(intake().finish("sample-co", input.ticket, email, 0)).rejects.toThrow("3번까지");
-    await expect(intake().confirm("sample-co", second)).rejects.toThrow("링크가 만료");
-    await intake().confirm("sample-co", third);
+    const fixed = { ...input, application: { ...input.application, name: "고친이름" } };
+    await intake().apply("sample-co", ip(), fixed);
+    // 내기를 함께 눌러도 접수는 한 번이다.
+    const finish = () => intake().finish("sample-co", input.ticket, email, 0);
+    const both = await Promise.all([finish(), finish()]);
+    expect(both.map((x) => x.left).sort()).toEqual([1, 2]);
+    await finish();
+    await expect(finish()).rejects.toThrow("3번까지");
+    const [saved] = await raw<{ id: string; sealed: Parameters<typeof unseal>[0] }>(
+      sql`select id, sealed from ats_applications where posting_id = ${id}`,
+    );
+    const opened = unseal(saved.sealed, c.tenantId, [saved.id, "application"], atsKeys());
+    expect(JSON.parse(opened.toString()).name).toBe("고친이름");
     expect(await count()).toBe(1);
   });
 
@@ -341,7 +365,7 @@ describe("지원서 접수", () => {
     ).rejects.toThrow("작성 시간이 지났");
   });
 
-  it("마감 전에 낸 지원서는 마감 뒤에도 확인하고, 접수자가 있으면 종료할 수 없다", async () => {
+  it("마감 뒤에도 메일을 확인하고, 접수자가 있으면 종료할 수 없다", async () => {
     const id = await publish({ title: "마감과 종료" });
     const { token } = await submit(id);
     await c.as("hrAll", (tx) => movePosting(tx, id, 2, "close"));
@@ -358,15 +382,25 @@ describe("지원서 접수", () => {
         ),
       ),
     ).toBe("23514");
-    // 확인하지 않은 지원서만 있으면 종료할 수 있고, 그 뒤에는 확인할 수 없다.
+    // 작성 중에 마감돼도 낼 수 있다.
+    const slow = await publish({ title: "올리는 사이 마감" });
+    const late = request(slow);
+    await intake().apply("sample-co", ip(), late);
+    await c.as("hrAll", (tx) => movePosting(tx, slow, 2, "close"));
+    await intake().finish("sample-co", late.ticket, late.application.email, 0);
+    // 응답을 받지 못해 다시 내면 마감된 뒤라도 접수됐다고 알린다.
+    expect(await intake().apply("sample-co", ip(), late)).toEqual({ received: true, left: 2 });
+    await expect(intake().finish("sample-co", late.ticket, "other@example.com", 0)).rejects.toThrow(
+      "이메일과 다릅니다",
+    );
+    // 작성 중인 지원서만 있으면 종료할 수 있고, 그 뒤에는 낼 수 없다.
     const empty = await publish({ title: "접수 없는 종료" });
-    const late = await submit(empty);
+    const draft = request(empty);
+    await intake().apply("sample-co", ip(), draft);
     await c.as("hrAll", (tx) => movePosting(tx, empty, 2, "close"));
     await c.as("hrAll", (tx) => movePosting(tx, empty, 3, "end"));
-    await expect(intake().confirm("sample-co", late.token)).rejects.toThrow("접수가 끝났거나");
-    // 종료한 공고의 지원서에는 확인 메일도 보내지 않는다.
     await expect(
-      intake().finish("sample-co", late.ticket, late.application.email, 0),
+      intake().finish("sample-co", draft.ticket, draft.application.email, 0),
     ).rejects.toThrow("접수가 끝났거나");
   });
 
@@ -384,30 +418,35 @@ describe("지원서 접수", () => {
     await intake().apply("sample-co", ip(), { ...input, version: 3 });
   });
 
-  it("7일이 지나면 확인할 수 없고 첨부까지 지운다", async () => {
+  it("작성 중인 지원서만 하루 뒤 지우고, 접수한 지원서는 메일을 확인하지 않아도 남긴다", async () => {
     const id = await publish({ title: "만료" });
-    const old = await submit(id);
-    const kept = await submit(id);
+    const draft = request(id);
+    await intake().apply("sample-co", ip(), draft);
+    const sent = await submit(id);
     expect(
       await raw(
-        sql`select round(extract(epoch from expires_at - now()) / 86400)::int as days from ats_applications where posting_id = ${id}`,
+        sql`select status, round(extract(epoch from expires_at - now()) / 86400)::int as days from ats_applications where posting_id = ${id} order by status desc`,
       ),
-    ).toEqual([{ days: 7 }, { days: 7 }]);
-    await intake().confirm("sample-co", kept.token);
+    ).toEqual([
+      { status: "unconfirmed", days: 1 },
+      { status: "received", days: 7 },
+    ]);
     await t.db.execute(sql`alter table ats_applications disable trigger ats_applications_check`);
     await t.db.execute(
       sql`update ats_applications set expires_at = now() - interval '1 minute' where posting_id = ${id}`,
     );
     await t.db.execute(sql`alter table ats_applications enable trigger ats_applications_check`);
-    await expect(intake().confirm("sample-co", old.token)).rejects.toThrow("링크가 만료");
     await expect(
-      intake().finish("sample-co", old.ticket, old.application.email, 0),
+      intake().finish("sample-co", draft.ticket, draft.application.email, 0),
     ).rejects.toThrow("작성 시간이 지났");
     expect(await purgeUnconfirmedApplications(t.db)).toBe(1);
     expect(await raw(sql`select status from ats_applications where posting_id = ${id}`)).toEqual([
       { status: "received" },
     ]);
-    await intake().confirm("sample-co", kept.token);
+    // 링크는 만료되지만 메일을 다시 받으면 확인할 수 있다.
+    await expect(intake().confirm("sample-co", sent.token)).rejects.toThrow("링크가 만료");
+    const { testPath } = await intake().finish("sample-co", sent.ticket, sent.application.email, 0);
+    await intake().confirm("sample-co", tokenOf(testPath));
   });
 
   it("접속 주소와 이메일마다 횟수를 제한하고 원문은 남기지 않는다", async () => {
@@ -450,7 +489,7 @@ describe("지원서 접수", () => {
     await set(before);
   });
 
-  it("메일을 보내지 못하면 알리고, 세 번을 다 쓰면 새 지원서로 내게 한다", async () => {
+  it("메일을 보내지 못해도 접수하고 알리며, 메일은 세 번까지 보낸다", async () => {
     const id = await publish({ title: "메일 실패" });
     const input = request(id);
     await intake().apply("sample-co", ip(), input);
@@ -467,7 +506,9 @@ describe("지원서 접수", () => {
     }
     await expect(
       broken.finish("sample-co", input.ticket, input.application.email, 0),
-    ).rejects.toMatchObject({ code: "GONE" });
+    ).rejects.toThrow("3번까지");
+    expect((await c.as("hrAll", (tx) => viewPosting(tx, id))).received).toBe(1);
+    // 고쳐서 다시 내면 새 지원서가 된다.
     await intake().apply("sample-co", ip(), { ...input, ticket: ticket() });
   });
 
@@ -601,7 +642,7 @@ describe("첨부", () => {
     expect(together).toHaveLength(4);
   }, 180_000);
 
-  it("접속 주소마다 1시간 40개, 회사마다 확인 전 300개까지 받는다", async () => {
+  it("접속 주소마다 1시간 40개, 회사마다 작성 중 300개까지 받는다", async () => {
     const id = await publish({ title: "첨부 한도" });
     const input = request(id);
     await intake().apply("sample-co", ip(), input);
@@ -653,18 +694,39 @@ describe("첨부", () => {
 });
 
 describe("DB 권한", () => {
-  it("로그인한 사용자는 누구도 지원서를 읽거나 쓰지 못한다", async () => {
+  it("로그인한 사용자는 접수를 마치지 않은 지원서를 읽지 못하고, 접수 처리를 대신할 수 없다", async () => {
     const id = await publish({ title: "권한" });
-    await submit(id);
+    const input = request(id);
+    await intake().apply("sample-co", ip(), input);
+    const bytes = await syntheticPdf(1);
+    await intake().attach("sample-co", "rights", input.ticket, 1, async () => ({
+      name: "a.pdf",
+      bytes,
+    }));
+    // 누구의 눈도 거치지 않고 얻은 번호로 묻는다.
+    const [{ id: hidden }] = await raw<{ id: string }>(
+      sql`select id from ats_applications where posting_id = ${id}`,
+    );
+    const mine = {
+      ats_applications: sql`id = ${hidden}`,
+      ats_application_files: sql`application_id = ${hidden}`,
+      ats_application_pages: sql`application_id = ${hidden}`,
+    };
+    for (const [table, where] of Object.entries(mine)) {
+      expect(await raw(sql`select 1 from ${sql.identifier(table)} where ${where}`)).toHaveLength(1);
+    }
     for (const user of ["hrAll", "exec", "admin", "a1"] as const) {
-      for (const table of ["ats_applications", "ats_application_files", "ats_application_pages"]) {
+      // HR은 접수한 지원서만 읽는다(2-3c, applicants.test.ts에서 따로 확인).
+      for (const [table, where] of Object.entries(mine)) {
         const rows = await c.as(user, (tx) =>
-          tx.execute(sql`select 1 from ${sql.identifier(table)}`),
+          tx.execute(sql`select 1 from ${sql.identifier(table)} where ${where}`),
         );
         expect(rows.rows).toHaveLength(0);
       }
       const changed = await c.as(user, (tx) =>
-        tx.execute(sql`update ats_applications set mails = 0 returning id`),
+        tx.execute(
+          sql`update ats_applications set mails = 0 where posting_id = ${id} returning id`,
+        ),
       );
       expect(changed.rows).toHaveLength(0);
       expect(await code(c.as(user, (tx) => tx.execute(sql`delete from ats_applications`)))).toBe(
@@ -684,15 +746,14 @@ describe("DB 권한", () => {
     }
     // 인원수도 공고를 볼 수 있는 사람만 본다.
     const counts = (user: "a1" | "admin") =>
-      c.as(user, (tx) => tx.execute(sql`select * from app_ats_received_counts()`));
+      c.as(user, (tx) => tx.execute(sql`select * from app_ats_applicant_counts()`));
     expect((await counts("a1")).rows).toHaveLength(0);
     expect((await counts("admin")).rows).toHaveLength(0);
   });
 
   it("다른 회사의 접수 처리로는 보이지 않고, 접수한 내용은 바꿀 수 없다", async () => {
     const id = await publish({ title: "격리" });
-    const { token } = await submit(id);
-    await intake().confirm("sample-co", token);
+    await submit(id);
     const system = <T>(tenant: string, fn: (tx: Tx) => Promise<T>) =>
       withContext(t.db, tenant, { kind: "system" }, fn, { today: TODAY });
     const seen = (tenant: string) =>
@@ -704,10 +765,30 @@ describe("DB 권한", () => {
     for (const change of [
       sql`update ats_applications set mails = 0 where posting_id = ${id}`,
       sql`update ats_applications set status = 'unconfirmed' where posting_id = ${id}`,
+      sql`update ats_applications set email_key = repeat('a', 64), email_confirmed_at = now() where posting_id = ${id}`,
+      sql`update ats_applications set expires_at = now() + interval '1 year' where posting_id = ${id}`,
       sql`insert into ats_application_files (application_id, file_no, sealed, page_count)
         select id, 1, '{}'::jsonb, 1 from ats_applications where posting_id = ${id}`,
     ]) {
       expect(await code(system(c.tenantId, (tx) => tx.execute(change)))).toBe("23514");
     }
+    // 메일을 다시 보내는 변경에 다른 내용을 섞을 수 없다.
+    for (const extra of [
+      sql`sealed = '{}'::jsonb`,
+      sql`email_key = repeat('a', 64)`,
+      sql`email_confirmed_at = now()`,
+    ]) {
+      const mixed = sql`update ats_applications set mails = mails + 1, link_hash = repeat('c', 64), ${extra} where posting_id = ${id}`;
+      expect(await code(system(c.tenantId, (tx) => tx.execute(mixed)))).toBe("23514");
+    }
+    // 접수한 때는 접수 처리도 고칠 권한이 없다.
+    const time = sql`update ats_applications set received_at = now() - interval '1 year' where posting_id = ${id}`;
+    expect(await code(system(c.tenantId, (tx) => tx.execute(time)))).toBe("42501");
+    // 이메일 확인은 접수 처리만 남기고, 한 번 남기면 되돌리지 못한다.
+    const confirmed = (value: ReturnType<typeof sql>) =>
+      sql`update ats_applications set email_confirmed_at = ${value} where posting_id = ${id}`;
+    expect(await code(c.as("hrAll", (tx) => tx.execute(confirmed(sql`now()`))))).toBe("42501");
+    expect(await code(system(c.tenantId, (tx) => tx.execute(confirmed(sql`now()`))))).toBe("성공");
+    expect(await code(system(c.tenantId, (tx) => tx.execute(confirmed(sql`null`))))).toBe("23514");
   });
 });

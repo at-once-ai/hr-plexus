@@ -449,6 +449,13 @@
       "when": 1799000700000,
       "tag": "0063_ats_applications",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1799000800000,
+      "tag": "0064_ats_applicants",
+      "breakpoints": true
     }
   ]
 }

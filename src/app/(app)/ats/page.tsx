@@ -76,7 +76,26 @@ export default async function PostingsPage({
                         </div>
                       ) : null}
                     </td>
-                    <td className="nowrap">{p.status === "draft" ? "-" : `${p.received}명`}</td>
+                    <td className="nowrap">
+                      {p.status === "draft" ? (
+                        "-"
+                      ) : p.canReview && p.received > 0 ? (
+                        <Link
+                          href={`/ats/${p.id}/applicants`}
+                          prefetch={false}
+                          aria-label={`${p.title} 지원자 ${p.received}명 보기`}
+                        >
+                          {p.received}명
+                        </Link>
+                      ) : (
+                        `${p.received}명`
+                      )}
+                      {p.unread > 0 ? (
+                        <div>
+                          <span className="badge info">읽지 않음 {p.unread}</span>
+                        </div>
+                      ) : null}
+                    </td>
                   </tr>
                 ))}
               </tbody>

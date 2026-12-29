@@ -29,7 +29,7 @@ import {
 import { atsPostingRevisions, atsPostings, atsSettings } from "./schema";
 import { blockedQuestion, checkWording, INVISIBLE } from "./wording";
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_LIST = 300;
 
 export class AtsError extends Error {
@@ -74,7 +74,7 @@ export async function atsAccess(tx: Tx) {
   };
 }
 
-async function requireRead(tx: Tx) {
+export async function requireRead(tx: Tx) {
   await requireSubscribed(tx, "ats");
   const access = await atsAccess(tx);
   if (!access.canRead) {
@@ -372,7 +372,7 @@ export async function movePosting(
     // 작성한 뒤 조직이 없어졌을 수 있다.
     await checkPlacement(tx, row, today);
   }
-  if (step === "end" && (await receivedCounts(tx)).has(id)) {
+  if (step === "end" && (await applicantCounts(tx))(id).received > 0) {
     throw hasApplicants();
   }
   const { retentionDays } = await change(tx, row, { status: to }).catch((error) => {
@@ -414,12 +414,20 @@ export async function deleteDraft(tx: Tx, id: string, version: number) {
 
 // ---- 조회 ----
 
-// 접수를 마친 인원수. 볼 수 있는 공고만 센다. 지원서 내용은 여기서 읽을 수 없다(B10).
-async function receivedCounts(tx: Tx) {
-  const { rows } = await tx.execute<{ posting_id: string; received: number }>(
-    sql`select posting_id, received from public.app_ats_received_counts()`,
+// 접수, 읽지 않음 인원수. 볼 수 있는 공고만 센다(G3).
+async function applicantCounts(tx: Tx) {
+  const { rows } = await tx.execute<{
+    posting_id: string;
+    received: number;
+    unread: number;
+  }>(sql`select posting_id, received, unread from public.app_ats_applicant_counts()`);
+  const found = new Map(
+    rows.map(({ posting_id, received, unread }) => [
+      posting_id,
+      { received: Number(received), unread: Number(unread) },
+    ]),
   );
-  return new Map(rows.map((r) => [r.posting_id, Number(r.received)]));
+  return (id: string) => found.get(id) ?? { received: 0, unread: 0 };
 }
 
 const jobNames = async (tx: Tx) =>
@@ -439,7 +447,7 @@ export async function listPostings(tx: Tx) {
   const access = await requireRead(tx);
   const orgs = await loadOrgNames(tx);
   const jobs = new Map((await jobNames(tx)).map((j) => [j.id, j.name]));
-  const received = await receivedCounts(tx);
+  const counts = await applicantCounts(tx);
   const found = await tx
     .select()
     .from(atsPostings)
@@ -457,7 +465,8 @@ export async function listPostings(tx: Tx) {
     jobName: p.jobCodeId ? (jobs.get(p.jobCodeId) ?? null) : null,
     headcount: p.headcount,
     closesOn: p.closesOn,
-    received: received.get(p.id) ?? 0,
+    ...counts(p.id),
+    canReview: access.writes(p.orgId),
     // 접수 마감일이 지났는데 아직 마감하지 않은 공고
     overdue: p.status === "published" && p.closesOn !== null && p.closesOn < access.today,
   }));
@@ -606,7 +615,7 @@ export async function viewPosting(tx: Tx, id: string) {
     // 게시 전에는 지금 설정값을 미리 보여 준다.
     retentionDays: row.retentionDays ?? (await readRetention(tx)).days,
     overdue: row.status === "published" && row.closesOn !== null && row.closesOn < access.today,
-    received: (await receivedCounts(tx)).get(id) ?? 0,
+    ...(await applicantCounts(tx))(id),
     career: await readCareer(tx),
     missing: missingForPublish(content),
     wording: postingWording(content),

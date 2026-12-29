@@ -32,7 +32,7 @@ export async function POST(
     if (!application || typeof application !== "object" || Array.isArray(application)) {
       throw inputError("지원서 내용을 확인해 주세요.");
     }
-    await intake.apply(input.slug, clientKey(request.headers), {
+    const saved = await intake.apply(input.slug, clientKey(request.headers), {
       postingId,
       version,
       ticket,
@@ -41,7 +41,7 @@ export async function POST(
       // 항목마다 형식과 길이는 서비스가 확인한다.
       application: application as ApplicationInput,
     });
-    return reply();
+    return reply(saved);
   } catch (error) {
     return failed(error, operation);
   }

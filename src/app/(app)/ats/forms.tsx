@@ -21,10 +21,10 @@ import {
 } from "./actions";
 
 const INIT: AtsState = {};
-const useAtsForm = (action: (prev: AtsState, data: FormData) => Promise<AtsState>) =>
+export const useAtsForm = (action: (prev: AtsState, data: FormData) => Promise<AtsState>) =>
   useFormAction(action, INIT, (s) => Boolean(s.message), { reset: false });
 
-function Result({ state }: { state: AtsState }) {
+export function Result({ state }: { state: AtsState }) {
   if (state.error) {
     return (
       <p className="alert danger" role="alert">

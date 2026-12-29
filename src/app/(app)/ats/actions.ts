@@ -6,6 +6,7 @@ import { getDb, type Tx } from "@/db/client";
 import {
   createPosting,
   deleteDraft,
+  moveApplicants,
   movePosting,
   type PostingInput,
   setCareer,
@@ -140,4 +141,24 @@ export async function careerAction(_prev: AtsState, data: FormData): Promise<Ats
   return {
     message: open ? "채용 페이지를 열었습니다." : "저장했습니다. 채용 페이지는 닫혀 있습니다.",
   };
+}
+
+export async function moveApplicantsAction(_prev: AtsState, data: FormData): Promise<AtsState> {
+  // 고른 지원자는 "지원서:단계 버전"으로 온다.
+  const targets = data.getAll("applicant").map((value) => {
+    const [id, version] = String(value).split(":");
+    return { id, version: whole(version ?? "") };
+  });
+  const result = await run((tx) =>
+    moveApplicants(
+      tx,
+      trimmed(data, "postingId"),
+      targets,
+      trimmed(data, "stage"),
+      text(data, "reason"),
+    ),
+  );
+  if (result.error !== undefined) return { error: result.error };
+  revalidatePath("/ats", "layout");
+  return { message: `${result.value}명의 단계를 옮겼습니다. 지원자에게는 알리지 않았습니다.` };
 }
