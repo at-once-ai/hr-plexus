@@ -16,6 +16,17 @@ export {
   UUID,
 } from "./fields";
 export {
+  cancelHeadcountPlan,
+  createHeadcountPlan,
+  type HeadcountOrgRow,
+  type HeadcountPlanRow,
+  type HeadcountVacancy,
+  headcountAccess,
+  headcountOverview,
+  headcountVacancies,
+  updateHeadcountPlan,
+} from "./headcount-service";
+export {
   COMPETENCY_CATEGORY_LABELS,
   type CompetencyCategory,
   JD_INTERVIEW_QUESTIONNAIRE,

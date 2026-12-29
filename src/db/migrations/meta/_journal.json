@@ -421,6 +421,13 @@
       "when": 1798914000000,
       "tag": "0059_hris_jobs_competencies",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1799000400000,
+      "tag": "0060_hris_headcount_plans",
+      "breakpoints": true
     }
   ]
 }

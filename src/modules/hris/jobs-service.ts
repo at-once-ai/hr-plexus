@@ -32,7 +32,7 @@ function hasControlChar(value: string, allowMultiline = false): boolean {
   return false;
 }
 
-function assertCleanText(
+export function assertCleanText(
   value: string,
   label: string,
   min: number,
@@ -65,12 +65,12 @@ function normalizeBullets(items: string[] | undefined, label: string): string[] 
   return cleaned;
 }
 
-function parsePgErrorCode(error: unknown): string | undefined {
+export function parsePgErrorCode(error: unknown): string | undefined {
   const err = error as { code?: string; cause?: { code?: string } } | null;
   return err?.code ?? err?.cause?.code;
 }
 
-async function requireHrisSubscription(tx: Tx) {
+export async function requireHrisSubscription(tx: Tx) {
   const res = await tx.execute<{ ok: boolean }>(
     sql`select public.app_module_subscribed('hris', public.app_today()) as ok`,
   );
