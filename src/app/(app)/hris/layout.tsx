@@ -15,6 +15,7 @@ export default function HrisLayout({ children }: { children: ReactNode }) {
           { href: "/hris/me", label: "내 카드" },
           { href: "/hris/requests", label: "변경 요청" },
           { href: "/hris/certificates", label: "증명서" },
+          { href: "/hris/jobs", label: "직무 · 역량" },
         ]}
       />
       {children}
