@@ -414,21 +414,20 @@ export async function deleteDraft(tx: Tx, id: string, version: number) {
 
 // ---- 조회 ----
 
-// 접수, 읽지 않음, 메일 확인 대기 인원수. 볼 수 있는 공고만 센다(G3, G4).
+// 접수, 읽지 않음 인원수. 볼 수 있는 공고만 센다(G3).
 async function applicantCounts(tx: Tx) {
   const { rows } = await tx.execute<{
     posting_id: string;
     received: number;
     unread: number;
-    waiting: number;
-  }>(sql`select posting_id, received, unread, waiting from public.app_ats_applicant_counts()`);
+  }>(sql`select posting_id, received, unread from public.app_ats_applicant_counts()`);
   const found = new Map(
-    rows.map(({ posting_id, received, unread, waiting }) => [
+    rows.map(({ posting_id, received, unread }) => [
       posting_id,
-      { received: Number(received), unread: Number(unread), waiting: Number(waiting) },
+      { received: Number(received), unread: Number(unread) },
     ]),
   );
-  return (id: string) => found.get(id) ?? { received: 0, unread: 0, waiting: 0 };
+  return (id: string) => found.get(id) ?? { received: 0, unread: 0 };
 }
 
 const jobNames = async (tx: Tx) =>

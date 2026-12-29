@@ -49,10 +49,19 @@ export default async function ApplicantPage({
             </ul>
           </div>
         ) : null}
+        {a.emailConfirmed ? null : (
+          <p className="field-help">
+            지원자가 메일에서 이메일 확인을 아직 하지 않았습니다. 접수는 정상이지만 주소가 틀렸을 수
+            있으니 중요한 연락은 전화로도 해 주세요.
+          </p>
+        )}
         <dl className="workspace-facts">
           <div>
             <dt>이메일</dt>
-            <dd>{a.answers.email}</dd>
+            <dd>
+              {a.answers.email}{" "}
+              {a.emailConfirmed ? null : <span className="badge warning">이메일 미확인</span>}
+            </dd>
           </div>
           <div>
             <dt>휴대폰</dt>

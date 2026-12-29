@@ -115,7 +115,7 @@ export const FILES = { max: 3, mb: 10, pages: 30 } as const;
 export const LINK_DAYS = 7;
 export const MAX_MAILS = 3;
 // 안내 문구를 바꾸면 버전도 바꾼다. 지원서에 어떤 문구에 동의했는지 남는다.
-export const NOTICE_VERSION = "2026-12-29";
+export const NOTICE_VERSION = "2026-12-29-2";
 
 // ---- 지원자(2-3c) ----
 

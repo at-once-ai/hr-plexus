@@ -1,4 +1,6 @@
--- 2-3c-1 지원자 목록·지원서 보기·단계 이동(PRD 5.2, v1.30.103 G1~G12).
+-- 2-3c-1 지원자 목록·지원서 보기·단계 이동(PRD 5.2, v1.30.105 G1~G12, B3~B5).
+-- 제출하면 바로 접수한다. status의 'unconfirmed'는 이제 제출을 마치지 못한 작성 중 지원서를 뜻하고,
+-- 메일 확인은 email_confirmed_at에 따로 남긴다. expires_at은 작성 중에는 지울 때, 접수 뒤에는 확인 링크가 끝나는 때다.
 -- 접수한 지원서는 그 공고의 조직을 맡은 HR만 읽는다. 단계는 이력을 넣을 때만 바뀌어 둘이 어긋나지 않는다.
 ALTER TABLE ats_applications
   ADD COLUMN stage text NOT NULL DEFAULT 'new'
@@ -6,6 +8,9 @@ ALTER TABLE ats_applications
   ADD COLUMN stage_version integer NOT NULL DEFAULT 0 CHECK (stage_version >= 0),
   ADD COLUMN first_viewed_at timestamptz,
   ADD COLUMN decided_at timestamptz,
+  ADD COLUMN email_confirmed_at timestamptz,
+  ALTER COLUMN expires_at SET DEFAULT now() + interval '1 day',
+  ADD CONSTRAINT ats_applications_email_confirmed CHECK (email_confirmed_at IS NULL OR status = 'received'),
   ADD CONSTRAINT ats_applications_decided CHECK ((stage IN ('passed', 'rejected')) = (decided_at IS NOT NULL)),
   ADD CONSTRAINT ats_applications_stage_received CHECK (status = 'received' OR (stage = 'new' AND first_viewed_at IS NULL));
 --> statement-breakpoint
@@ -35,17 +40,16 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
     ELSE ARRAY[]::uuid[] END
 $$;
 --> statement-breakpoint
--- 공고마다 접수, 읽지 않음, 메일 확인 대기 인원수(G3, G4). 경영진도 인원수는 본다.
+-- 공고마다 접수, 읽지 않음 인원수(G3). 경영진도 인원수는 본다.
 DROP FUNCTION app_ats_received_counts();
 --> statement-breakpoint
-CREATE FUNCTION app_ats_applicant_counts() RETURNS TABLE (posting_id uuid, received integer, unread integer, waiting integer)
+CREATE FUNCTION app_ats_applicant_counts() RETURNS TABLE (posting_id uuid, received integer, unread integer)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT p.id,
-    (count(*) FILTER (WHERE a.status = 'received'))::integer,
-    (count(*) FILTER (WHERE a.status = 'received' AND a.first_viewed_at IS NULL))::integer,
-    (count(*) FILTER (WHERE a.status = 'unconfirmed' AND a.link_hash IS NOT NULL AND a.expires_at > now()))::integer
+    count(*)::integer,
+    (count(*) FILTER (WHERE a.first_viewed_at IS NULL))::integer
   FROM public.ats_postings p
-  JOIN public.ats_applications a ON a.tenant_id = p.tenant_id AND a.posting_id = p.id
+  JOIN public.ats_applications a ON a.tenant_id = p.tenant_id AND a.posting_id = p.id AND a.status = 'received'
   WHERE p.tenant_id = public.app_tenant_id() AND public.app_ats_actor()
     AND (public.app_has_role('executive') OR public.app_ats_write_orgs() IS NULL
       OR p.org_id = ANY (public.app_ats_write_orgs()))
@@ -60,12 +64,13 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_
     AND first_viewed_at IS NULL AND posting_id = ANY (public.app_ats_review_postings())
 $$;
 --> statement-breakpoint
--- 접수 처리는 접수 전 내용만, HR은 단계와 읽은 때만 바꾼다.
+-- 접수 처리는 접수 전 내용과 확인 메일만, HR은 단계와 읽은 때만 바꾼다.
 CREATE OR REPLACE FUNCTION check_ats_application() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   p public.ats_postings;
   v_review text[] := ARRAY['stage', 'stage_version', 'first_viewed_at', 'decided_at'];
+  v_mail text[] := ARRAY['link_hash', 'mails', 'expires_at'];
 BEGIN
   IF NEW.tenant_id IS DISTINCT FROM public.app_tenant_id() THEN
     RAISE EXCEPTION '지원서를 처리할 권한이 없습니다.' USING ERRCODE = '42501';
@@ -78,27 +83,40 @@ BEGIN
     END IF;
     RETURN NEW;
   END IF;
+  IF TG_OP = 'UPDATE' AND OLD.status = 'received' THEN
+    -- 접수한 뒤에는 링크가 유효할 때 이메일을 확인하거나, 확인 전에 메일을 다시 보내는 것만 된다(B4).
+    IF OLD.email_confirmed_at IS NOT NULL
+      OR NOT (
+        (NEW.email_confirmed_at IS NOT NULL AND OLD.link_hash IS NOT NULL AND OLD.expires_at >= clock_timestamp()
+          AND to_jsonb(NEW) - 'email_confirmed_at' = to_jsonb(OLD) - 'email_confirmed_at')
+        OR (NEW.email_confirmed_at IS NULL AND NEW.link_hash IS NOT NULL AND NEW.mails = OLD.mails + 1
+          AND to_jsonb(NEW) - v_mail = to_jsonb(OLD) - v_mail)) THEN
+      RAISE EXCEPTION '접수한 지원서는 바꿀 수 없습니다.' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+  END IF;
   IF TG_OP = 'UPDATE' THEN
-    IF OLD.status <> 'unconfirmed' OR OLD.expires_at < clock_timestamp()
+    IF OLD.expires_at < clock_timestamp()
       OR (NEW.id, NEW.tenant_id, NEW.posting_id, NEW.ticket_hash, NEW.created_at)
         IS DISTINCT FROM (OLD.id, OLD.tenant_id, OLD.posting_id, OLD.ticket_hash, OLD.created_at) THEN
-      RAISE EXCEPTION '접수했거나 시간이 지난 지원서는 바꿀 수 없습니다.' USING ERRCODE = '23514';
+      RAISE EXCEPTION '시간이 지난 지원서는 바꿀 수 없습니다.' USING ERRCODE = '23514';
     END IF;
   ELSIF NEW.status <> 'unconfirmed' THEN
-    RAISE EXCEPTION '지원서는 확인 전 상태로만 만들 수 있습니다.' USING ERRCODE = '23514';
+    RAISE EXCEPTION '지원서는 작성 중 상태로만 만들 수 있습니다.' USING ERRCODE = '23514';
   END IF;
-  IF NEW.stage <> 'new' OR NEW.stage_version <> 0 OR NEW.first_viewed_at IS NOT NULL THEN
-    RAISE EXCEPTION '접수 처리에서는 단계를 바꿀 수 없습니다.' USING ERRCODE = '23514';
+  IF NEW.stage <> 'new' OR NEW.stage_version <> 0 OR NEW.first_viewed_at IS NOT NULL
+    OR NEW.email_confirmed_at IS NOT NULL THEN
+    RAISE EXCEPTION '접수하면서 단계나 이메일 확인을 정할 수 없습니다.' USING ERRCODE = '23514';
   END IF;
   -- 공고가 같은 때 마감되거나 종료되지 않게 잡아 둔다.
   SELECT * INTO p FROM public.ats_postings x
     WHERE x.tenant_id = NEW.tenant_id AND x.id = NEW.posting_id FOR SHARE;
   IF NOT FOUND THEN RAISE EXCEPTION '공고가 없습니다.' USING ERRCODE = '23514'; END IF;
   IF NEW.status = 'received' THEN
-    -- 마감 전에 낸 지원서는 마감 뒤에도 링크가 유효한 동안 확인할 수 있다(B4).
-    IF p.status NOT IN ('published', 'closed') OR OLD.link_hash IS NULL
-      OR (NEW.sealed, NEW.email_key, NEW.phone_key, NEW.posting_version, NEW.link_hash)
-        IS DISTINCT FROM (OLD.sealed, OLD.email_key, OLD.phone_key, OLD.posting_version, OLD.link_hash) THEN
+    -- 마감 직전에 쓰기 시작한 지원서는 첨부를 올리는 사이 마감돼도 낼 수 있다.
+    IF p.status NOT IN ('published', 'closed') OR NEW.link_hash IS NULL
+      OR (NEW.sealed, NEW.email_key, NEW.phone_key, NEW.posting_version)
+        IS DISTINCT FROM (OLD.sealed, OLD.email_key, OLD.phone_key, OLD.posting_version) THEN
       RAISE EXCEPTION '지금은 접수를 마칠 수 없습니다.' USING ERRCODE = '23514';
     END IF;
     NEW.received_at := now();
@@ -175,6 +193,8 @@ CREATE POLICY actor_required ON ats_application_pages AS RESTRICTIVE TO app_user
   USING ((SELECT public.app_ats_intake())
     OR EXISTS (SELECT 1 FROM public.ats_applications a WHERE a.id = application_id AND a.status = 'received'))
   WITH CHECK ((SELECT public.app_ats_intake()));
+--> statement-breakpoint
+GRANT UPDATE (email_confirmed_at) ON ats_applications TO app_user;
 --> statement-breakpoint
 REVOKE ALL ON ats_application_events FROM PUBLIC, app_user;
 --> statement-breakpoint

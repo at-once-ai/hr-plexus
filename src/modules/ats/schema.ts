@@ -86,6 +86,7 @@ export const atsApplications = pgTable("ats_applications", {
   tenantId: tenantId(),
   postingId: uuid("posting_id").notNull(),
   postingVersion: integer("posting_version").notNull(),
+  // unconfirmed: 제출을 마치지 못한 작성 중 지원서
   status: text("status").$type<"unconfirmed" | "received">().notNull().default("unconfirmed"),
   sealed: jsonb("sealed").$type<Envelope>().notNull(),
   emailKey: text("email_key").notNull(),
@@ -96,12 +97,13 @@ export const atsApplications = pgTable("ats_applications", {
   linkHash: text("link_hash"),
   mails: integer("mails").notNull().default(0),
   uploads: integer("uploads").notNull().default(0),
-  expiresAt: at("expires_at").notNull().default(sql`now() + interval '7 days'`),
+  expiresAt: at("expires_at").notNull().default(sql`now() + interval '1 day'`),
   receivedAt: at("received_at"),
   stage: text("stage").$type<Stage>().notNull().default("new"),
   stageVersion: integer("stage_version").notNull().default(0),
   firstViewedAt: at("first_viewed_at"),
   decidedAt: at("decided_at"),
+  emailConfirmedAt: at("email_confirmed_at"),
   createdAt: at("created_at").notNull().defaultNow(),
 });
 

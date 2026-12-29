@@ -148,12 +148,8 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
       answers: [],
     },
   });
-  const link = async (n: number) => {
-    const request = entry(n);
-    await intake.apply(slug, `192.0.2.${n}`, request);
-    const sent = await intake.finish(slug, request.ticket, request.application.email, 0);
-    return String(sent.testPath).split("#token=")[1];
-  };
+  const submit = (one: ReturnType<typeof entry>) =>
+    intake.finish(slug, one.ticket, one.application.email, 0);
   const received = async () => (await c.as("exec", (tx) => viewPosting(tx, open))).received;
 
   // 같은 표로 동시에 다섯 번 내도 지원서는 하나다.
@@ -166,8 +162,15 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
   );
   assert.equal((rows.rows[0] as { n: number }).n, 1);
 
-  const twice = await link(2);
-  const confirmed = await Promise.all(Array.from({ length: 5 }, () => intake.confirm(slug, twice)));
+  // 내기를 동시에 다섯 번 눌러도 접수는 하나이고 메일은 세 번까지다. 확인이 겹쳐도 한 번만 남는다.
+  const twice = entry(2);
+  await intake.apply(slug, "192.0.2.2", twice);
+  const pressed = await Promise.allSettled(Array.from({ length: 5 }, () => submit(twice)));
+  const sent = pressed.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+  assert.deepEqual(sent.map((r) => r.left).sort(), [0, 1, 2]);
+  assert.equal(await received(), 1);
+  const link = String(sent.find((r) => r.left === 0)?.testPath).split("#token=")[1];
+  const confirmed = await Promise.all(Array.from({ length: 5 }, () => intake.confirm(slug, link)));
   assert.equal(confirmed.length, 5);
   assert.equal(await received(), 1);
   const audits = await db.execute(
@@ -175,13 +178,11 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
   );
   assert.equal((audits.rows[0] as { n: number }).n, 1);
 
-  // 종료가 먼저 끝나면 기다리던 확인은 접수되지 않는다.
+  // 종료가 먼저 끝나면 기다리던 제출은 접수되지 않는다.
   const { id: ending } = await c.as("hrAll", (tx) => createPosting(tx, input));
   await c.as("hrAll", (tx) => movePosting(tx, ending, 1, "publish", 60));
   const late = { ...entry(3), postingId: ending };
   await intake.apply(slug, "192.0.2.3", late);
-  const lateSent = await intake.finish(slug, late.ticket, late.application.email, 0);
-  const lateLink = String(lateSent.testPath).split("#token=")[1];
   await c.as("hrAll", (tx) => movePosting(tx, ending, 2, "close"));
   const race = await blockedRace(
     (ready, gate) =>
@@ -198,7 +199,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
         async (tx) => {
           await mark(tx);
           await tx.execute(
-            sql`update ats_applications set status = 'received' where posting_id = ${ending}`,
+            sql`update ats_applications set status = 'received', link_hash = repeat('a', 64) where posting_id = ${ending}`,
           );
         },
         { today: TODAY },
@@ -206,31 +207,29 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
   );
   assert.equal(race[0].status, "fulfilled");
   assert.equal(race[1].status, "rejected");
-  await assert.rejects(intake.confirm(slug, lateLink), /접수가 끝났거나/);
+  await assert.rejects(submit(late), /접수가 끝났거나/);
 
-  // 실제 확인 요청과 종료를 함께 보내도 하나만 되고, 진 쪽은 알아볼 수 있는 안내를 받는다.
+  // 실제 제출과 종료를 함께 보내도 하나만 되고, 진 쪽은 알아볼 수 있는 안내를 받는다.
   for (let n = 5; n < 9; n++) {
     const { id: both } = await c.as("hrAll", (tx) => createPosting(tx, input));
     await c.as("hrAll", (tx) => movePosting(tx, both, 1, "publish", 60));
     const one = { ...entry(n), postingId: both };
     await intake.apply(slug, `192.0.2.${n}`, one);
-    const mail = await intake.finish(slug, one.ticket, one.application.email, 0);
     await c.as("hrAll", (tx) => movePosting(tx, both, 2, "close"));
-    const [confirmed, ended] = await Promise.allSettled([
-      intake.confirm(slug, String(mail.testPath).split("#token=")[1]),
+    const [submitted, ended] = await Promise.allSettled([
+      submit(one),
       c.as("hrAll", (tx) => movePosting(tx, both, 3, "end")),
     ]);
-    assert.notEqual(confirmed.status, ended.status);
-    const lost = [confirmed, ended].find((r) => r.status === "rejected") as PromiseRejectedResult;
+    assert.notEqual(submitted.status, ended.status);
+    const lost = [submitted, ended].find((r) => r.status === "rejected") as PromiseRejectedResult;
     assert.match(String(lost.reason), /접수가 끝났거나|종료할 수 없습니다/);
   }
 
-  // 확인이 먼저 끝나면 기다리던 종료는 막힌다.
+  // 제출이 먼저 끝나면 기다리던 종료는 막힌다.
   const { id: kept } = await c.as("hrAll", (tx) => createPosting(tx, input));
   await c.as("hrAll", (tx) => movePosting(tx, kept, 1, "publish", 60));
   const early = { ...entry(4), postingId: kept };
   await intake.apply(slug, "192.0.2.4", early);
-  await intake.finish(slug, early.ticket, early.application.email, 0);
   await c.as("hrAll", (tx) => movePosting(tx, kept, 2, "close"));
   const reverse = await blockedRace(
     (ready, gate) =>
@@ -240,7 +239,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
         { kind: "system" },
         async (tx) => {
           await tx.execute(
-            sql`update ats_applications set status = 'received' where posting_id = ${kept}`,
+            sql`update ats_applications set status = 'received', link_hash = repeat('b', 64) where posting_id = ${kept}`,
           );
           ready();
           await gate;
@@ -263,8 +262,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
   for (let n = 20; n < 26; n++) {
     const one = { ...entry(n), postingId: busy };
     await intake.apply(slug, `192.0.2.${n}`, one);
-    const mail = await intake.finish(slug, one.ticket, one.application.email, 0);
-    await intake.confirm(slug, String(mail.testPath).split("#token=")[1]);
+    await submit(one);
   }
   const stagesNow = async () =>
     (
@@ -318,6 +316,6 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
     );
   }
   console.log(
-    "채용 공고 실제 잠금 경합4종(게시·삭제·마감·보관 기간)·접수 경합4종(중복 제출·중복 확인·종료 선후)·지원자 단계 동시 이동·보관 역할 최소 권한 통과",
+    "채용 공고 실제 잠금 경합4종(게시·삭제·마감·보관 기간)·접수 경합4종(중복 저장·중복 제출과 확인·종료 선후)·지원자 단계 동시 이동·보관 역할 최소 권한 통과",
   );
 }

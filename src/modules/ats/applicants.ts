@@ -91,6 +91,7 @@ export async function listApplicants(
       version: atsApplications.stageVersion,
       receivedAt: atsApplications.receivedAt,
       viewedAt: atsApplications.firstViewedAt,
+      emailConfirmed: sql<boolean>`email_confirmed_at is not null`,
       duplicated,
       files: sql<number>`(select count(*)::int from ats_application_files f where f.application_id = ats_applications.id)`,
     })
@@ -190,6 +191,7 @@ export async function viewApplicant(tx: Tx, given: string) {
     answers,
     stage: row.stage,
     version: row.stageVersion,
+    emailConfirmed: row.emailConfirmedAt !== null,
     receivedAt: row.receivedAt,
     decidedAt: row.decidedAt,
     files: files.map((f) => {

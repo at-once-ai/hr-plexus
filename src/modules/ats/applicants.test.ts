@@ -55,7 +55,15 @@ const publish = (orgId = c.orgs.team1) =>
 // 접수까지 마친 지원서를 만든다.
 async function receive(
   postingId: string,
-  over: { name?: string; email?: string; phone?: string; file?: boolean; confirm?: boolean } = {},
+  over: {
+    name?: string;
+    email?: string;
+    phone?: string;
+    file?: boolean;
+    // 제출하지 않고 작성 중에 멈춘다
+    draft?: boolean;
+    confirm?: boolean;
+  } = {},
 ) {
   const n = ++seq;
   const ticket = randomBytes(32).toString("base64url");
@@ -83,9 +91,11 @@ async function receive(
       bytes,
     }));
   }
-  const done = await intake().finish("review-co", ticket, email, over.file ? 1 : 0);
-  if (over.confirm !== false) {
-    await intake().confirm("review-co", String(done.testPath).split("#token=")[1]);
+  if (!over.draft) {
+    const done = await intake().finish("review-co", ticket, email, over.file ? 1 : 0);
+    if (over.confirm !== false) {
+      await intake().confirm("review-co", String(done.testPath).split("#token=")[1]);
+    }
   }
   const [row] = await raw<{ id: string }>(
     sql`select id from ats_applications where posting_id = ${postingId} order by created_at desc, id limit 1`,
@@ -154,7 +164,7 @@ describe("지원자 보기", () => {
     const [counted] = (await c.as("exec", (tx) => listPostings(tx))).postings.filter(
       (p) => p.id === team,
     );
-    expect(counted).toMatchObject({ received: 1, unread: 1, waiting: 0 });
+    expect(counted).toMatchObject({ received: 1, unread: 1 });
     for (const who of ["admin", "lead1", "a1"]) {
       await expect(as(who, (tx) => viewApplicant(tx, id))).rejects.toThrow("HR 담당자와 경영진만");
     }
@@ -235,19 +245,28 @@ describe("지원자 보기", () => {
     expect(JSON.stringify(logs)).not.toMatch(/합성|example\.com|이력서/);
   });
 
-  it("메일 확인을 마치지 않은 지원자는 인원수만 보인다", async () => {
+  it("메일을 확인하지 않은 지원자도 똑같이 보이고 표시만 다르다", async () => {
     const posting = await publish();
-    const id = await receive(posting, { confirm: false });
-    expect(await c.as("hrAll", (tx) => viewPosting(tx, posting))).toMatchObject({
-      received: 0,
-      waiting: 1,
-    });
+    const yes = await receive(posting);
+    const no = await receive(posting, { confirm: false });
+    const { applicants } = await c.as("hrAll", (tx) => listApplicants(tx, posting));
+    expect(new Map(applicants.map((a) => [a.id, a.emailConfirmed]))).toEqual(
+      new Map([
+        [yes, true],
+        [no, false],
+      ]),
+    );
+    expect((await c.as("hrAll", (tx) => viewApplicant(tx, yes))).emailConfirmed).toBe(true);
+    expect((await c.as("hrAll", (tx) => viewApplicant(tx, no))).emailConfirmed).toBe(false);
+    await move(posting, no, 0, "document");
+  });
+
+  it("제출을 마치지 않은 지원서는 보이지 않고 인원수에도 들지 않는다", async () => {
+    const posting = await publish();
+    const id = await receive(posting, { draft: true });
+    expect(await c.as("hrAll", (tx) => viewPosting(tx, posting))).toMatchObject({ received: 0 });
     expect((await c.as("hrAll", (tx) => listApplicants(tx, posting))).applicants).toEqual([]);
     await expect(c.as("hrAll", (tx) => viewApplicant(tx, id))).rejects.toThrow("찾을 수 없");
-    const { rows } = await c.as("hrAll", (tx) =>
-      tx.execute(sql`select 1 from ats_applications where id = ${id}`),
-    );
-    expect(rows).toEqual([]);
   });
 
   it("50명씩 나눠 보이고, 없는 쪽을 물으면 마지막 쪽을 보인다", async () => {

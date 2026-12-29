@@ -54,7 +54,7 @@ const sqlCode = (error: unknown) => {
 const goneLink = () =>
   new AtsError(
     "NOT_FOUND",
-    "링크가 만료됐거나 새 링크로 바뀌었습니다. 가장 최근에 받은 메일의 링크를 열어 주세요.",
+    "링크가 만료됐거나 새 링크로 바뀌었습니다. 가장 최근에 받은 메일의 링크를 열어 주세요. 확인하지 않아도 접수한 지원서는 그대로입니다.",
   );
 
 // 신뢰 프록시가 알려 준 주소만 쓴다. 증명이 없으면 모두 같은 곳으로 센다.
@@ -278,7 +278,7 @@ export class CareerIntake {
     return this.inside(slug, async (tx) => (await getTenant(tx)).name);
   }
 
-  // 지원서를 확인 전 상태로 저장한다. ticket은 화면이 만든 값이라 같은 요청이 겹쳐도 하나만 남는다(R15).
+  // 지원서를 작성 중 상태로 저장한다. 첨부까지 올린 뒤 finish에서 접수한다. ticket은 화면이 만든 값이라 같은 요청이 겹쳐도 하나만 남는다(R15).
   async apply(
     slug: unknown,
     client: string,
@@ -304,12 +304,23 @@ export class CareerIntake {
     }
     const keys = this.opts.keys ?? atsKeys();
     // 형식부터 확인하고 횟수를 센다. 거부한 횟수도 남도록 저장과 따로 처리한다.
-    const { answers, tenant } = await this.inside(slug, async (tx, id) => {
+    const ticketHash = hashToken(ticket);
+    const checked = await this.inside(slug, async (tx, id) => {
+      // 접수됐는데 응답만 끊겨 다시 낸 경우다. 그사이 공고가 바뀌거나 마감됐어도 접수됐다고 알린다.
+      const [sent] = await tx
+        .select()
+        .from(atsApplications)
+        .where(
+          and(eq(atsApplications.ticketHash, ticketHash), eq(atsApplications.status, "received")),
+        );
+      if (sent) return { left: sent.emailConfirmedAt ? 0 : MAX_MAILS - sent.mails };
       const [posting] = await this.openPostings(tx, postingId);
       if (!posting) throw closedPosting();
       if (posting.version !== version) throw changedPosting();
       return { answers: checkAnswers(posting.content.form, application), tenant: id };
     });
+    if ("left" in checked) return { received: true, left: checked.left };
+    const { answers, tenant } = checked;
     const rate = await this.db.execute(
       sql`select app_career_rate(${tenant}::uuid, ${lookupKey(keys.lookup, "ip", client)},
         ${lookupKey(keys.lookup, "rate-email", answers.email)}) as ok`,
@@ -319,7 +330,6 @@ export class CareerIntake {
     }
     // 정리는 매일 처리에서도 하므로 실패해도 접수를 막지 않는다.
     await purgeSome(this.db).catch(() => 0);
-    const ticketHash = hashToken(ticket);
     await this.inside(slug, async (tx) => {
       const [before] = await tx
         .select()
@@ -343,7 +353,7 @@ export class CareerIntake {
           if (before) {
             await sp
               .update(atsApplications)
-              .set({ ...values, consentedAt: sql`now()`, linkHash: null })
+              .set({ ...values, consentedAt: sql`now()` })
               .where(eq(atsApplications.id, id));
             await sp.delete(atsApplicationFiles).where(eq(atsApplicationFiles.applicationId, id));
           } else {
@@ -354,9 +364,10 @@ export class CareerIntake {
         throw refused(error) ?? error;
       }
     });
+    return { received: false, left: MAX_MAILS };
   }
 
-  private async draft(tx: Tx, ticket: unknown) {
+  private async mine(tx: Tx, ticket: unknown) {
     const [row] =
       typeof ticket === "string" && TOKEN_RE.test(ticket)
         ? await tx
@@ -371,10 +382,15 @@ export class CareerIntake {
             .for("update")
         : [];
     if (!row) throw goneTicket();
-    if (row.status === "received") throw alreadyReceived();
     const [posting] = await tx.select().from(atsPostings).where(eq(atsPostings.id, row.postingId));
     if (posting.status === "ended") throw closedPosting();
     return { row, posting };
+  }
+
+  private async draft(tx: Tx, ticket: unknown) {
+    const found = await this.mine(tx, ticket);
+    if (found.row.status === "received") throw alreadyReceived();
+    return found;
   }
 
   // 첨부 하나를 그림으로 바꿔 저장한다(B6). 바꾸는 동안에는 DB를 잡아 두지 않는다.
@@ -411,7 +427,7 @@ export class CareerIntake {
         throw invalid("이 공고는 첨부 파일을 받지 않습니다.");
       }
       if (row.uploads >= MAX_UPLOADS) throw again("파일을 여러 번 올려 새로 내야 합니다.");
-      // 확인하지 않은 첨부가 DB를 채우지 못하게 회사마다 상한을 둔다(B8).
+      // 내다 만 첨부가 DB를 채우지 못하게 회사마다 상한을 둔다(B8).
       const { rows } = await tx.execute(
         sql`select count(*)::int as n from ats_application_files f
           join ats_applications a on a.id = f.application_id where a.status = 'unconfirmed'`,
@@ -424,8 +440,7 @@ export class CareerIntake {
       }
       await tx
         .update(atsApplications)
-        // 확인 메일을 보낸 뒤 첨부를 바꾸면 메일부터 다시 받는다.
-        .set({ uploads: row.uploads + 1, linkHash: null })
+        .set({ uploads: row.uploads + 1 })
         .where(eq(atsApplications.id, row.id));
     });
     const rate = await this.db.execute(
@@ -487,34 +502,64 @@ export class CareerIntake {
     return { name, pages: file.pages.length, omitted: file.omitted };
   }
 
-  // 확인 메일을 보낸다. 다시 보내면 앞 링크는 쓸 수 없다(B4).
+  // 지원서를 접수하고 이메일 확인 메일을 보낸다(B3). 접수한 뒤 다시 부르면 메일만 다시 보내고 앞 링크는 끊는다(B4).
   async finish(slug: unknown, ticket: unknown, email: unknown, files: unknown) {
     const token = newSessionToken();
     const keys = this.opts.keys ?? atsKeys();
     const sent = await this.inside(slug, async (tx, tenant) => {
-      const { row, posting } = await this.draft(tx, ticket);
+      const { row, posting } = await this.mine(tx, ticket);
       // 주소를 다시 풀지 않도록 화면이 보낸 이메일이 지원서와 같은지만 견준다.
       const to = typeof email === "string" ? email.trim().toLowerCase() : "";
-      if (lookupKey(keys.lookup, `email:${tenant}`, to) !== row.emailKey) throw goneTicket();
+      if (lookupKey(keys.lookup, `email:${tenant}`, to) !== row.emailKey) {
+        if (row.status !== "received") throw goneTicket();
+        throw invalid(
+          '앞서 접수한 지원서의 이메일과 다릅니다. 바꾼 이메일로 내려면 "고쳐서 다시 내기"를 눌러 주세요.',
+        );
+      }
       const saved = await tx
         .select({ no: atsApplicationFiles.fileNo })
         .from(atsApplicationFiles)
         .where(eq(atsApplicationFiles.applicationId, row.id));
-      if (saved.length !== files) {
+      const received = row.status === "received";
+      if (!received && saved.length !== files) {
         throw invalid("첨부 파일이 모두 올라가지 않았습니다. 다시 내 주세요.");
       }
-      if (posting.form.attachments === "required" && saved.length === 0) {
+      if (!received && posting.form.attachments === "required" && saved.length === 0) {
         throw invalid("첨부 파일을 하나 이상 올려 주세요.");
       }
-      if (row.mails >= MAX_MAILS) throw again(`확인 메일은 ${MAX_MAILS}번까지 보낼 수 있습니다.`);
-      await tx
-        .update(atsApplications)
-        .set({
-          linkHash: hashToken(token),
-          mails: row.mails + 1,
-          expiresAt: sql`now() + make_interval(days => ${LINK_DAYS})`,
-        })
-        .where(eq(atsApplications.id, row.id));
+      if (row.emailConfirmedAt) {
+        throw new AtsError(
+          "CONFLICT",
+          "이메일을 이미 확인했습니다. 메일을 다시 받지 않아도 됩니다.",
+        );
+      }
+      if (row.mails >= MAX_MAILS) {
+        throw invalid(
+          `확인 메일은 ${MAX_MAILS}번까지 보낼 수 있습니다. 접수한 지원서는 그대로입니다.`,
+        );
+      }
+      try {
+        await tx
+          .update(atsApplications)
+          .set({
+            status: "received",
+            linkHash: hashToken(token),
+            mails: row.mails + 1,
+            expiresAt: sql`now() + make_interval(days => ${LINK_DAYS})`,
+          })
+          .where(eq(atsApplications.id, row.id));
+      } catch (error) {
+        // 내는 사이 공고가 종료됐다.
+        throw sqlCode(error) === "23514" ? closedPosting() : error;
+      }
+      if (!received) {
+        await recordAudit(tx, {
+          action: "ats.application.receive",
+          targetType: "ats_application",
+          targetId: row.id,
+          detail: { postingId: row.postingId },
+        });
+      }
       return {
         to,
         company: (await getTenant(tx)).name,
@@ -541,7 +586,7 @@ export class CareerIntake {
     };
   }
 
-  // 링크에서 확인하면 접수된다. 다시 열어도 같은 결과를 보여 준다.
+  // 링크에서 확인하면 이메일이 본인 것임을 남긴다. 접수와는 상관없고, 다시 열어도 같은 결과를 보여 준다.
   confirm(slug: unknown, token: unknown) {
     return this.inside(slug, async (tx) => {
       const [row] =
@@ -549,34 +594,26 @@ export class CareerIntake {
           ? await tx
               .select()
               .from(atsApplications)
-              .where(eq(atsApplications.linkHash, hashToken(token)))
+              .where(
+                and(
+                  eq(atsApplications.linkHash, hashToken(token)),
+                  eq(atsApplications.status, "received"),
+                ),
+              )
               .for("update")
           : [];
-      if (!row || (row.status === "unconfirmed" && row.expiresAt <= new Date())) throw goneLink();
+      if (!row || (!row.emailConfirmedAt && row.expiresAt <= new Date())) throw goneLink();
+      if (!row.emailConfirmedAt) {
+        await tx
+          .update(atsApplications)
+          .set({ emailConfirmedAt: sql`now()` })
+          .where(eq(atsApplications.id, row.id));
+      }
       const [posting] = await tx
-        .select()
+        .select({ title: atsPostings.title })
         .from(atsPostings)
         .where(eq(atsPostings.id, row.postingId));
-      const company = (await getTenant(tx)).name;
-      if (row.status === "unconfirmed") {
-        if (posting.status === "ended") throw closedPosting();
-        try {
-          await tx
-            .update(atsApplications)
-            .set({ status: "received" })
-            .where(eq(atsApplications.id, row.id));
-        } catch (error) {
-          // 확인하는 사이 공고가 종료됐다.
-          throw sqlCode(error) === "23514" ? closedPosting() : error;
-        }
-        await recordAudit(tx, {
-          action: "ats.application.receive",
-          targetType: "ats_application",
-          targetId: row.id,
-          detail: { postingId: row.postingId },
-        });
-      }
-      return { company, title: posting.title };
+      return { company: (await getTenant(tx)).name, title: posting.title };
     });
   }
 }

@@ -90,7 +90,10 @@ export default async function ApplicantsPage({
                           {a.name}
                         </Link>{" "}
                         {a.unread ? <span className="badge info">읽지 않음</span> : null}{" "}
-                        {a.duplicated ? <span className="badge warning">중복 지원</span> : null}
+                        {a.duplicated ? <span className="badge warning">중복 지원</span> : null}{" "}
+                        {a.emailConfirmed ? null : (
+                          <span className="badge warning">이메일 미확인</span>
+                        )}
                       </td>
                       <td className="nowrap">
                         <span className={STAGE_BADGE[a.stage]}>{STAGES[a.stage]}</span>

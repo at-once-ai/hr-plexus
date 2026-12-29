@@ -83,12 +83,6 @@ export default async function PostingPage({
             <p>
               접수한 지원자 <strong>{p.received}명</strong>
               {p.received > 0 ? ` (읽지 않음 ${p.unread}명)` : ""}
-              {p.waiting > 0 ? (
-                <span className="muted">
-                  {" "}
-                  · 지원자가 메일 확인을 아직 마치지 않은 지원서 {p.waiting}건
-                </span>
-              ) : null}
             </p>
             {p.canWrite && p.received > 0 ? (
               <p>
