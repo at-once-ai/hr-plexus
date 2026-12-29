@@ -20,6 +20,7 @@ export const ROLE_NAMES: Record<RoleName, string> = {
 // 업무 모듈 화면 주소. 아직 화면이 없는 모듈은 "준비 중" 안내로 간다.
 const MODULE_PAGES: Partial<Record<ModuleCode, string>> = {
   hris: "/hris",
+  attendance: "/attendance",
   hr_ops: "/helpdesk",
   econtract: "/econtract",
 };

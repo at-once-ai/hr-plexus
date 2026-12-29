@@ -264,6 +264,20 @@ export function certificateVerificationConfig(source: Source = process.env) {
   return { proxyToken, rateKey: Buffer.from(rate, "base64") };
 }
 
+// 근태 IP 기반 체크 제한(2-1a A3, 선택): IP 제한을 켠 고객사에서만 신뢰 프록시 토큰을 요구한다.
+export function attendanceProxyConfig(source: Source = process.env): { proxyToken: string } | null {
+  const raw = source.ATTENDANCE_PROXY_TOKEN?.trim() ?? "";
+  if (!raw) return null;
+  if (
+    !/^[A-Za-z0-9+/]{43}=$/.test(raw) ||
+    Buffer.from(raw, "base64").length !== 32 ||
+    Buffer.from(raw, "base64").toString("base64") !== raw
+  ) {
+    throw new EnvError(["ATTENDANCE_PROXY_TOKEN"]);
+  }
+  return { proxyToken: raw };
+}
+
 export type RecordKeys = { active: string; keys: Map<string, Buffer> };
 export function recordKeys(source: Source = process.env): RecordKeys {
   try {
