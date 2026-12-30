@@ -97,6 +97,9 @@ export default async function ApplicantsPage({
                       </td>
                       <td className="nowrap">
                         <span className={STAGE_BADGE[a.stage]}>{STAGES[a.stage]}</span>
+                        {a.waiting > 0 ? (
+                          <div className="muted">평가 전 면접관 {a.waiting}명</div>
+                        ) : null}
                       </td>
                       <td className="nowrap">
                         {a.receivedAt ? formatAt(a.receivedAt, timezone) : "-"}

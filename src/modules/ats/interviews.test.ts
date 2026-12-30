@@ -1,0 +1,671 @@
+import { randomBytes } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { assignRole, createUser, disableUser, enableUser, withContext } from "@/modules/auth";
+import { addPersonnelAction, type Tx } from "@/modules/core-hr";
+import { startSubscription } from "@/modules/subscription";
+import { PASSWORD, setupAuthCompany, TODAY } from "@/test/auth-fixture";
+import { approved } from "@/test/core-hr-fixture";
+import { createTestDb } from "@/test/db";
+import { syntheticPdf } from "@/test/pdf-fixture";
+import {
+  applicantInterviews,
+  applicantPage,
+  assignInterviewer,
+  CareerIntake,
+  createPosting,
+  deleteDraft,
+  endAssignment,
+  interviewPlan,
+  listApplicants,
+  moveApplicants,
+  movePosting,
+  myInterviewCount,
+  myInterviews,
+  setCareer,
+  setInterviewPlan,
+  submitEvaluation,
+  viewApplicant,
+  viewInterview,
+} from ".";
+import { DEFAULT_FORM, NOTICE_VERSION } from "./labels";
+
+let t: Awaited<ReturnType<typeof createTestDb>>;
+let c: Awaited<ReturnType<typeof setupAuthCompany>>;
+let other: Awaited<ReturnType<typeof setupAuthCompany>>;
+let seq = 0;
+type Who = Parameters<typeof c.as>[0];
+const as = <T>(who: string, fn: (tx: Tx) => Promise<T>) => c.as(who as Who, fn);
+const raw = async <T>(query: ReturnType<typeof sql>) => (await t.db.execute(query)).rows as T[];
+const intake = () => new CareerIntake(t.db, { today: TODAY, sender: async () => "mocked" });
+const PLAN = {
+  rounds: ["실무 면접", "임원 면접"],
+  items: [
+    { name: "직무 이해", guide: "맡을 일을 설명하는지 본다" },
+    { name: "협업", guide: "" },
+  ],
+};
+const GOOD = {
+  itemsVersion: 1,
+  scores: [
+    { score: 4, note: "합성근거하나" },
+    { score: 2, note: "합성근거둘" },
+  ],
+  comment: "합성의견",
+};
+const input = (orgId: string): Parameters<typeof createPosting>[1] => ({
+  orgId,
+  jobCodeId: null,
+  title: "영업 담당자",
+  employmentType: "regular",
+  headcount: 2,
+  workLocation: "서울",
+  summary: "신규 고객",
+  responsibilities: ["상담"],
+  requirements: [],
+  preferred: [],
+  conditions: "연봉 4,000만원",
+  process: "",
+  closesOn: null,
+  form: { ...DEFAULT_FORM, questions: [{ label: "지원 동기", long: true, required: true }] },
+});
+const publish = (orgId = c.orgs.team1) =>
+  c.as("hrAll", async (tx) => {
+    const { id } = await createPosting(tx, input(orgId));
+    await movePosting(tx, id, 1, "publish", 90);
+    return id;
+  });
+async function receive(postingId: string, file = false) {
+  const n = ++seq;
+  const ticket = randomBytes(32).toString("base64url");
+  const email = `i${n}@example.com`;
+  await intake().apply("interview-co", `i${n}`, {
+    postingId,
+    version: 2,
+    ticket,
+    consent: true,
+    notice: NOTICE_VERSION,
+    application: {
+      name: `합성${n}`,
+      email,
+      phone: `010-1000-${String(n).padStart(4, "0")}`,
+      career: "합성경력",
+      education: "",
+      coverLetter: "",
+      answers: ["합성동기"],
+    },
+  });
+  if (file) {
+    const bytes = await syntheticPdf(1);
+    await intake().attach("interview-co", `i${n}`, ticket, 1, async () => ({
+      name: "이력서.pdf",
+      bytes,
+    }));
+  }
+  await intake().finish("interview-co", ticket, email, file ? 1 : 0);
+  const [row] = await raw<{ id: string }>(
+    sql`select id from ats_applications where posting_id = ${postingId} order by created_at desc, id limit 1`,
+  );
+  return row.id;
+}
+const move = (posting: string, id: string, version: number, to: string, reason?: string) =>
+  c.as("hrAll", (tx) => moveApplicants(tx, posting, [{ id, version }], to, reason));
+const plan = (posting: string, version = 0, input = PLAN, who = "hrAll") =>
+  as(who, (tx) => setInterviewPlan(tx, posting, version, input));
+const assign = (
+  posting: string,
+  person: string,
+  applicationId?: string,
+  round = 1,
+  who = "hrAll",
+  planVersion = 1,
+) => as(who, (tx) => assignInterviewer(tx, posting, { planVersion, round, person, applicationId }));
+const mine = (who: string) => as(who, (tx) => myInterviews(tx));
+const submit = (who: string, id: string, input = GOOD) =>
+  as(who, (tx) => submitEvaluation(tx, id, input));
+async function code(run: Promise<unknown>) {
+  try {
+    await run;
+    return "성공";
+  } catch (error) {
+    const e = error as { code?: string; cause?: { code?: string } };
+    return e.cause?.code ?? e.code;
+  }
+}
+// 면접 단계 지원자 한 명과 면접 기준을 갖춘 공고
+async function ready(file = false) {
+  const posting = await publish();
+  const id = await receive(posting, file);
+  await move(posting, id, 0, "interview");
+  await plan(posting);
+  return { posting, id };
+}
+// 그 지원자에게 그 사람을 배정하고 배정 번호를 돌려준다.
+async function assigned(who: string, name: string, posting: string, id: string, round = 1) {
+  await assign(posting, name, id, round);
+  const [row] = await raw<{ id: string }>(
+    sql`select id from ats_interview_assignments where application_id = ${id} and round = ${round} and user_id = ${c.users[who as Who]}`,
+  );
+  return row.id;
+}
+
+async function empNo(who: Who) {
+  const [row] = await raw<{ emp_no: string }>(
+    sql`select e.emp_no from users u join employees e on e.id = u.employee_id where u.id = ${c.users[who]}`,
+  );
+  return row.emp_no;
+}
+
+beforeAll(async () => {
+  vi.stubEnv("ATS_ACTIVE_KEY_VERSION", "v1");
+  vi.stubEnv("ATS_ENCRYPTION_KEYS", JSON.stringify({ v1: randomBytes(32).toString("base64") }));
+  vi.stubEnv("ATS_LOOKUP_KEY", randomBytes(32).toString("base64"));
+  t = await createTestDb();
+  c = await setupAuthCompany(t.db);
+  other = await setupAuthCompany(t.db);
+  for (const company of [c, other]) {
+    await withContext(
+      t.db,
+      company.tenantId,
+      { kind: "system" },
+      (tx) => startSubscription(tx, { module: "ats", startDate: TODAY, basis: "면접 시험" }),
+      { today: TODAY },
+    );
+  }
+  await c.as("hrAll", (tx) =>
+    setCareer(tx, { slug: "interview-co", open: true, version: 0, confirmed: false }),
+  );
+}, 120_000);
+afterAll(async () => {
+  vi.unstubAllEnvs();
+  await t.client.close();
+});
+
+describe("면접 기준", () => {
+  it("맡은 HR만 정하고, 잘못된 값과 묻지 않아야 할 항목을 막는다", async () => {
+    const posting = await publish(c.orgs.marketing);
+    for (const [input, message] of [
+      [{ ...PLAN, rounds: [" "] }, "면접 이름을 하나"],
+      [{ ...PLAN, rounds: ["가", "가"] }, "서로 달라야"],
+      [{ ...PLAN, rounds: ["1", "2", "3", "4", "5", "6"] }, "5개까지"],
+      [{ ...PLAN, items: [] }, "평가 항목을 하나"],
+      [{ ...PLAN, items: [{ name: "", guide: "설명" }] }, "설명만"],
+      [{ ...PLAN, items: [{ name: "혼인 여부", guide: "" }] }, "만들 수 없습니다"],
+      [{ ...PLAN, items: [{ name: "적응", guide: "결혼 계획을 묻는다" }] }, "만들 수 없습니다"],
+    ] as const) {
+      await expect(
+        plan(posting, 0, { rounds: [...input.rounds], items: [...input.items] }),
+      ).rejects.toThrow(message);
+    }
+    await expect(plan(posting, 0, PLAN, "hrSales")).rejects.toThrow("찾을 수 없");
+    await expect(plan(posting, 0, PLAN, "exec")).rejects.toThrow("맡은 HR");
+    await expect(plan(posting, 0, PLAN, "a1")).rejects.toThrow("HR 담당자와 경영진만");
+    await plan(posting);
+    await expect(plan(posting)).rejects.toThrow("그사이");
+    await plan(posting, 1, { ...PLAN, rounds: ["한 번"] });
+    await expect(plan(posting, 1)).rejects.toThrow("그사이");
+    expect(await c.as("hrAll", (tx) => interviewPlan(tx, posting))).toMatchObject({
+      rounds: ["한 번"],
+      version: 2,
+      locked: false,
+    });
+  });
+
+  it("첫 평가가 나오기 전까지 항목을 고칠 수 있고, 배정한 면접의 이름은 바꿀 수 없다", async () => {
+    const { posting, id } = await ready();
+    const a = await assigned("a1", "나영업", posting, id);
+    const seen = () => c.as("hrAll", (tx) => interviewPlan(tx, posting));
+    expect(await seen()).toMatchObject({ locked: false, usedRounds: [1] });
+    // 배정한 첫 면접의 이름을 바꾸거나, 순서를 바꾸거나, 지울 수 없다.
+    for (const rounds of [["다른 면접", "임원 면접"], ["임원 면접", "실무 면접"], ["임원 면접"]]) {
+      await expect(plan(posting, 1, { ...PLAN, rounds })).rejects.toThrow("이름과 순서");
+    }
+    // 배정을 끝내도 마찬가지다.
+    await c.as("hrAll", (tx) => endAssignment(tx, posting, a));
+    await expect(plan(posting, 1, { ...PLAN, rounds: ["다른 면접"] })).rejects.toThrow(
+      "이름과 순서",
+    );
+    await assign(posting, "나영업", id);
+    // 항목과 배정하지 않은 면접은 고칠 수 있다.
+    const next = {
+      rounds: ["실무 면접", "대표 면접", "동료 면접"],
+      items: [{ name: "문제 해결", guide: "" }, PLAN.items[1]],
+    };
+    await plan(posting, 1, next);
+    expect(await seen()).toMatchObject({ ...next, version: 2, locked: false });
+    // 면접 이름만 고치거나 그대로 다시 저장하면 쓰던 평가를 받는다.
+    await plan(posting, 2, { ...next, rounds: ["실무 면접", "대표 면접"] });
+    await plan(posting, 3, { ...next, rounds: ["실무 면접", "대표 면접"] });
+    // 옛 항목을 보고 쓴 평가는 받지 않는다. DB에 바로 넣어도 막힌다.
+    await expect(submit("a1", a)).rejects.toThrow("평가 항목이 바뀌었습니다");
+    expect(
+      await code(
+        as("a1", (tx) =>
+          tx.execute(
+            sql`insert into ats_evaluations (assignment_id, posting_id, items_version, sealed) values (${a}, ${posting}, 1, '{}')`,
+          ),
+        ),
+      ),
+    ).toBe("23514");
+    expect((await as("a1", (tx) => viewInterview(tx, a))).itemsVersion).toBe(2);
+    await submit("a1", a, { ...GOOD, itemsVersion: 2 });
+    // 평가가 나오면 배정을 끝내도 모두 잠긴다.
+    await expect(plan(posting, 4, next)).rejects.toThrow("평가가 나와서");
+    await c.as("hrAll", (tx) => endAssignment(tx, posting, a));
+    await expect(plan(posting, 4, next)).rejects.toThrow("평가가 나와서");
+    expect(await seen()).toMatchObject({ version: 4, locked: true });
+  });
+});
+
+describe("배정", () => {
+  it("기준이 있고 면접 단계인 지원자에게, 재직 중인 직원만 배정한다", async () => {
+    const posting = await publish();
+    const id = await receive(posting);
+    await expect(assign(posting, "나영업", id)).rejects.toThrow("먼저 정해");
+    await plan(posting);
+    await expect(assign(posting, "나영업", id)).rejects.toThrow("면접 단계");
+    await expect(assign(posting, "나영업")).rejects.toThrow("면접 단계");
+    await move(posting, id, 0, "interview");
+    await expect(assign(posting, "나영업", id, 3)).rejects.toThrow("다시 선택");
+    await expect(assign(posting, "나영", id)).rejects.toThrow("찾지 못했습니다");
+    // 계정이 없는 직원
+    await expect(assign(posting, "다영업", id)).rejects.toThrow("찾지 못했습니다");
+    await expect(assign(posting, "나영업", id, 1, "exec")).rejects.toThrow("맡은 HR");
+    await expect(assign(posting, "나영업", id, 1, "lead2")).rejects.toThrow("찾을 수 없");
+    expect(await assign(posting, "나영업", id, 1, "hrSales")).toEqual({ name: "나영업", count: 1 });
+    await expect(assign(posting, "나영업", id)).rejects.toThrow("이미");
+    expect((await assign(posting, "나영업", id, 2)).count).toBe(1);
+  });
+
+  it("공고의 면접 단계 지원자 모두에게 한 번에 배정하고, 이미 배정된 사람은 건너뛴다", async () => {
+    const { posting, id } = await ready();
+    const second = await receive(posting);
+    await move(posting, second, 0, "interview");
+    await receive(posting);
+    // 화면을 연 사이 면접 순서가 바뀌었으면 다른 면접에 배정하지 않는다.
+    await plan(posting, 1, { ...PLAN, rounds: ["임원 면접", "실무 면접"] });
+    await expect(assign(posting, "나영업", id)).rejects.toThrow("바뀌었습니다");
+    await assign(posting, "나영업", id, 1, "hrAll", 2);
+    expect((await assign(posting, "나영업", undefined, 1, "hrAll", 2)).count).toBe(1);
+    expect((await assign(posting, "김일팀", undefined, 1, "hrAll", 2)).count).toBe(2);
+    const logs = await raw<{ detail: unknown }>(
+      sql`select detail from audit_logs where action = 'ats.interview.assign' and target_id = ${second}`,
+    );
+    expect(logs).toHaveLength(2);
+    expect(JSON.stringify(logs)).not.toMatch(/합성|나영업|김일팀/);
+  });
+
+  it("배정을 끝내거나 단계를 벗어나면 바로 볼 수 없고, 돌아와도 되살아나지 않는다", async () => {
+    const { posting, id } = await ready(true);
+    const a = await assigned("a1", "나영업", posting, id);
+    const page = () => as("a1", (tx) => applicantPage(tx, id, 1, 1, false));
+    expect((await page()).length).toBeGreaterThan(0);
+    await c.as("hrAll", (tx) => endAssignment(tx, posting, a));
+    await expect(c.as("hrAll", (tx) => endAssignment(tx, posting, a))).rejects.toThrow("이미");
+    await expect(as("a1", (tx) => viewInterview(tx, a))).rejects.toThrow("배정이 끝났거나");
+    await expect(page()).rejects.toThrow("HR 담당자와 경영진만");
+    // 다시 배정하면 같은 배정이 되살아난다.
+    await assign(posting, "나영업", id);
+    expect((await as("a1", (tx) => viewInterview(tx, a))).id).toBe(a);
+    await move(posting, id, 1, "final");
+    await expect(as("a1", (tx) => viewInterview(tx, a))).rejects.toThrow("배정이 끝났거나");
+    await expect(submit("a1", a)).rejects.toThrow("배정이 끝났거나");
+    // 직접 끝낸 것과 단계 이동으로 끝난 것이 모두 감사 로그에 남는다.
+    const ends = await raw<{ detail: Record<string, unknown> }>(
+      sql`select detail from audit_logs where action = 'ats.interview.end' and target_id = ${id} order by id`,
+    );
+    expect(ends.map((x) => [x.detail.assignmentId, x.detail.userId, x.detail.by ?? null])).toEqual(
+      expect.arrayContaining([
+        [a, c.users.a1, null],
+        [a, c.users.a1, "stage"],
+      ]),
+    );
+    expect(ends).toHaveLength(2);
+    await move(posting, id, 2, "interview", "다시 면접");
+    await expect(as("a1", (tx) => viewInterview(tx, a))).rejects.toThrow("배정이 끝났거나");
+    await expect(page()).rejects.toThrow("HR 담당자와 경영진만");
+  });
+
+  it("배정한 뒤 휴직하면 바로 볼 수 없고, 복직하면 다시 보인다", async () => {
+    const { posting, id } = await ready(true);
+    const a = await assigned("m2", "바마케", posting, id);
+    const peer = await assigned("a1", "나영업", posting, id);
+    // 시험 회사의 오늘(10-30)에는 재직, 31일부터 휴직, 11월 2일에 복직한다.
+    for (const [date, status] of [
+      ["2026-10-31", "leave"],
+      ["2026-11-02", "active"],
+    ] as const) {
+      await c.run((tx) =>
+        approved(
+          tx,
+          date,
+          (changeId) =>
+            addPersonnelAction(tx, changeId, c.people.m2, {
+              status,
+              ...(status === "leave" ? { leaveEndDate: "2026-11-01" } : {}),
+            }),
+          "personnel",
+        ),
+      );
+    }
+    const on = <T>(who: "m2" | "hrAll", today: string, fn: (tx: Tx) => Promise<T>) =>
+      withContext(t.db, c.tenantId, { kind: "user", userId: c.users[who] }, fn, { today });
+    const away = async (today: string) =>
+      (await on("hrAll", today, (tx) => applicantInterviews(tx, posting, id))).assignments.map(
+        (x) => [x.id, x.away],
+      );
+    expect((await on("m2", TODAY, (tx) => viewInterview(tx, a))).files).toHaveLength(1);
+    expect(await away(TODAY)).toEqual([
+      [a, false],
+      [peer, false],
+    ]);
+    const leave = "2026-10-31";
+    expect(await on("m2", leave, (tx) => myInterviewCount(tx))).toEqual({ total: 0, waiting: 0 });
+    expect(await on("m2", leave, (tx) => myInterviews(tx))).toEqual([]);
+    await expect(on("m2", leave, (tx) => viewInterview(tx, a))).rejects.toThrow("배정이 끝났거나");
+    await expect(on("m2", leave, (tx) => submitEvaluation(tx, a, GOOD))).rejects.toThrow(
+      "배정이 끝났거나",
+    );
+    await expect(on("m2", leave, (tx) => applicantPage(tx, id, 1, 1, false))).rejects.toThrow(
+      "HR 담당자와 경영진만",
+    );
+    for (const table of [sql`ats_applications`, sql`ats_application_pages`]) {
+      expect((await on("m2", leave, (tx) => tx.execute(sql`select 1 from ${table}`))).rows).toEqual(
+        [],
+      );
+    }
+    expect(
+      await code(
+        on("m2", leave, (tx) =>
+          tx.execute(
+            sql`insert into ats_evaluations (assignment_id, posting_id, items_version, sealed) values (${a}, ${posting}, 1, '{}')`,
+          ),
+        ),
+      ),
+    ).toBe("42501");
+    expect(await away(leave)).toEqual([
+      [a, true],
+      [peer, false],
+    ]);
+    await on("m2", "2026-11-02", (tx) => submitEvaluation(tx, a, GOOD));
+    expect(await away("2026-11-02")).toEqual([
+      [a, false],
+      [peer, false],
+    ]);
+    // 평가를 낸 뒤 휴직해도 자기 것과 동료의 평가를 읽을 수 없다.
+    await submit("a1", peer);
+    const evaluations = (today: string) =>
+      on("m2", today, (tx) =>
+        tx.execute(sql`select 1 from ats_evaluations where posting_id = ${posting}`),
+      );
+    expect((await evaluations("2026-11-02")).rows).toHaveLength(2);
+    expect((await evaluations(leave)).rows).toEqual([]);
+  });
+});
+
+describe("평가", () => {
+  it("면접관은 연락처와 이력 없이 지원서를 보고, 메뉴 건수가 맞는다", async () => {
+    const { posting, id } = await ready(true);
+    const before = await as("divHead", (tx) => myInterviewCount(tx));
+    expect(before).toEqual({ total: 0, waiting: 0 });
+    expect(await mine("divHead")).toEqual([]);
+    const a = await assigned("divHead", "강본부", posting, id);
+    expect(await mine("divHead")).toMatchObject([
+      { id: a, title: "영업 담당자", round: "실무 면접", submitted: false },
+    ]);
+    const seen = await as("divHead", (tx) => viewInterview(tx, a.toUpperCase()));
+    expect(seen.answers.answers).toEqual([{ label: "지원 동기", value: "합성동기" }]);
+    expect(seen.files).toHaveLength(1);
+    expect(JSON.stringify(seen)).not.toMatch(/@example\.com|010-1000|면접 → /);
+    // HR 화면은 여전히 열 수 없다.
+    await expect(as("divHead", (tx) => viewApplicant(tx, id))).rejects.toThrow("HR 담당자");
+    await expect(as("divHead", (tx) => listApplicants(tx, posting))).rejects.toThrow("HR 담당자");
+    // 남의 배정 번호로는 열 수 없다.
+    await expect(as("a1", (tx) => viewInterview(tx, a))).rejects.toThrow("찾을 수 없");
+    await expect(other.as("hrAll", (tx) => viewInterview(tx, a))).rejects.toThrow("찾을 수 없");
+    await submit("divHead", a);
+    expect(await as("divHead", (tx) => myInterviewCount(tx))).toEqual({ total: 1, waiting: 0 });
+  });
+
+  it("점수와 근거를 모두 적어야 하고, 한 번 내면 고칠 수 없다", async () => {
+    const { posting, id } = await ready();
+    const a = await assigned("a1", "나영업", posting, id);
+    const [first, second] = GOOD.scores;
+    for (const [scores, message] of [
+      [[first], "협업"],
+      [[first, { ...second, score: 0 }], "점수"],
+      [[first, { ...second, score: 2.5 }], "점수"],
+      [[first, { ...second, note: "  " }], "근거"],
+    ] as const) {
+      await expect(
+        submit("a1", a, { itemsVersion: 1, scores: [...scores], comment: "" }),
+      ).rejects.toThrow(message);
+    }
+    await expect(submit("divHead", a)).rejects.toThrow("찾을 수 없");
+    await submit("a1", a);
+    await expect(submit("a1", a)).rejects.toThrow("고칠 수 없습니다");
+    const stored = await raw(sql`select sealed::text from ats_evaluations`);
+    const logs = await raw(sql`select detail::text from audit_logs where target_id = ${id}`);
+    await as("a1", (tx) => viewInterview(tx, a));
+    const actions = await raw<{ action: string }>(
+      sql`select distinct action from audit_logs where target_id in (${id}, ${posting})`,
+    );
+    expect(actions.map((x) => x.action)).toEqual(
+      expect.arrayContaining([
+        "ats.interview.plan",
+        "ats.interview.assign",
+        "ats.interview.view",
+        "ats.evaluation.submit",
+      ]),
+    );
+    expect(stored.length).toBeGreaterThan(0);
+    expect(JSON.stringify([stored, logs])).not.toMatch(/합성근거|합성의견/);
+  });
+
+  it("다른 면접관의 평가는 자기 평가를 낸 뒤, 같은 차수만 보인다", async () => {
+    const { posting, id } = await ready();
+    const a = await assigned("a1", "나영업", posting, id);
+    const b = await assigned("lead1", "김일팀", posting, id);
+    const later = await assigned("divHead", "강본부", posting, id, 2);
+    await submit("lead1", b);
+    await submit("divHead", later);
+    const names = async (who: string, assignment: string) =>
+      (await as(who, (tx) => viewInterview(tx, assignment))).evaluations.map((e) => e.name).sort();
+    expect(await names("a1", a)).toEqual([]);
+    await submit("a1", a);
+    expect(await names("a1", a)).toEqual(["김일팀", "나영업"]);
+    expect(await names("divHead", later)).toEqual(["강본부"]);
+    // 맡은 HR은 모두 본다.
+    const hr = await as("hrAll", (tx) => applicantInterviews(tx, posting, id));
+    expect(hr.assignments.map((x) => [x.name, x.round, x.evaluation?.comment])).toEqual([
+      ["나영업", 1, "합성의견"],
+      ["김일팀", 1, "합성의견"],
+      ["강본부", 2, "합성의견"],
+    ]);
+    // 단계를 벗어나도 평가는 남는다.
+    await move(posting, id, 1, "final");
+    const kept = await as("hrAll", (tx) => applicantInterviews(tx, posting, id));
+    expect(kept.assignments.every((x) => x.ended && x.evaluation !== null)).toBe(true);
+  });
+
+  it("면접관을 겸하는 HR도 자기 평가를 내기 전에는 그 차수의 평가를 볼 수 없다", async () => {
+    const { posting, id } = await ready();
+    const a = await assigned("a1", "나영업", posting, id);
+    const own = await assigned("hrAll", "아인사", posting, id);
+    await submit("a1", a);
+    const seen = async () =>
+      (await as("hrAll", (tx) => applicantInterviews(tx, posting, id))).assignments.find(
+        (x) => x.id === a,
+      );
+    expect(await seen()).toMatchObject({ hidden: true, evaluation: null });
+    await submit("hrAll", own);
+    expect(await seen()).toMatchObject({ hidden: false, evaluation: { comment: GOOD.comment } });
+  });
+
+  it("HR이 평가를 읽은 뒤에는 자신을 배정하거나 되살려 평가할 수 없다", async () => {
+    const { posting, id } = await ready();
+    const a = await assigned("a1", "나영업", posting, id);
+    const own = await assigned("hrAll", "아인사", posting, id);
+    await submit("a1", a);
+    // 배정이 살아 있으면 다시 배정해도 "이미 배정"일 뿐이다.
+    await expect(assign(posting, "아인사", id)).rejects.toThrow("이미 이 면접에");
+    await c.as("hrAll", (tx) => endAssignment(tx, posting, own));
+    const hr = await as("hrAll", (tx) => applicantInterviews(tx, posting, id));
+    expect(hr.assignments.find((x) => x.id === a)?.evaluation).toEqual({
+      scores: GOOD.scores,
+      comment: GOOD.comment,
+    });
+    await expect(assign(posting, "아인사", id)).rejects.toThrow("자신을 배정할 수 없습니다");
+    await expect(assign(posting, "아인사")).rejects.toThrow("자신을 배정할 수 없습니다");
+    // 아직 평가가 없는 다른 차수는 된다.
+    expect((await assign(posting, "아인사", id, 2)).count).toBe(1);
+    // DB에 직접 되살려도 막힌다.
+    expect(
+      await code(
+        as("hrAll", (tx) =>
+          tx.execute(sql`update ats_interview_assignments set ended_at = null where id = ${own}`),
+        ),
+      ),
+    ).toBe("23514");
+  });
+});
+
+describe("DB 권한", () => {
+  it("경영진과 맡지 않은 조직의 HR은 배정돼도 면접관 화면만 쓴다", async () => {
+    const { posting, id } = await ready(true);
+    for (const who of ["exec", "lead2"] as const) {
+      const a = await assigned(who, await empNo(who), posting, id);
+      expect((await as(who, (tx) => viewInterview(tx, a))).files).toHaveLength(1);
+      expect((await as(who, (tx) => applicantPage(tx, id, 1, 1, false))).length).toBeGreaterThan(0);
+      for (const denied of [
+        as(who, (tx) => viewApplicant(tx, id)),
+        as(who, (tx) => listApplicants(tx, posting)),
+        as(who, (tx) => applicantInterviews(tx, posting, id)),
+        as(who, (tx) => moveApplicants(tx, posting, [{ id, version: 1 }], "final")),
+        as(who, (tx) => endAssignment(tx, posting, a)),
+      ]) {
+        expect(["FORBIDDEN", "NOT_FOUND"]).toContain(await code(denied));
+      }
+    }
+  });
+
+  it("사원과 이어진 시스템 관리자도 배정된 지원자만 본다", async () => {
+    const { posting, id } = await ready();
+    const unassigned = await receive(posting);
+    const userId = await c.run(async (tx) => {
+      const { userId: user } = await createUser(tx, {
+        email: `linked-${seq}@example.com`,
+        employeeId: c.people.b1,
+        password: PASSWORD,
+        mustChangePassword: false,
+      });
+      await assignRole(tx, user, { role: "sysadmin" });
+      return user;
+    });
+    const linked = <T>(fn: (tx: Tx) => Promise<T>) =>
+      withContext(t.db, c.tenantId, { kind: "user", userId }, fn, { today: TODAY });
+    const seen = () => linked((tx) => tx.execute(sql`select id from ats_applications`));
+    expect((await seen()).rows).toEqual([]);
+    await assign(posting, "라영업", id);
+    expect((await seen()).rows).toEqual([{ id }]);
+    expect(unassigned).not.toBe(id);
+    expect(await code(linked((tx) => listApplicants(tx, posting)))).toBe("FORBIDDEN");
+  });
+
+  it("사용 중지된 면접관은 볼 수 없고, 기준만 있는 초안 공고는 지워진다", async () => {
+    const { posting, id } = await ready();
+    const a = await assigned("m2", await empNo("m2"), posting, id);
+    await as("m2", (tx) => viewInterview(tx, a));
+    await c.as("admin", (tx) => disableUser(tx, c.users.m2));
+    expect(await code(as("m2", (tx) => viewInterview(tx, a)))).not.toBe("성공");
+    await expect(assign(posting, await empNo("m2"), id, 2)).rejects.toThrow("찾지 못했습니다");
+    await c.as("admin", (tx) => enableUser(tx, c.users.m2));
+
+    const draft = await c.as("hrAll", (tx) => createPosting(tx, input(c.orgs.team1)));
+    await plan(draft.id);
+    await c.as("hrAll", (tx) => deleteDraft(tx, draft.id, 1));
+    expect(
+      await raw(sql`select 1 from ats_interview_plans where posting_id = ${draft.id}`),
+    ).toHaveLength(0);
+  });
+
+  it("화면을 거치지 않아도 배정된 사람에게 필요한 것만 보인다", async () => {
+    const { posting, id } = await ready(true);
+    // 같은 공고의 배정하지 않은 지원자
+    const unassigned = await receive(posting, true);
+    await move(posting, unassigned, 0, "interview");
+    const count = async (who: string, query: ReturnType<typeof sql>) =>
+      (await as(who, (tx) => tx.execute(query))).rows.length;
+    const a = await assigned("a1", "나영업", posting, id);
+    const b = await assigned("lead1", "김일팀", posting, id);
+    await submit("lead1", b);
+    const evaluations = sql`select 1 from ats_evaluations where posting_id = ${posting}`;
+    for (const [person, seen] of [
+      [id, 1],
+      [unassigned, 0],
+    ] as const) {
+      expect(await count("a1", sql`select 1 from ats_applications where id = ${person}`)).toBe(
+        seen,
+      );
+      expect(
+        await count(
+          "a1",
+          sql`select 1 from ats_application_pages where application_id = ${person}`,
+        ),
+      ).toBe(seen);
+    }
+    expect(await count("a1", evaluations)).toBe(0);
+    expect(await count("a1", sql`select 1 from app_ats_interviewers(${id})`)).toBe(0);
+    for (const hidden of [
+      sql`select 1 from ats_postings`,
+      sql`select 1 from ats_posting_revisions`,
+      sql`select 1 from ats_application_events`,
+      sql`select 1 from ats_interview_plans`,
+      sql`select 1 from ats_interview_assignments`,
+      sql`select 1 from app_ats_find_interviewers('김일팀')`,
+    ]) {
+      expect(await count("a1", hidden)).toBe(0);
+    }
+    for (const who of ["exec", "admin", "m2"]) {
+      expect(await count(who, sql`select 1 from ats_applications where id = ${id}`)).toBe(0);
+      expect(await count(who, evaluations)).toBe(0);
+    }
+    expect(await count("hrAll", evaluations)).toBe(1);
+    // 맡지 않은 조직의 HR
+    expect(await count("lead2", evaluations)).toBe(0);
+
+    const run = (who: string, query: ReturnType<typeof sql>) =>
+      code(as(who, (tx) => tx.execute(query)));
+    const evaluate = (assignment: string) =>
+      sql`insert into ats_evaluations (assignment_id, posting_id, items_version, sealed) values (${assignment}, ${posting}, 1, '{}')`;
+    // HR도, 다른 면접관도 남의 평가를 대신 낼 수 없다.
+    expect(await run("hrAll", evaluate(a))).toBe("42501");
+    expect(await run("lead1", evaluate(a))).toBe("42501");
+    expect(await run("lead1", sql`update ats_evaluations set sealed = '{}'`)).toBe("42501");
+    expect(await run("hrAll", sql`delete from ats_evaluations`)).toBe("42501");
+    const put = (user: string, round = 1) =>
+      sql`insert into ats_interview_assignments (application_id, posting_id, round, user_id) values (${id}, ${posting}, ${round}, ${user})`;
+    // 면접관이 스스로 배정하거나, 사원과 이어지지 않은 관리자를 배정할 수 없다.
+    expect(await run("m2", put(c.users.m2))).toBe("42501");
+    expect(await run("a1", put(c.users.a1, 2))).toBe("42501");
+    expect(await run("hrAll", put(c.users.admin))).toBe("23514");
+    expect(await run("hrAll", put(c.users.m2, 3))).toBe("23514");
+    expect(
+      await run("hrAll", sql`update ats_interview_assignments set user_id = ${c.users.m2}`),
+    ).toBe("42501");
+    // 배정한 사람과 시각은 보낸 값이 아니라 DB가 적는다.
+    await as("hrAll", (tx) =>
+      tx.execute(
+        sql`insert into ats_interview_assignments (application_id, posting_id, round, user_id, assigned_by, assigned_at, ended_at) values (${id}, ${posting}, 2, ${c.users.m2}, ${c.users.exec}, '2020-01-01', now())`,
+      ),
+    );
+    expect(
+      await raw(
+        sql`select assigned_by, assigned_at > now() - interval '1 hour' as recent, ended_at from ats_interview_assignments where application_id = ${id} and user_id = ${c.users.m2}`,
+      ),
+    ).toEqual([{ assigned_by: c.users.hrAll, recent: true, ended_at: null }]);
+    // 면접관은 읽기만 하고 지원서를 바꿀 수 없다.
+    const changed = await run("a1", sql`update ats_applications set email_confirmed_at = now()`);
+    expect(changed).toBe("42501");
+  });
+});

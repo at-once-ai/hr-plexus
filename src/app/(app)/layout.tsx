@@ -16,6 +16,17 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         ? [{ href: "/business-contracts", label: "업무 계약" }]
         : []),
     ]),
+    // 배정된 지원자가 있는 동안에만 보인다(PRD 5.2 R3).
+    ...(shell.interviews.total > 0
+      ? [
+          {
+            href: "/interviews",
+            label: shell.interviews.waiting
+              ? `면접 평가 (${shell.interviews.waiting})`
+              : "면접 평가",
+          },
+        ]
+      : []),
   ];
   const people = [
     { href: "/hr/org", label: "조직도" },

@@ -1,7 +1,9 @@
 import Link from "next/link";
-import { viewApplicant } from "@/modules/ats";
-import { FORM_FIELDS, STAGE_BADGE, STAGES } from "@/modules/ats/client";
+import { applicantInterviews, viewApplicant } from "@/modules/ats";
+import { STAGE_BADGE, STAGES } from "@/modules/ats/client";
 import { formatAt, loadShell } from "../../../../shell";
+import { ApplicationBody } from "../../../application-body";
+import { InterviewSection } from "../../../interview-section";
 import { loadAts } from "../../../view";
 import { MoveForm } from "../move-form";
 
@@ -11,18 +13,15 @@ export default async function ApplicantPage({
   params: Promise<{ id: string; applicant: string }>;
 }) {
   const { applicant } = await params;
-  const result = await loadAts((tx) => viewApplicant(tx, applicant));
+  const result = await loadAts(async (tx) => {
+    const seen = await viewApplicant(tx, applicant);
+    return { ...seen, interviews: await applicantInterviews(tx, seen.posting.id, seen.id) };
+  });
   if (!result.ok) return <p className="alert">{result.message}</p>;
   const a = result.value;
   const { timezone } = await loadShell();
   const base = `/ats/${a.posting.id}/applicants`;
   const at = (value: Date | null) => (value ? formatAt(value, timezone) : "-");
-  const texts = [
-    ...(["career", "education", "coverLetter"] as const)
-      .filter((key) => a.answers[key] || (a.form && a.form[key] !== "off"))
-      .map((key) => ({ label: FORM_FIELDS[key], value: a.answers[key] })),
-    ...a.answers.answers,
-  ];
   return (
     <>
       <p>
@@ -78,60 +77,36 @@ export default async function ApplicantPage({
         </dl>
       </section>
 
-      <section className="panel" aria-labelledby="answers-heading">
-        <h2 id="answers-heading">지원서</h2>
-        {texts.length === 0 ? <p className="empty">따로 적은 내용이 없습니다.</p> : null}
-        {texts.map((t, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: 같은 질문이 있을 수 있고 순서가 바뀌지 않는다
-          <div key={i}>
-            <h3>{t.label}</h3>
-            <p className="helpdesk-text">{t.value || "적지 않음"}</p>
-          </div>
-        ))}
-      </section>
-
-      <section className="panel" aria-labelledby="files-heading">
-        <h2 id="files-heading">첨부 파일</h2>
-        {a.files.length === 0 ? <p className="empty">첨부한 파일이 없습니다.</p> : null}
-        {a.files.map((f) => (
-          <details key={f.no} className="applicant-file">
-            <summary>
-              {f.name} ({f.pages.length}쪽)
-            </summary>
-            {f.omitted.length > 0 ? (
-              <p className="alert warning">
-                그림으로 바꾸면서 {f.omitted.join(", ")}은(는) 빠졌습니다. 필요하면 지원자에게
-                물어보세요.
-              </p>
-            ) : null}
-            {f.pages.map((size, i) => (
-              // biome-ignore lint/performance/noImgElement: 권한을 확인하고 저장하지 않는 그림이라 최적화 서버를 거치지 않는다
-              <img
-                // biome-ignore lint/suspicious/noArrayIndexKey: 쪽 순서가 곧 이름이다
-                key={i}
-                src={`/api/ats/page?id=${a.id}&file=${f.no}&page=${i + 1}`}
-                width={size.width}
-                height={size.height}
-                loading="lazy"
-                alt={`${f.name} ${i + 1}쪽`}
-              />
-            ))}
-          </details>
-        ))}
-        {a.files.length > 0 ? (
-          <p className="field-help">
-            안전을 위해 쪽마다 그림으로 바꿔 보관합니다. 원본 파일은 없습니다.
-          </p>
-        ) : null}
-      </section>
+      <ApplicationBody
+        id={a.id}
+        form={a.form}
+        answers={a.answers}
+        files={a.files}
+        ask="필요하면 지원자에게 물어보세요."
+      />
 
       <section className="panel" aria-labelledby="move-heading">
         <h2 id="move-heading">단계 옮기기</h2>
         <MoveForm
           postingId={a.posting.id}
-          targets={[{ id: a.id, version: a.version, stage: a.stage }]}
+          targets={[
+            {
+              id: a.id,
+              version: a.version,
+              stage: a.stage,
+              waiting: a.interviews.assignments.filter((x) => !x.ended && !x.submittedAt).length,
+            },
+          ]}
         />
       </section>
+
+      <InterviewSection
+        postingId={a.posting.id}
+        applicationId={a.id}
+        canAssign={a.stage === "interview"}
+        interviews={a.interviews}
+        at={at}
+      />
 
       <section className="panel" aria-labelledby="stage-history-heading">
         <h2 id="stage-history-heading">단계 이력</h2>

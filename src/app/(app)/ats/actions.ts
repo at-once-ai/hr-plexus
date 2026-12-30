@@ -4,16 +4,24 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb, type Tx } from "@/db/client";
 import {
+  assignInterviewer,
   createPosting,
   deleteDraft,
+  endAssignment,
   moveApplicants,
   movePosting,
   type PostingInput,
   setCareer,
+  setInterviewPlan,
   setRetention,
   updatePosting,
 } from "@/modules/ats";
-import { type ApplicationForm, FORM_FIELD_KEYS, MAX_QUESTIONS } from "@/modules/ats/client";
+import {
+  type ApplicationForm,
+  FORM_FIELD_KEYS,
+  INTERVIEW,
+  MAX_QUESTIONS,
+} from "@/modules/ats/client";
 import { withSession } from "@/modules/auth";
 import { requireSession } from "../../session";
 import { atsMessage } from "./view";
@@ -161,4 +169,48 @@ export async function moveApplicantsAction(_prev: AtsState, data: FormData): Pro
   if (result.error !== undefined) return { error: result.error };
   revalidatePath("/ats", "layout");
   return { message: `${result.value}명의 단계를 옮겼습니다. 지원자에게는 알리지 않았습니다.` };
+}
+
+export async function interviewPlanAction(_prev: AtsState, data: FormData): Promise<AtsState> {
+  const result = await run((tx) =>
+    setInterviewPlan(tx, trimmed(data, "postingId"), whole(trimmed(data, "version")), {
+      rounds: Array.from({ length: INTERVIEW.rounds }, (_, i) => text(data, `round${i}`)),
+      items: Array.from({ length: INTERVIEW.items }, (_, i) => ({
+        name: text(data, `item${i}`),
+        guide: text(data, `guide${i}`),
+      })),
+    }),
+  );
+  if (result.error !== undefined) return { error: result.error };
+  revalidatePath("/ats", "layout");
+  return { message: "면접 이름과 평가 항목을 저장했습니다." };
+}
+
+export async function assignInterviewerAction(_prev: AtsState, data: FormData): Promise<AtsState> {
+  const applicationId = trimmed(data, "applicationId") || undefined;
+  const result = await run((tx) =>
+    assignInterviewer(tx, trimmed(data, "postingId"), {
+      planVersion: whole(trimmed(data, "planVersion")),
+      round: whole(trimmed(data, "round")),
+      person: text(data, "person"),
+      applicationId,
+    }),
+  );
+  if (result.error !== undefined) return { error: result.error };
+  revalidatePath("/ats", "layout");
+  const { name, count } = result.value;
+  return {
+    message: applicationId
+      ? `${name}님을 면접관으로 배정했습니다.`
+      : `${name}님을 지원자 ${count}명의 면접관으로 배정했습니다.`,
+  };
+}
+
+export async function endAssignmentAction(_prev: AtsState, data: FormData): Promise<AtsState> {
+  const result = await run((tx) =>
+    endAssignment(tx, trimmed(data, "postingId"), trimmed(data, "assignmentId")),
+  );
+  if (result.error !== undefined) return { error: result.error };
+  revalidatePath("/ats", "layout");
+  return { message: "배정을 끝냈습니다. 이 면접관은 더 이상 지원서를 볼 수 없습니다." };
 }

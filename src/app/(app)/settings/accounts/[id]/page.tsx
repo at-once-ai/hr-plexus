@@ -21,7 +21,11 @@ const ASSIGNABLE = [
   { role: "hr", label: "HR 담당자", needsEmployee: true },
   { role: "executive", label: "경영진", needsEmployee: true },
   { role: "sysadmin", label: "시스템 관리자", needsEmployee: false },
-  { role: "interviewer", label: "면접관(2단계 ATS에서 사용)", needsEmployee: false },
+  {
+    role: "interviewer",
+    label: "면접관(채용 담당자가 지원자에게 배정해야 지원서를 봄)",
+    needsEmployee: false,
+  },
 ] as const;
 
 // 계정 상세(1-1 D5~D8, 1-6): 역할 관리, 초대/비밀번호 메일, 잠금·사용 상태

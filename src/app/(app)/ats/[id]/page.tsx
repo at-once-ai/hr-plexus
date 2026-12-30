@@ -93,6 +93,13 @@ export default async function PostingPage({
             ) : null}
           </>
         )}
+        {p.canWrite && p.status !== "ended" ? (
+          <p>
+            <Link href={`/ats/${p.id}/interview`} prefetch={false}>
+              면접 이름·평가 항목 정하기, 면접관 배정
+            </Link>
+          </p>
+        ) : null}
         {p.canWrite && (p.status === "draft" || p.status === "published") ? (
           <p>
             <Link className="btn secondary" href={`/ats/${p.id}/edit`}>

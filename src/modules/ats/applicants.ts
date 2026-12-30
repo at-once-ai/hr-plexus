@@ -6,6 +6,7 @@ import type { Tx } from "@/db/client";
 import { hasOption } from "@/lib/input";
 import { AccessDeniedError, recordAudit } from "@/modules/auth";
 import { getTenant } from "@/modules/core-hr";
+import { requireSubscribed } from "@/modules/subscription";
 import type { Answers } from "./applications";
 import { type Envelope, type Place, sealJson, unseal } from "./crypto";
 import { MOVE_MAX, needsReason, STAGES, type Stage } from "./labels";
@@ -14,6 +15,7 @@ import {
   atsApplicationFiles,
   atsApplicationPages,
   atsApplications,
+  atsInterviewAssignments,
   atsPostingRevisions,
   atsPostings,
 } from "./schema";
@@ -29,7 +31,7 @@ const moved = () =>
     "그사이 다른 사람이 단계를 바꾼 지원자가 있습니다. 새로 고쳐 확인한 뒤 다시 시도해 주세요.",
   );
 
-function keysOrRefuse(): Keys {
+export function keysOrRefuse(): Keys {
   try {
     return atsKeys();
   } catch (error) {
@@ -40,10 +42,10 @@ function keysOrRefuse(): Keys {
     );
   }
 }
-const open = <T>(value: Envelope, tenant: string, place: Place, keys: Keys) =>
+export const open = <T>(value: Envelope, tenant: string, place: Place, keys: Keys) =>
   JSON.parse(unseal(value, tenant, place, keys).toString("utf8")) as T;
 
-async function reviewPosting(tx: Tx, id: string, action: string) {
+export async function reviewPosting(tx: Tx, id: string, action: string) {
   const access = await requireRead(tx);
   const [posting] = UUID_RE.test(id)
     ? await tx.select().from(atsPostings).where(eq(atsPostings.id, id))
@@ -93,6 +95,10 @@ export async function listApplicants(
       viewedAt: atsApplications.firstViewedAt,
       emailConfirmed: sql<boolean>`email_confirmed_at is not null`,
       duplicated,
+      // 아직 평가를 내지 않은 면접관 수. 단계를 옮기면 이들의 배정이 끝난다.
+      waiting: sql<number>`(select count(*)::int from ats_interview_assignments m
+        where m.application_id = ats_applications.id and m.ended_at is null
+          and not exists (select 1 from ats_evaluations e where e.assignment_id = m.id))`,
       files: sql<number>`(select count(*)::int from ats_application_files f where f.application_id = ats_applications.id)`,
     })
     .from(atsApplications)
@@ -135,6 +141,23 @@ async function readable(tx: Tx, id: string, action: string) {
 
 type FileInfo = { name: string; omitted: string[]; pages: { width: number; height: number }[] };
 
+export async function openFiles(tx: Tx, id: string, tenant: string, keys: Keys) {
+  const files = await tx
+    .select()
+    .from(atsApplicationFiles)
+    .where(eq(atsApplicationFiles.applicationId, id))
+    .orderBy(asc(atsApplicationFiles.fileNo));
+  return files.map((f) => {
+    const info = open<FileInfo>(f.sealed, tenant, [id, "file", f.fileNo], keys);
+    return {
+      no: f.fileNo,
+      name: info.name,
+      omitted: info.omitted,
+      pages: info.pages.map(({ width, height }) => ({ width, height })),
+    };
+  });
+}
+
 export async function viewApplicant(tx: Tx, given: string) {
   const row = await readable(tx, given, "ats.application.view");
   const { id } = row;
@@ -155,11 +178,7 @@ export async function viewApplicant(tx: Tx, given: string) {
     .select({ id: atsPostings.id, title: atsPostings.title })
     .from(atsPostings)
     .where(eq(atsPostings.id, row.postingId));
-  const files = await tx
-    .select()
-    .from(atsApplicationFiles)
-    .where(eq(atsApplicationFiles.applicationId, id))
-    .orderBy(asc(atsApplicationFiles.fileNo));
+  const files = await openFiles(tx, id, tenant, keys);
   const events = await tx
     .select()
     .from(atsApplicationEvents)
@@ -194,15 +213,7 @@ export async function viewApplicant(tx: Tx, given: string) {
     emailConfirmed: row.emailConfirmedAt !== null,
     receivedAt: row.receivedAt,
     decidedAt: row.decidedAt,
-    files: files.map((f) => {
-      const info = open<FileInfo>(f.sealed, tenant, [id, "file", f.fileNo], keys);
-      return {
-        no: f.fileNo,
-        name: info.name,
-        omitted: info.omitted,
-        pages: info.pages.map(({ width, height }) => ({ width, height })),
-      };
-    }),
+    files,
     duplicates: same,
     history: events.map((e) => ({
       version: e.version,
@@ -216,6 +227,24 @@ export async function viewApplicant(tx: Tx, given: string) {
   };
 }
 
+// 첨부는 맡은 HR과 배정이 살아 있는 면접관이 연다.
+async function readableFile(tx: Tx, id: string) {
+  await requireSubscribed(tx, "ats");
+  if (UUID_RE.test(id)) {
+    const [mine] = await tx
+      .select()
+      .from(atsApplications)
+      .where(
+        and(
+          eq(atsApplications.id, id),
+          sql`${atsApplications.id} = any(public.app_ats_interview_applications())`,
+        ),
+      );
+    if (mine) return mine;
+  }
+  return readable(tx, id, "ats.application.file");
+}
+
 // 첨부 한 쪽. 같은 파일을 넘겨 볼 때마다 기록이 쌓이지 않게, 기록할지는 부르는 쪽이 정한다(G12).
 export async function applicantPage(
   tx: Tx,
@@ -225,7 +254,7 @@ export async function applicantPage(
   record: boolean,
 ) {
   if (!Number.isInteger(fileNo) || !Number.isInteger(page)) throw notFound();
-  const row = await readable(tx, given, "ats.application.file");
+  const row = await readableFile(tx, given);
   const { id } = row;
   const [found] = await tx
     .select({ sealed: atsApplicationPages.sealed })
@@ -320,6 +349,25 @@ export async function moveApplicants(
       targetId: id,
       detail: { postingId, from: row.stage, to: stage },
     });
+    // 면접 단계를 벗어나면 DB가 배정을 끝낸다. 누구의 열람이 언제 끝났는지 남긴다(V9).
+    if (row.stage !== "interview") continue;
+    const ended = await tx
+      .select({ id: atsInterviewAssignments.id, userId: atsInterviewAssignments.userId })
+      .from(atsInterviewAssignments)
+      .where(
+        and(
+          eq(atsInterviewAssignments.applicationId, id),
+          sql`${atsInterviewAssignments.endedAt} = now()`,
+        ),
+      );
+    for (const x of ended) {
+      await recordAudit(tx, {
+        action: "ats.interview.end",
+        targetType: "ats_application",
+        targetId: id,
+        detail: { postingId, assignmentId: x.id, userId: x.userId, by: "stage" },
+      });
+    }
   }
   return ids.length;
 }

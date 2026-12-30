@@ -15,6 +15,7 @@ import type { Envelope } from "./crypto";
 import type {
   ApplicationForm,
   EmploymentType,
+  InterviewItem,
   PostingStatus,
   RevisionContent,
   Stage,
@@ -146,4 +147,50 @@ export const atsApplicationEvents = pgTable(
     createdAt: at("created_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.tenantId, t.applicationId, t.version] })],
+);
+
+// 2-3c-2 면접 차수와 평가 항목. 첫 평가가 나오면 DB(0065)가 모두 잠그고, 배정한 면접의 이름은 그 전에도 잠근다.
+export const atsInterviewPlans = pgTable(
+  "ats_interview_plans",
+  {
+    tenantId: tenantId(),
+    postingId: uuid("posting_id").notNull(),
+    rounds: text("rounds").array().notNull(),
+    items: jsonb("items").$type<InterviewItem[]>().notNull(),
+    version: integer("version").notNull().default(1),
+    itemsVersion: integer("items_version").notNull().default(1),
+    updatedBy: uuid("updated_by"),
+    updatedAt: at("updated_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.postingId] })],
+);
+
+export const atsInterviewAssignments = pgTable(
+  "ats_interview_assignments",
+  {
+    id: uuid("id").notNull().defaultRandom(),
+    tenantId: tenantId(),
+    postingId: uuid("posting_id").notNull(),
+    applicationId: uuid("application_id").notNull(),
+    round: integer("round").notNull(),
+    userId: uuid("user_id").notNull(),
+    assignedBy: uuid("assigned_by"),
+    assignedAt: at("assigned_at").notNull().defaultNow(),
+    endedBy: uuid("ended_by"),
+    endedAt: at("ended_at"),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.id] })],
+);
+
+export const atsEvaluations = pgTable(
+  "ats_evaluations",
+  {
+    tenantId: tenantId(),
+    assignmentId: uuid("assignment_id").notNull(),
+    postingId: uuid("posting_id").notNull(),
+    itemsVersion: integer("items_version").notNull(),
+    sealed: jsonb("sealed").$type<Envelope>().notNull(),
+    submittedAt: at("submitted_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.assignmentId] })],
 );
