@@ -26,7 +26,7 @@ import {
   type PostingContent,
   RETENTION,
 } from "./labels";
-import { atsPostingRevisions, atsPostings, atsSettings } from "./schema";
+import { atsApplications, atsPostingRevisions, atsPostings, atsSettings } from "./schema";
 import { blockedQuestion, checkWording, INVISIBLE } from "./wording";
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -415,7 +415,7 @@ export async function deleteDraft(tx: Tx, id: string, version: number) {
 // ---- 조회 ----
 
 // 접수, 읽지 않음 인원수. 볼 수 있는 공고만 센다(G3).
-async function applicantCounts(tx: Tx) {
+export async function applicantCounts(tx: Tx) {
   const { rows } = await tx.execute<{
     posting_id: string;
     received: number;
@@ -430,7 +430,7 @@ async function applicantCounts(tx: Tx) {
   return (id: string) => found.get(id) ?? { received: 0, unread: 0 };
 }
 
-const jobNames = async (tx: Tx) =>
+export const jobNames = async (tx: Tx) =>
   tx
     .select({ id: codes.id, code: codes.code, name: codes.name })
     .from(codes)
@@ -448,6 +448,17 @@ export async function listPostings(tx: Tx) {
   const orgs = await loadOrgNames(tx);
   const jobs = new Map((await jobNames(tx)).map((j) => [j.id, j.name]));
   const counts = await applicantCounts(tx);
+  // 단계별 인원은 지원자를 볼 수 있는 공고에만 붙인다(아래 canReview와 같은 조건).
+  const stages = access.canWrite
+    ? await tx
+        .select({
+          postingId: atsApplications.postingId,
+          stage: atsApplications.stage,
+          n: sql<number>`count(*)::int`,
+        })
+        .from(atsApplications)
+        .groupBy(atsApplications.postingId, atsApplications.stage)
+    : [];
   const found = await tx
     .select()
     .from(atsPostings)
@@ -465,7 +476,11 @@ export async function listPostings(tx: Tx) {
     jobName: p.jobCodeId ? (jobs.get(p.jobCodeId) ?? null) : null,
     headcount: p.headcount,
     closesOn: p.closesOn,
+    publishedAt: p.publishedAt,
     ...counts(p.id),
+    byStage: access.writes(p.orgId)
+      ? stages.filter((s) => s.postingId === p.id).map(({ stage, n }) => ({ stage, n }))
+      : [],
     canReview: access.writes(p.orgId),
     // 접수 마감일이 지났는데 아직 마감하지 않은 공고
     overdue: p.status === "published" && p.closesOn !== null && p.closesOn < access.today,
@@ -627,7 +642,7 @@ export async function viewPosting(tx: Tx, id: string) {
 
 // ---- 채용 페이지 주소 ----
 
-async function readCareer(tx: Tx) {
+export async function readCareer(tx: Tx) {
   const [row] = await tx.select().from(atsSettings);
   // 접수를 막아 둔 환경에서는 열어 두었어도 밖에서 볼 수 없다(B12).
   const available = atsApplyMode() !== "disabled";

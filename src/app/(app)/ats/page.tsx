@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { listPostings } from "@/modules/ats";
-import { POSTING_STATUS } from "@/modules/ats/client";
+import { POSTING_STATUS, STAGES } from "@/modules/ats/client";
+import { formatAt, loadShell } from "../shell";
 import { loadAts } from "./view";
 
 export default async function PostingsPage({
@@ -12,6 +13,7 @@ export default async function PostingsPage({
   const result = await loadAts((tx) => listPostings(tx));
   if (!result.ok) return <p className="alert">{result.message}</p>;
   const view = result.value;
+  const { timezone } = await loadShell();
   return (
     <>
       {done === "deleted" ? (
@@ -50,15 +52,25 @@ export default async function PostingsPage({
                   <th>조직</th>
                   <th>직무</th>
                   <th>모집</th>
+                  <th>게시일</th>
                   <th>접수 마감</th>
-                  <th>접수</th>
+                  <th>지원자</th>
                 </tr>
               </thead>
               <tbody>
                 {view.postings.map((p) => (
                   <tr key={p.id}>
                     <td>
-                      <Link href={`/ats/${p.id}`}>{p.title}</Link>
+                      <Link
+                        href={
+                          p.canReview && (p.status === "published" || p.status === "closed")
+                            ? `/ats/${p.id}/applicants`
+                            : `/ats/${p.id}`
+                        }
+                        prefetch={false}
+                      >
+                        {p.title}
+                      </Link>
                     </td>
                     <td className="nowrap">
                       <span className={POSTING_STATUS[p.status].badge}>
@@ -68,6 +80,9 @@ export default async function PostingsPage({
                     <td>{p.orgName}</td>
                     <td>{p.jobName ?? "-"}</td>
                     <td className="nowrap">{p.headcount}명</td>
+                    <td className="nowrap">
+                      {p.publishedAt ? formatAt(p.publishedAt, timezone).slice(0, 10) : "-"}
+                    </td>
                     <td className="nowrap">
                       {p.closesOn ?? "채용할 때까지"}
                       {p.overdue ? (
@@ -90,6 +105,16 @@ export default async function PostingsPage({
                       ) : (
                         `${p.received}명`
                       )}
+                      {p.byStage.length > 0 ? (
+                        <div className="muted">
+                          {(Object.keys(STAGES) as (keyof typeof STAGES)[])
+                            .flatMap((key) => {
+                              const n = p.byStage.find((s) => s.stage === key)?.n;
+                              return n ? [`${STAGES[key]} ${n}`] : [];
+                            })
+                            .join(" · ")}
+                        </div>
+                      ) : null}
                       {p.unread > 0 ? (
                         <div>
                           <span className="badge info">읽지 않음 {p.unread}</span>

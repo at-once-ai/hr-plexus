@@ -1990,3 +1990,165 @@ details > summary {
 .support-divider-copy {
   margin: 0;
 }
+
+/* 채용 공고 화면(2-3g-1): 머리, 할 일, 보드 */
+.posting-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.posting-head h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-1);
+  font-size: 22px;
+}
+
+.posting-head p {
+  margin: 0;
+}
+
+.posting-head .button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.panel > form + .field-help {
+  margin-top: var(--space-4);
+}
+
+.posting-head .btn {
+  margin-top: 0;
+}
+
+.todo,
+.board ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.todo {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: var(--space-2);
+}
+
+.todo a,
+.board li a {
+  display: block;
+  color: var(--fg);
+  text-decoration: none;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.todo a {
+  height: 100%;
+  padding: var(--space-3) var(--space-4);
+}
+
+.todo strong {
+  margin-right: var(--space-1);
+  font-size: var(--text-lg);
+}
+
+.todo a:hover,
+.board li a:hover {
+  border-color: var(--accent);
+}
+
+.view-switch {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+}
+
+.view-switch a {
+  padding: 7px 14px;
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.view-switch a:focus-visible {
+  outline-offset: -3px;
+}
+
+.view-switch [aria-current="page"] {
+  color: var(--bg);
+  background: var(--fg);
+  font-weight: 600;
+}
+
+.board {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.board > section {
+  min-height: 180px;
+  padding: var(--space-3);
+  background: var(--surface-2);
+  border-radius: var(--radius);
+}
+
+.board h3 {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 0 var(--space-3);
+}
+
+.board li + li {
+  margin-top: var(--space-2);
+}
+
+.board li a {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.board li .muted {
+  font-size: var(--text-xs);
+}
+
+@media (max-width: 1000px) {
+  .board {
+    grid-template-columns: 1fr;
+  }
+
+  .board > section {
+    min-height: 0;
+  }
+}
+
+.plan-summary {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-4);
+}
+
+.plan-summary dt {
+  color: var(--muted);
+}
+
+.plan-summary dd {
+  margin: 0;
+}
+
+.plan-summary ul {
+  margin: 0;
+  padding-left: 18px;
+}

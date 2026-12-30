@@ -138,6 +138,8 @@ export const STAGE_BADGE: Record<Stage, string> = {
 };
 // 한 번에 옮길 수 있는 인원이자 목록 한 쪽의 인원
 export const MOVE_MAX = 50;
+// 보드에서 단계마다 보이는 인원. 나머지는 목록에서 본다(W3).
+export const BOARD_MAX = 20;
 // 앞 단계로 되돌리거나 정한 결과를 바꾸는 이동(G8)
 export function needsReason(from: Stage, to: Stage) {
   const order: Stage[] = ["new", "document", "interview", "final", "passed"];
@@ -158,6 +160,8 @@ export const INTERVIEW = {
   comment: 2000,
   // 한 공고의 지원자에게 한꺼번에 배정할 수 있는 인원
   assign: 200,
+  // 배정 현황표에 보이는 지원자 수
+  status: 50,
 } as const;
 export const SCORES = [1, 2, 3, 4, 5] as const;
 

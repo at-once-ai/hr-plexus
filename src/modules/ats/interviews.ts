@@ -2,12 +2,19 @@
 // 배정은 그 공고를 맡은 HR만, 평가는 배정된 본인만 한다. DB(0065)가 이 규칙을 다시 막는다.
 // 다음 둘은 DB가 아니라 여기에서만 지킨다: 면접관에게 연락처를 빼는 것(암호문 한 덩어리라 DB가 나눌 수 없다),
 // 면접관을 겸한 HR에게 자기 평가 전까지 다른 평가를 감추는 것.
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { recordAudit } from "@/modules/auth";
 import { getTenant } from "@/modules/core-hr";
 import { isSubscribed, requireSubscribed } from "@/modules/subscription";
-import { keysOrRefuse, open, openFiles, reviewPosting } from "./applicants";
+import {
+  keysOrRefuse,
+  open,
+  openFiles,
+  reviewPosting,
+  submittedCount,
+  waitingCount,
+} from "./applicants";
 import type { Answers } from "./applications";
 import { sealJson } from "./crypto";
 import { type ApplicationForm, INTERVIEW, type InterviewItem, SCORES } from "./labels";
@@ -52,6 +59,58 @@ async function readPlan(tx: Tx, postingId: string) {
   return plan ?? null;
 }
 
+// 배정 현황표(W4): 면접 단계 지원자와 면접마다의 면접관. 점수는 싣지 않고 냈는지만 보인다.
+async function assignmentStatus(tx: Tx, postingId: string) {
+  const people = await tx
+    .select({
+      id: atsApplications.id,
+      sealed: atsApplications.sealed,
+      receivedAt: atsApplications.receivedAt,
+    })
+    .from(atsApplications)
+    .where(and(eq(atsApplications.postingId, postingId), eq(atsApplications.stage, "interview")))
+    // 면접관이 없는 사람, 평가를 기다리는 사람 순서로 위에 둔다.
+    .orderBy(
+      sql`case when ${waitingCount} + ${submittedCount} = 0 then 0 when ${waitingCount} > 0 then 1 else 2 end`,
+      asc(atsApplications.receivedAt),
+      asc(atsApplications.id),
+    )
+    .limit(INTERVIEW.status);
+  if (people.length === 0) return [];
+  const { rows } = await tx.execute<{
+    application_id: string;
+    id: string;
+    round: number;
+    name: string | null;
+    ended: boolean;
+    available: boolean;
+    submitted: boolean;
+  }>(sql`select a.id as application_id, i.assignment_id as id, i.round, i.name, i.available,
+      i.ended_at is not null as ended,
+      e.assignment_id is not null as submitted
+    from ats_applications a cross join lateral public.app_ats_interviewers(a.id) i
+    left join ats_evaluations e on e.assignment_id = i.assignment_id
+    where a.id in ${people.map((p) => p.id)} and (i.ended_at is null or e.assignment_id is not null)
+    order by i.round, i.assigned_at, i.assignment_id`);
+  const keys = keysOrRefuse();
+  const tenant = (await getTenant(tx)).id;
+  return people.map((p) => ({
+    id: p.id,
+    name: open<Answers>(p.sealed, tenant, [p.id, "application"], keys).name,
+    receivedAt: p.receivedAt,
+    interviewers: rows
+      .filter((r) => r.application_id === p.id)
+      .map((r) => ({
+        id: r.id,
+        round: r.round,
+        name: r.name ?? "이름 없음",
+        ended: r.ended,
+        submitted: r.submitted,
+        away: !r.submitted && !r.available,
+      })),
+  }));
+}
+
 export async function interviewPlan(tx: Tx, postingId: string) {
   const posting = await reviewPosting(tx, postingId, "ats.interview.plan");
   const plan = await readPlan(tx, posting.id);
@@ -77,6 +136,7 @@ export async function interviewPlan(tx: Tx, postingId: string) {
     locked: evaluated !== undefined,
     usedRounds: used.map((x) => x.round),
     interviewing: waiting.n,
+    people: await assignmentStatus(tx, posting.id),
   };
 }
 

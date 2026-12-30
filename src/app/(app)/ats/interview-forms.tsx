@@ -1,5 +1,6 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { INTERVIEW, type InterviewItem } from "@/modules/ats/client";
 import { assignInterviewerAction, endAssignmentAction, interviewPlanAction } from "./actions";
@@ -18,17 +19,22 @@ export function PlanForm({
   ...plan
 }: Plan & { postingId: string; version: number }) {
   const { state, pending, form } = useAtsForm(interviewPlanAction);
+  // 처음 정할 때만 펼쳐 둔다. 저장한 뒤에도 접지 않아야 결과 안내가 보인다.
+  const [open, setOpen] = useState(version === 0);
   return (
-    <form {...form} className="grid-form">
-      <input type="hidden" name="postingId" value={postingId} />
-      <input type="hidden" name="version" value={version} />
-      {/* 저장하면 칸을 저장된 값으로 다시 그리고, 결과 안내는 남긴다. */}
-      <PlanFields key={version} {...plan} />
-      <Result state={state} />
-      <button type="submit" disabled={pending}>
-        {pending ? "저장 중…" : "면접 기준 저장"}
-      </button>
-    </form>
+    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>{version === 0 ? "면접 기준 정하기" : "면접 기준 고치기"}</summary>
+      <form {...form} className="grid-form">
+        <input type="hidden" name="postingId" value={postingId} />
+        <input type="hidden" name="version" value={version} />
+        {/* 저장하면 칸을 저장된 값으로 다시 그리고, 결과 안내는 남긴다. */}
+        <PlanFields key={version} {...plan} />
+        <Result state={state} />
+        <button type="submit" disabled={pending}>
+          {pending ? "저장 중…" : "면접 기준 저장"}
+        </button>
+      </form>
+    </details>
   );
 }
 
@@ -115,20 +121,32 @@ function PlanFields({ rounds, usedRounds, items }: Plan) {
   );
 }
 
-// 지원자 번호가 없으면 공고의 면접 단계 지원자 모두에게 배정한다.
+// 지원서 화면은 applicationId로 한 명을, 면접 준비 화면은 people에서 고르거나 모두에게 배정한다.
 export function AssignForm({
   postingId,
   planVersion,
   applicationId,
   rounds,
+  people,
+  total,
 }: {
   postingId: string;
   planVersion: number;
   applicationId?: string;
   rounds: string[];
+  people?: { id: string; label: string }[];
+  total?: number;
 }) {
   const { state, pending, form } = useAtsForm(assignInterviewerAction);
   const [person, setPerson] = useState("");
+  // 현황표의 "배정하기"가 주소의 who로 대상을 알려 준다.
+  const who = useSearchParams().get("who") ?? "";
+  const [picked, setPicked] = useState(who);
+  useEffect(() => {
+    if (who) setPicked(who);
+  }, [who]);
+  // 고른 사람이 그사이 목록에서 빠지면 다시 고르게 한다. "모두"로 넘어가면 안 된다.
+  const target = picked === "all" || people?.some((x) => x.id === picked) ? picked : "";
   // 배정한 뒤에는 다음 사람을 적을 수 있게 비운다.
   useEffect(() => {
     if (state.message) setPerson("");
@@ -138,6 +156,29 @@ export function AssignForm({
       <input type="hidden" name="postingId" value={postingId} />
       <input type="hidden" name="planVersion" value={planVersion} />
       {applicationId ? <input type="hidden" name="applicationId" value={applicationId} /> : null}
+      {people ? (
+        <label>
+          지원자
+          <select
+            name="applicationId"
+            required
+            value={target}
+            onChange={(e) => {
+              setPicked(e.target.value);
+              // 같은 줄의 "배정하기"를 다시 눌러도 대상이 맞춰지게 주소를 비운다.
+              window.history.replaceState(null, "", window.location.pathname);
+            }}
+          >
+            <option value="">지원자를 고르세요</option>
+            <option value="all">면접 단계 모두({total}명)</option>
+            {people.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       <label>
         면접
         <select name="round" required defaultValue={1}>
@@ -166,7 +207,7 @@ export function AssignForm({
       </p>
       <Result state={state} />
       <button type="submit" disabled={pending}>
-        {pending ? "배정하는 중…" : applicationId ? "면접관 배정" : "모두에게 배정"}
+        {pending ? "배정하는 중…" : target === "all" ? "모두에게 배정" : "면접관 배정"}
       </button>
     </form>
   );
