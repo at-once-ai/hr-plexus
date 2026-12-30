@@ -1,74 +1,183 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import type { applicantInterviews } from "@/modules/ats";
 import { AssignForm, EndForm } from "./interview-forms";
 
-export type EvaluationView = {
-  items: { name: string }[];
-  scores: { score: number; note: string }[];
-  comment: string;
-};
+type Interviews = Awaited<ReturnType<typeof applicantInterviews>>;
+type Evaluation = { scores: { score: number; note: string }[]; comment: string };
 
-export function EvaluationBody({ items, scores, comment }: EvaluationView) {
+// 항목 × 면접관(W13). 평균과 순위는 내지 않는다(V7).
+export function EvaluationTable({
+  label,
+  items,
+  people,
+}: {
+  label: string;
+  items: { name: string }[];
+  // evaluation이 없으면 empty를 보인다
+  people: { id: string; head: ReactNode; evaluation: Evaluation | null; empty: string }[];
+}) {
+  return (
+    <div className="table-wrap">
+      <table className="evaluation-table" aria-label={label}>
+        <thead>
+          <tr>
+            <th scope="col">항목</th>
+            {people.map((p) => (
+              <th key={p.id} scope="col">
+                {p.head}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((item, i) => (
+            <tr key={item.name}>
+              <th scope="row">{item.name}</th>
+              {people.map((p) => (
+                <td key={p.id}>
+                  {p.evaluation ? (
+                    <>
+                      <strong>{p.evaluation.scores[i]?.score}점</strong>
+                      <div className="helpdesk-text">{p.evaluation.scores[i]?.note}</div>
+                    </>
+                  ) : (
+                    <span className="muted">{p.empty}</span>
+                  )}
+                </td>
+              ))}
+            </tr>
+          ))}
+          {people.some((p) => p.evaluation?.comment) ? (
+            <tr>
+              <th scope="row">전체 의견</th>
+              {people.map((p) => (
+                <td key={p.id}>
+                  {p.evaluation ? (
+                    <div className="helpdesk-text">{p.evaluation.comment || "적지 않음"}</div>
+                  ) : (
+                    <span className="muted">{p.empty}</span>
+                  )}
+                </td>
+              ))}
+            </tr>
+          ) : null}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const NoPlan = ({ postingId }: { postingId: string }) => (
+  <p>
+    면접 이름과 평가 항목을 아직 정하지 않았습니다.{" "}
+    <Link href={`/ats/${postingId}/interview`} prefetch={false}>
+      면접 준비로 가기
+    </Link>
+  </p>
+);
+
+// 맡은 HR의 지원서 화면: 받은 평가를 면접마다 모아 본다.
+export function EvaluationsPane({
+  postingId,
+  canAssign,
+  interviews: { rounds, items, assignments },
+  at,
+}: {
+  postingId: string;
+  canAssign: boolean;
+  interviews: Interviews;
+  at: (value: Date | null) => string;
+}) {
+  if (rounds.length === 0) return <NoPlan postingId={postingId} />;
+  // 평가 없이 배정이 끝난 사람은 면접관 탭에만 보인다.
+  const shown = assignments.filter((x) => x.submittedAt || !x.ended);
+  if (shown.length === 0) {
+    return (
+      <p className="empty">
+        {canAssign
+          ? "아직 평가할 면접관이 없습니다. 면접관 탭에서 배정합니다."
+          : "받은 평가가 없습니다. 면접관은 면접 단계에서 배정합니다."}
+      </p>
+    );
+  }
   return (
     <>
-      <dl className="workspace-facts">
-        {items.map((item, i) => (
-          <div key={item.name}>
-            <dt>{item.name}</dt>
-            <dd>
-              <strong>{scores[i]?.score}점</strong>
-              <div className="helpdesk-text">{scores[i]?.note}</div>
-            </dd>
+      {rounds.map((round, i) => {
+        const people = shown.filter((x) => x.round === i + 1);
+        if (people.length === 0) return null;
+        return (
+          <div key={round}>
+            <h3>{round}</h3>
+            <p className="muted">
+              {people.length}명 가운데 {people.filter((x) => x.submittedAt).length}명 냄
+            </p>
+            <EvaluationTable
+              label={`${round} 평가`}
+              items={items}
+              people={people.map((x) => ({
+                id: x.id,
+                head: (
+                  <>
+                    {x.name} {x.empNo ? <span className="muted">{x.empNo}</span> : null}
+                    {x.submittedAt ? (
+                      <div className="muted">
+                        {at(x.submittedAt)}
+                        {x.ended ? " · 배정 끝남" : ""}
+                      </div>
+                    ) : null}
+                  </>
+                ),
+                evaluation: x.evaluation,
+                empty: x.hidden ? "내 평가를 낸 뒤 보임" : "아직",
+              }))}
+            />
           </div>
-        ))}
-      </dl>
-      {comment ? <p className="helpdesk-text">전체 의견: {comment}</p> : null}
+        );
+      })}
+      <p className="field-help">평균과 순위는 내지 않습니다. 점수와 근거를 함께 봐 주세요.</p>
     </>
   );
 }
 
-// 맡은 HR의 지원서 화면: 면접관 배정과 받은 평가
-export function InterviewSection({
+// 맡은 HR의 지원서 화면: 면접관 배정
+export function InterviewersPane({
   postingId,
   applicationId,
   canAssign,
-  interviews: { version, rounds, items, assignments },
-  at,
+  interviews: { version, rounds, assignments },
 }: {
   postingId: string;
   applicationId: string;
   canAssign: boolean;
-  interviews: Awaited<ReturnType<typeof applicantInterviews>>;
-  at: (value: Date | null) => string;
+  interviews: Interviews;
 }) {
+  if (rounds.length === 0) return <NoPlan postingId={postingId} />;
   return (
-    <section className="panel" aria-labelledby="interview-heading">
-      <h2 id="interview-heading">면접과 평가</h2>
-      {rounds.length === 0 ? (
-        <p>
-          면접 이름과 평가 항목을 아직 정하지 않았습니다.{" "}
-          <Link href={`/ats/${postingId}/interview`} prefetch={false}>
-            면접 준비로 가기
-          </Link>
-        </p>
-      ) : null}
+    <>
+      {assignments.length === 0 ? <p className="empty">배정한 면접관이 없습니다.</p> : null}
       {rounds.map((round, i) => {
         const people = assignments.filter((x) => x.round === i + 1);
         return people.length === 0 ? null : (
           <div key={round}>
             <h3>{round}</h3>
-            <ul className="summary">
+            <ul className="interviewers">
               {people.map((x) => (
                 <li key={x.id}>
-                  <strong>{x.name}</strong>{" "}
-                  {x.empNo ? <span className="muted">{x.empNo}</span> : null}{" "}
-                  {x.submittedAt ? (
-                    <span className="badge success">평가 냄</span>
-                  ) : (
-                    <span className="badge">{x.ended ? "평가 없이 끝남" : "평가 전"}</span>
-                  )}{" "}
-                  {x.ended ? <span className="badge">배정 끝남</span> : null}
-                  {x.away ? <span className="badge warning">지금 볼 수 없음</span> : null}
+                  <div>
+                    <strong>{x.name}</strong>{" "}
+                    {x.empNo ? <span className="muted">{x.empNo}</span> : null}{" "}
+                    {x.submittedAt ? (
+                      <span className="badge success">평가 냄</span>
+                    ) : (
+                      <span className="badge">{x.ended ? "평가 없이 끝남" : "평가 전"}</span>
+                    )}{" "}
+                    {x.ended ? <span className="badge">배정 끝남</span> : null}
+                    {x.away ? <span className="badge warning">지금 볼 수 없음</span> : null}
+                  </div>
+                  {x.ended ? null : (
+                    <EndForm postingId={postingId} assignmentId={x.id} name={x.name} />
+                  )}
                   {x.away && !x.submittedAt ? (
                     <p className="field-help">
                       지금 재직 중이 아니거나 계정이 중지되어 지원서를 볼 수 없습니다. 복직하거나
@@ -76,36 +185,25 @@ export function InterviewSection({
                       배정하세요.
                     </p>
                   ) : null}
-                  {x.hidden ? (
-                    <p className="field-help">
-                      이 면접의 면접관이므로 내 평가를 낸 뒤에 볼 수 있습니다.
-                    </p>
-                  ) : null}
-                  {x.evaluation ? (
-                    <details>
-                      <summary>평가 보기 ({at(x.submittedAt)})</summary>
-                      <EvaluationBody items={items} {...x.evaluation} />
-                    </details>
-                  ) : null}
-                  {x.ended ? null : (
-                    <EndForm postingId={postingId} assignmentId={x.id} name={x.name} />
-                  )}
                 </li>
               ))}
             </ul>
           </div>
         );
       })}
-      {rounds.length === 0 ? null : canAssign ? (
-        <AssignForm
-          postingId={postingId}
-          planVersion={version}
-          applicationId={applicationId}
-          rounds={rounds}
-        />
+      {canAssign ? (
+        <>
+          <h3>면접관 배정하기</h3>
+          <AssignForm
+            postingId={postingId}
+            planVersion={version}
+            applicationId={applicationId}
+            rounds={rounds}
+          />
+        </>
       ) : (
         <p className="field-help">면접 단계의 지원자에게만 면접관을 배정할 수 있습니다.</p>
       )}
-    </section>
+    </>
   );
 }

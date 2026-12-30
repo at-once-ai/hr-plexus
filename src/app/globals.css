@@ -2152,3 +2152,252 @@ details > summary {
   margin: 0;
   padding-left: 18px;
 }
+
+/* 지원서와 평가를 나란히 보는 화면(2-3g-2). 메뉴를 뺀 실제 폭으로 나눈다. */
+.split-frame {
+  container-type: inline-size;
+  margin-top: var(--space-4);
+}
+
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.split-pane > .panel:first-child {
+  margin-top: 0;
+}
+
+.split-switch {
+  display: none;
+  margin-bottom: var(--space-3);
+}
+
+.split-switch button {
+  flex: 1;
+  margin: 0;
+  color: var(--fg);
+  background: var(--surface);
+  border: 0;
+  border-radius: 0;
+}
+
+.split-switch button:focus-visible {
+  outline-offset: -3px;
+}
+
+.split-switch [aria-pressed="true"] {
+  color: var(--bg);
+  background: var(--fg);
+}
+
+@container (min-width: 821px) {
+  .split-pane.follow {
+    position: sticky;
+    top: var(--space-4);
+    max-height: calc(100vh - 2 * var(--space-4));
+    overflow: auto;
+  }
+}
+
+@container (max-width: 820px) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .split-switch {
+    display: flex;
+  }
+
+  .split-pane[data-off] {
+    display: none;
+  }
+}
+
+.pane-tabs {
+  display: flex;
+  gap: var(--space-5);
+  margin-bottom: var(--space-4);
+  border-bottom: 1px solid var(--line);
+}
+
+.pane-tabs button {
+  margin: 0;
+  padding: var(--space-2) 2px;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+}
+
+.pane-tabs [aria-selected="true"] {
+  color: var(--fg);
+  border-bottom-color: var(--accent);
+}
+
+.evaluation-table th,
+.evaluation-table td {
+  vertical-align: top;
+}
+
+.evaluation-table td,
+.evaluation-table thead th + th {
+  min-width: 150px;
+}
+
+.evaluation-table .muted {
+  font-weight: 400;
+}
+
+.interviewers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.interviewers li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.interviewers button {
+  margin: 0;
+}
+
+.applicant-nav,
+.applicant-nav nav,
+.applicant-contact,
+.stage-move .button-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.applicant-nav {
+  justify-content: space-between;
+}
+
+.applicant-nav .btn {
+  margin: 0;
+}
+
+.applicant-nav [aria-disabled] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.applicant-head h2,
+.applicant-head p {
+  margin: 0 0 var(--space-1);
+}
+
+.stage-steps {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-1);
+  margin: var(--space-4) 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+  text-align: center;
+  color: var(--muted);
+}
+
+.stage-steps li {
+  padding-top: var(--space-2);
+  border-top: 4px solid var(--line);
+}
+
+.stage-steps [data-done] {
+  color: var(--fg);
+  border-top-color: var(--accent);
+}
+
+.stage-steps [aria-current] {
+  font-weight: 700;
+}
+
+.stage-move button {
+  margin: 0;
+}
+
+.score {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.score label {
+  position: relative;
+  display: block;
+  padding: var(--space-2) 0;
+  text-align: center;
+  font-weight: 600;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+/* 단추처럼 보이게 하되 키보드와 화면 낭독기는 라디오 단추로 쓴다. */
+.score input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.score label:has(:checked) {
+  color: var(--bg);
+  background: var(--fg);
+  border-color: var(--fg);
+}
+
+.score label:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 고대비 모드는 배경색을 지우므로 고른 점수를 라디오 단추로 보인다. */
+@media (forced-colors: active) {
+  .score input {
+    position: static;
+    width: 16px;
+    height: 16px;
+    opacity: 1;
+  }
+}
+
+/* 옆으로 넘겨도 항목 이름은 남는다. */
+.evaluation-table th:first-child {
+  position: sticky;
+  left: 0;
+  min-width: 90px;
+  background: var(--surface);
+}
+
+.evaluation-table thead th:first-child {
+  background: var(--surface-2);
+}
+
+.split-pane .table-wrap + .field-help,
+.split-pane [role="tabpanel"] > .field-help {
+  margin-top: var(--space-3);
+}
+
+.stage-move .reject,
+.stage-move .reject:hover:not(:disabled) {
+  color: var(--danger);
+}

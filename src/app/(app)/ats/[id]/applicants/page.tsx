@@ -119,7 +119,7 @@ async function Board({
                       const state = cardState(a);
                       return (
                         <li key={a.id}>
-                          <Link href={`${base}/${a.id}`} prefetch={false}>
+                          <Link href={`${base}/${a.id}?view=board&stage=${stage}`} prefetch={false}>
                             <strong>{a.name}</strong>
                             <span className="muted">
                               {a.receivedAt
@@ -174,12 +174,12 @@ async function List({
   page: string;
 }) {
   const { timezone } = await loadShell();
-  const link = (stage: Stage | null, to = 1, unread = false) => {
+  const link = (stage: Stage | null, to = 1, unread = false, id = "") => {
     const q = new URLSearchParams({ view: "list" });
     if (stage) q.set("stage", stage);
     if (unread) q.set("unread", "1");
     if (to > 1) q.set("page", String(to));
-    return `${base}?${q}`;
+    return `${base}${id ? `/${id}` : ""}?${q}`;
   };
   return (
     <>
@@ -246,7 +246,7 @@ async function List({
                       />
                     </td>
                     <td>
-                      <Link href={`${base}/${a.id}`} prefetch={false}>
+                      <Link href={link(view.stage, 1, view.unread, a.id)} prefetch={false}>
                         {a.name}
                       </Link>{" "}
                       {a.unread ? <span className="badge info">읽지 않음</span> : null}{" "}

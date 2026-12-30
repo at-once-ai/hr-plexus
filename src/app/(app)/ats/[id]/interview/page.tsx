@@ -84,7 +84,10 @@ export default async function InterviewPlanPage({ params }: { params: Promise<{ 
                   {p.people.map((x) => (
                     <tr key={x.id}>
                       <td className="nowrap">
-                        <Link href={`/ats/${p.posting.id}/applicants/${x.id}`} prefetch={false}>
+                        <Link
+                          href={`/ats/${p.posting.id}/applicants/${x.id}?view=list&stage=interview`}
+                          prefetch={false}
+                        >
                           {x.name}
                         </Link>{" "}
                         {x.interviewers.every((r) => r.ended) ? (

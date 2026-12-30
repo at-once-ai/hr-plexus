@@ -8,6 +8,7 @@ import { setupAuthCompany, TODAY } from "@/test/auth-fixture";
 import { createTestDb } from "@/test/db";
 import { syntheticPdf } from "@/test/pdf-fixture";
 import {
+  applicantNeighbors,
   applicantPage,
   CareerIntake,
   createPosting,
@@ -279,6 +280,52 @@ describe("지원자 보기", () => {
     expect(new Set([...first.applicants, ...second.applicants].map((a) => a.id)).size).toBe(51);
     expect(beyond).toMatchObject({ page: 2, applicants: second.applicants });
     expect((await page(Number.NaN)).page).toBe(1);
+  });
+
+  it("보던 목록의 순서대로 앞뒤 지원자를 찾고, 조건을 벗어나도 자리를 지킨다", async () => {
+    const posting = await publish();
+    const ids: string[] = [];
+    for (let i = 0; i < 4; i++) ids.push(await receive(posting));
+    await receive(await publish());
+    const order = (await as("hrAll", (tx) => listApplicants(tx, posting))).applicants.map(
+      (x) => x.id,
+    );
+    expect([...order].sort()).toEqual([...ids].sort());
+    const near = (id: string, filter = {}, who = "hrAll") =>
+      as(who, (tx) => applicantNeighbors(tx, posting, id, filter));
+    expect(await near(order[0])).toMatchObject({ previous: null, next: order[1], position: 1 });
+    expect(await near(order[3])).toMatchObject({ previous: order[2], next: null, total: 4 });
+
+    await move(posting, order[1], 0, "document");
+    expect(await near(order[0], { stage: "new" })).toMatchObject({ next: order[2], total: 3 });
+    // 방금 옮긴 사람은 보던 단계에 자리가 남아 이어서 넘길 수 있다.
+    expect(await near(order[1], { stage: "new" })).toMatchObject({
+      previous: order[0],
+      next: order[2],
+      position: 2,
+      total: 4,
+    });
+    await as("hrAll", (tx) => viewApplicant(tx, order[0]));
+    expect(await near(order[1], { unread: true })).toMatchObject({ previous: null, total: 3 });
+    expect((await near(order[0], { stage: "없는 단계" })).stage).toBeNull();
+
+    expect(await near(order[3], { stage: "new", unread: true })).toMatchObject({
+      previous: order[2],
+      total: 2,
+    });
+    const team = await receive(posting);
+    expect(await near(team, {}, "hrSales")).toMatchObject({ next: order[0], total: 5 });
+    const root = await publish(c.rootOrgId);
+    const hidden = await receive(root);
+    await expect(as("hrSales", (tx) => applicantNeighbors(tx, root, hidden))).rejects.toThrow(
+      "찾을 수 없습니다",
+    );
+    await expect(near(order[0], {}, "exec")).rejects.toThrow("맡은 HR");
+    await expect(
+      other.as("hrAll", (tx) => applicantNeighbors(tx, posting, order[0])),
+    ).rejects.toThrow("찾을 수 없습니다");
+    const elsewhere = await receive(await publish());
+    await expect(near(elsewhere)).rejects.toThrow("찾을 수 없습니다");
   });
 
   it("같은 공고의 같은 이메일이나 휴대폰을 중복 지원으로 표시한다", async () => {
