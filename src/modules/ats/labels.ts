@@ -149,13 +149,34 @@ export function needsReason(from: Stage, to: Stage) {
 
 // ---- 면접(2-3c-2) ----
 
-export type InterviewItem = { name: string; guide: string };
+export type InterviewItem = {
+  name: string;
+  guide: string;
+  // 아래는 적은 것만 저장한다(W8~W10).
+  questions?: string[];
+  // ANCHOR_SCORES 순서. 적지 않은 자리는 빈 글이다.
+  anchors?: string[];
+  // 이 항목을 쓰지 않는 면접의 번호(1부터)
+  skip?: number[];
+};
+// 점수 기준을 적는 점수
+export const ANCHOR_SCORES = [1, 3, 5] as const;
+export const roundItems = (items: InterviewItem[], round: number) =>
+  items.filter((item) => !item.skip?.includes(round));
+// 화면이 이 문구로 이미 낸 평가인지 알아본다.
+export const SUBMITTED = "이미 평가를 냈습니다.";
+
 export const INTERVIEW = {
   rounds: 5,
   roundName: 30,
   items: 10,
   itemName: 50,
   guide: 300,
+  questions: 3,
+  question: 200,
+  anchor: 200,
+  templates: 50,
+  templateName: 50,
   note: 1000,
   comment: 2000,
   // 한 공고의 지원자에게 한꺼번에 배정할 수 있는 인원

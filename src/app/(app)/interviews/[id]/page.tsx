@@ -92,10 +92,10 @@ export default async function InterviewPage({
             ) : (
               <>
                 <p className="field-help">
-                  다른 면접관의 평가는 내 평가를 낸 뒤에 보입니다. 쓰는 동안 저장되지 않으니 한 번에
-                  내 주세요.
+                  다른 면접관의 평가는 내 평가를 낸 뒤에 보입니다. 쓰는 내용은 자동으로 임시
+                  저장되며, 내기 전에는 나만 볼 수 있습니다.
                 </p>
-                <EvaluationForm id={v.id} itemsVersion={v.itemsVersion} items={v.items} />
+                <EvaluationForm id={v.id} />
               </>
             )}
           </div>

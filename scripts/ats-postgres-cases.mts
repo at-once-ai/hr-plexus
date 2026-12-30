@@ -1,6 +1,6 @@
 // 2-3a 채용 공고: 실제 PostgreSQL에서 동시 처리와 최소 권한을 확인한다.
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { atsKeys } from "@/config/env";
 import type { Db, Tx } from "@/db/client";
@@ -15,9 +15,12 @@ import {
   type PostingInput,
   purgeUnconfirmedApplications,
   retentionSetting,
+  saveDraft,
+  saveTemplate,
   setCareer,
   setInterviewPlan,
   setRetention,
+  submitEvaluation,
   updatePosting,
   viewPosting,
 } from "@/modules/ats";
@@ -438,6 +441,85 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
   );
   assert.equal(lockRace[0].status, "fulfilled");
   rejected(lockRace[1], /평가가 나와서/);
+  // 임시 저장과 제출·배정 종료가 겹쳐도 교착이 없고, 낸 뒤에는 초안이 남지 않는다.
+  const writer = randomUUID();
+  const written = { itemsVersion: 1, scores: [{ score: 3, note: "근거" }], comment: "" };
+  const seat = async (who: "lead1" | "m2" | "divHead", person: string) => {
+    await c.as("hrAll", (tx) =>
+      assignInterviewer(tx, solo, {
+        planVersion: 1,
+        round: 1,
+        person,
+        applicationId: soloGuest.id,
+      }),
+    );
+    const { rows } = await db.execute(
+      sql`select id from ats_interview_assignments where application_id = ${soloGuest.id} and user_id = ${c.users[who]}`,
+    );
+    const { id } = rows[0] as { id: string };
+    const save = (tx: Tx) => saveDraft(tx, id, { version: 0, writer, ...written }, keys);
+    await c.as(who, save);
+    return { id, save };
+  };
+  const draftsOf = async (id: string) =>
+    (await db.execute(sql`select 1 from ats_evaluation_drafts where assignment_id = ${id}`)).rows
+      .length;
+  const sooner = await seat("lead1", "김일팀");
+  const draftFirst = await blockedRace(
+    (ready, gate) =>
+      c.as("lead1", async (tx) => {
+        await sooner.save(tx);
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      c.as("lead1", async (tx) => {
+        await mark(tx);
+        await submitEvaluation(tx, sooner.id, written, keys);
+      }),
+  );
+  assert.deepEqual(
+    draftFirst.map((x) => x.status),
+    ["fulfilled", "fulfilled"],
+  );
+  assert.equal(await draftsOf(sooner.id), 0);
+  const tardy = await seat("m2", "바마케");
+  const submitFirst = await blockedRace(
+    (ready, gate) =>
+      c.as("m2", async (tx) => {
+        await submitEvaluation(tx, tardy.id, written, keys);
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      c.as("m2", async (tx) => {
+        await mark(tx);
+        await tardy.save(tx);
+      }),
+  );
+  assert.equal(submitFirst[0].status, "fulfilled");
+  rejected(submitFirst[1], /이미 평가를 냈습니다/);
+  assert.equal(await draftsOf(tardy.id), 0);
+  const gone = await seat("divHead", "강본부");
+  const endFirst = await blockedRace(
+    (ready, gate) =>
+      c.as("hrAll", async (tx) => {
+        await endAssignment(tx, solo, gone.id);
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      c.as("divHead", async (tx) => {
+        await mark(tx);
+        await gone.save(tx);
+      }),
+  );
+  assert.equal(endFirst[0].status, "fulfilled");
+  rejected(endFirst[1], /배정이 끝났거나/);
+  await c.as("hrAll", (tx) =>
+    saveTemplate(tx, solo, { planVersion: 1, name: "경합 서식", overwrite: false }),
+  );
+
   // 평가가 먼저 끝나면 단계 이동이 기다렸다가 되고, 평가는 남고 배정은 끝난다.
   const keepRace = await blockedRace(
     (ready, gate) =>
@@ -502,6 +584,8 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
     sql`ats_interview_plans`,
     sql`ats_interview_assignments`,
     sql`ats_evaluations`,
+    sql`ats_evaluation_templates`,
+    sql`ats_evaluation_drafts`,
   ]) {
     const found = await asOwner(
       sql`select 1 from public.${table} where tenant_id = ${c.tenantId}::uuid`,
@@ -513,6 +597,6 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
     );
   }
   console.log(
-    "채용 공고 실제 잠금 경합4종(게시·삭제·마감·보관 기간)·접수 경합4종(중복 저장·중복 제출과 확인·종료 선후)·지원자 단계 동시 이동·면접 경합8종(기준·항목·단계 선후·중복 배정·평가 선후)·보관 역할 최소 권한 통과",
+    "채용 공고 실제 잠금 경합4종(게시·삭제·마감·보관 기간)·접수 경합4종(중복 저장·중복 제출과 확인·종료 선후)·지원자 단계 동시 이동·면접 경합8종(기준·항목·단계 선후·중복 배정·평가 선후)·임시 저장 경합3종(제출 선후·배정 종료)·보관 역할 최소 권한 통과",
   );
 }

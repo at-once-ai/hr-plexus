@@ -2401,3 +2401,76 @@ details > summary {
 .stage-move .reject:hover:not(:disabled) {
   color: var(--danger);
 }
+
+/* 평가표 편집(2-3g-3): 왼쪽에서 항목을 고르고 오른쪽에서 적는다. */
+.item-editor {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.item-list {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.item-list button {
+  margin: 0;
+  justify-self: start;
+}
+
+.item-list button[aria-pressed] {
+  display: grid;
+  gap: var(--space-1);
+  justify-self: stretch;
+  justify-content: start;
+  justify-items: start;
+  height: auto;
+  padding: var(--space-3);
+  text-align: left;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.item-list button[aria-pressed="true"] {
+  background: var(--surface-2);
+  border-color: var(--accent);
+}
+
+.item-list .muted {
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.item-detail[hidden] {
+  display: none;
+}
+
+.anchors {
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+}
+
+.template-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: end;
+  margin: var(--space-4) 0;
+}
+
+.template-pick button {
+  margin: 0;
+}
+
+.ask {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.template-pick .field-help {
+  flex-basis: 100%;
+  margin: 0;
+}

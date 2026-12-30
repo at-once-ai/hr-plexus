@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { applicantInterviews } from "@/modules/ats";
+import { roundItems } from "@/modules/ats/client";
 import { AssignForm, EndForm } from "./interview-forms";
 
 type Interviews = Awaited<ReturnType<typeof applicantInterviews>>;
@@ -114,7 +115,7 @@ export function EvaluationsPane({
             </p>
             <EvaluationTable
               label={`${round} 평가`}
-              items={items}
+              items={roundItems(items, i + 1)}
               people={people.map((x) => ({
                 id: x.id,
                 head: (
