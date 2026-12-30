@@ -1,6 +1,6 @@
 // 2-3c-1 지원자 목록·지원서 보기·단계 이동(PRD 5.2, v1.30.103 G1~G12).
 // 그 공고의 조직을 맡은 HR만 쓴다. DB 정책(0064)이 같은 규칙을 다시 막는다.
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { atsKeys, EnvError } from "@/config/env";
 import type { Tx } from "@/db/client";
 import { hasOption } from "@/lib/input";
@@ -9,7 +9,7 @@ import { getTenant } from "@/modules/core-hr";
 import { requireSubscribed } from "@/modules/subscription";
 import type { Answers } from "./applications";
 import { type Envelope, type Place, sealJson, unseal } from "./crypto";
-import { MOVE_MAX, needsReason, STAGES, type Stage } from "./labels";
+import { BOARD_MAX, MOVE_MAX, needsReason, STAGES, type Stage } from "./labels";
 import {
   atsApplicationEvents,
   atsApplicationFiles,
@@ -67,64 +67,109 @@ const duplicated = sql<boolean>`exists (select 1 from ats_applications d
   where d.posting_id = ats_applications.posting_id and d.id <> ats_applications.id and d.status = 'received'
     and (d.email_key = ats_applications.email_key or d.phone_key = ats_applications.phone_key))`;
 
-export async function listApplicants(
-  tx: Tx,
-  postingId: string,
-  filter: { stage?: string; page?: number } = {},
-) {
-  const posting = await reviewPosting(tx, postingId, "ats.application.list");
-  const stage = filter.stage && hasOption(STAGES, filter.stage) ? (filter.stage as Stage) : null;
+// 아직 평가를 내지 않은 면접관 수. 단계를 옮기면 이들의 배정이 끝난다.
+export const waitingCount = sql<number>`(select count(*)::int from ats_interview_assignments m
+  where m.application_id = ats_applications.id and m.ended_at is null
+    and not exists (select 1 from ats_evaluations e where e.assignment_id = m.id))`;
+// 배정이 끝난 면접관의 평가는 세지 않는다. 면접 단계로 되돌아온 지원자는 다시 배정해야 하기 때문이다(V5).
+export const submittedCount = sql<number>`(select count(*)::int from ats_evaluations e
+  join ats_interview_assignments m on m.id = e.assignment_id
+  where m.application_id = ats_applications.id and m.ended_at is null)`;
+
+const CARD = {
+  id: atsApplications.id,
+  sealed: atsApplications.sealed,
+  stage: atsApplications.stage,
+  version: atsApplications.stageVersion,
+  receivedAt: atsApplications.receivedAt,
+  viewedAt: atsApplications.firstViewedAt,
+  emailConfirmed: sql<boolean>`email_confirmed_at is not null`,
+  duplicated,
+  waiting: waitingCount,
+  submitted: submittedCount,
+};
+type Sealed = { id: string; sealed: Envelope; viewedAt: Date | null };
+// 이름만 풀고 연락처와 답변은 내보내지 않는다(G2).
+async function named<T extends Sealed>(tx: Tx, rows: T[]) {
+  const tenant = (await getTenant(tx)).id;
+  const keys = rows.length > 0 ? keysOrRefuse() : null;
+  return rows.map(({ sealed, viewedAt, ...row }) => ({
+    ...row,
+    unread: viewedAt === null,
+    name: open<Answers>(sealed, tenant, [row.id, "application"], keys as Keys).name,
+  }));
+}
+
+async function stageCounts(tx: Tx, postingId: string) {
   const counts = await tx
     .select({ stage: atsApplications.stage, n: sql<number>`count(*)::int` })
     .from(atsApplications)
     .where(eq(atsApplications.postingId, postingId))
     .groupBy(atsApplications.stage);
-  const byStage = new Map(counts.map((r) => [r.stage, r.n]));
-  const total = counts.reduce((sum, r) => sum + r.n, 0);
-  const matching = stage ? (byStage.get(stage) ?? 0) : total;
+  return {
+    byStage: Object.fromEntries(counts.map((r) => [r.stage, r.n])) as Partial<
+      Record<Stage, number>
+    >,
+    total: counts.reduce((sum, r) => sum + r.n, 0),
+  };
+}
+
+// 단계별 보드(W3). 불합격은 목록에서만 보고, 단계마다 최근에 접수한 사람부터 BOARD_MAX명을 보인다.
+export async function applicantBoard(tx: Tx, postingId: string) {
+  const posting = await reviewPosting(tx, postingId, "ats.application.list");
+  const rows = await tx
+    .select(CARD)
+    .from(atsApplications)
+    .where(
+      sql`${atsApplications.id} in (select r.id from (
+        select a.id, row_number() over (partition by a.stage order by a.received_at desc, a.id) as n
+        from ats_applications a where a.posting_id = ${posting.id} and a.stage <> 'rejected') r
+      where r.n <= ${BOARD_MAX})`,
+    )
+    .orderBy(desc(atsApplications.receivedAt), asc(atsApplications.id));
+  return { ...(await stageCounts(tx, posting.id)), applicants: await named(tx, rows) };
+}
+
+export async function listApplicants(
+  tx: Tx,
+  postingId: string,
+  filter: { stage?: string; unread?: boolean; page?: number } = {},
+) {
+  const posting = await reviewPosting(tx, postingId, "ats.application.list");
+  const stage = filter.stage && hasOption(STAGES, filter.stage) ? (filter.stage as Stage) : null;
+  const unread = filter.unread === true;
+  const { byStage, total } = await stageCounts(tx, postingId);
+  const where = and(
+    eq(atsApplications.postingId, postingId),
+    stage ? eq(atsApplications.stage, stage) : undefined,
+    unread ? isNull(atsApplications.firstViewedAt) : undefined,
+  );
+  const [{ matching }] = await tx
+    .select({ matching: sql<number>`count(*)::int` })
+    .from(atsApplications)
+    .where(where);
   const pages = Math.max(1, Math.ceil(matching / PAGE));
   const wanted = Number.isInteger(filter.page) ? (filter.page as number) : 1;
   const page = Math.min(Math.max(wanted, 1), pages);
   const rows = await tx
     .select({
-      id: atsApplications.id,
-      sealed: atsApplications.sealed,
-      stage: atsApplications.stage,
-      version: atsApplications.stageVersion,
-      receivedAt: atsApplications.receivedAt,
-      viewedAt: atsApplications.firstViewedAt,
-      emailConfirmed: sql<boolean>`email_confirmed_at is not null`,
-      duplicated,
-      // 아직 평가를 내지 않은 면접관 수. 단계를 옮기면 이들의 배정이 끝난다.
-      waiting: sql<number>`(select count(*)::int from ats_interview_assignments m
-        where m.application_id = ats_applications.id and m.ended_at is null
-          and not exists (select 1 from ats_evaluations e where e.assignment_id = m.id))`,
+      ...CARD,
       files: sql<number>`(select count(*)::int from ats_application_files f where f.application_id = ats_applications.id)`,
     })
     .from(atsApplications)
-    .where(
-      and(
-        eq(atsApplications.postingId, postingId),
-        stage ? eq(atsApplications.stage, stage) : undefined,
-      ),
-    )
+    .where(where)
     .orderBy(desc(atsApplications.receivedAt), asc(atsApplications.id))
     .limit(PAGE)
     .offset((page - 1) * PAGE);
-  const tenant = (await getTenant(tx)).id;
-  const keys = rows.length > 0 ? keysOrRefuse() : null;
   return {
     posting: { id: posting.id, title: posting.title, status: posting.status },
     stage,
+    unread,
     page,
     pages,
     total,
-    byStage: Object.fromEntries(byStage) as Partial<Record<Stage, number>>,
-    applicants: rows.map(({ sealed, viewedAt, ...row }) => ({
-      ...row,
-      unread: viewedAt === null,
-      name: open<Answers>(sealed, tenant, [row.id, "application"], keys as Keys).name,
-    })),
+    byStage,
+    applicants: await named(tx, rows),
   };
 }
 

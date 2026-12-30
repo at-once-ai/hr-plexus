@@ -1,9 +1,8 @@
 import Link from "next/link";
-import { viewPosting } from "@/modules/ats";
-import { POSTING_STATUS } from "@/modules/ats/client";
+import { postingHead, viewPosting } from "@/modules/ats";
 import { PostingBody } from "../../../posting-body";
-import { formatAt, loadShell } from "../../shell";
 import { DeleteDraftForm, StepForm } from "../forms";
+import { PostingHead } from "../posting-head";
 import { loadAts } from "../view";
 
 const DONE: Record<string, string> = {
@@ -14,7 +13,6 @@ const DONE: Record<string, string> = {
   close: "접수를 마감했습니다.",
   end: "공고를 종료했습니다.",
 };
-const KINDS = { publish: "게시", edit: "수정", close: "마감", end: "종료" } as const;
 
 export default async function PostingPage({
   params,
@@ -25,89 +23,50 @@ export default async function PostingPage({
 }) {
   const { id } = await params;
   const { done } = await searchParams;
-  const result = await loadAts((tx) => viewPosting(tx, id));
+  const result = await loadAts(async (tx) => ({
+    head: await postingHead(tx, id),
+    posting: await viewPosting(tx, id),
+  }));
   if (!result.ok) return <p className="alert">{result.message}</p>;
-  const p = result.value;
-  const { timezone } = await loadShell();
+  const { head, posting: p } = result.value;
   const c = p.content;
   const target = { id: p.id, version: p.version };
   const step = { draft: "publish", published: "close", closed: "end", ended: null } as const;
   const next = step[p.status];
   return (
     <>
-      <p>
-        <Link href="/ats">← 공고 목록</Link>
-      </p>
+      <PostingHead head={head} tab="content" />
       {done && Object.hasOwn(DONE, done) ? (
         <p className="alert success" role="status">
           {DONE[done]}
         </p>
       ) : null}
 
-      <section className="panel" aria-labelledby="posting-heading">
-        <h2 id="posting-heading">
-          {c.title}{" "}
-          <span className={POSTING_STATUS[p.status].badge}>{POSTING_STATUS[p.status].label}</span>
-        </h2>
-        <p className="muted">
-          {p.orgName} · {p.jobName ?? "직무 없음"}
-        </p>
-        {p.status === "published" ? (
-          <p className="alert info">
-            {p.career.open ? (
-              <>
-                {p.overdue ? "채용 페이지에서 내려갔습니다. " : "채용 페이지에 보입니다. "}
-                <a href={`/careers/${p.career.slug}`} target="_blank" rel="noreferrer">
-                  채용 페이지 열기(새 창)
-                </a>
-              </>
+      {p.status === "published" ? (
+        <p className="alert info">
+          {p.career.open ? (
+            p.overdue ? (
+              "채용 페이지에서 내려갔습니다."
             ) : (
-              <>
-                채용 페이지가 닫혀 있어 외부에는 보이지 않습니다.{" "}
-                {p.career.available ? (
-                  <Link href="/ats/settings">채용 설정에서 열기</Link>
-                ) : (
-                  "이 환경에서는 아직 열 수 없습니다."
-                )}
-              </>
-            )}
-          </p>
-        ) : null}
-        {p.overdue ? (
-          <p className="alert warning">
-            접수 마감일이 지났습니다. 접수를 마감하거나 날짜를 고쳐 주세요.
-          </p>
-        ) : null}
-        {p.status === "draft" ? null : (
-          <>
-            <p>
-              접수한 지원자 <strong>{p.received}명</strong>
-              {p.received > 0 ? ` (읽지 않음 ${p.unread}명)` : ""}
-            </p>
-            {p.canWrite && p.received > 0 ? (
-              <p>
-                <Link className="btn" href={`/ats/${p.id}/applicants`} prefetch={false}>
-                  지원자 보기
-                </Link>
-              </p>
-            ) : null}
-          </>
-        )}
-        {p.canWrite && p.status !== "ended" ? (
-          <p>
-            <Link href={`/ats/${p.id}/interview`} prefetch={false}>
-              면접 이름·평가 항목 정하기, 면접관 배정
-            </Link>
-          </p>
-        ) : null}
-        {p.canWrite && (p.status === "draft" || p.status === "published") ? (
-          <p>
-            <Link className="btn secondary" href={`/ats/${p.id}/edit`}>
-              공고 고치기
-            </Link>
-          </p>
-        ) : null}
-      </section>
+              "채용 페이지에 보입니다."
+            )
+          ) : (
+            <>
+              채용 페이지가 닫혀 있어 외부에는 보이지 않습니다.{" "}
+              {p.career.available ? (
+                <Link href="/ats/settings">채용 설정에서 열기</Link>
+              ) : (
+                "이 환경에서는 아직 열 수 없습니다."
+              )}
+            </>
+          )}
+        </p>
+      ) : null}
+      {p.overdue ? (
+        <p className="alert warning">
+          접수 마감일이 지났습니다. 접수를 마감하거나 날짜를 고쳐 주세요.
+        </p>
+      ) : null}
 
       {p.status === "draft" || p.status === "published" ? (
         <section className="panel" aria-labelledby="wording-heading">
@@ -152,46 +111,6 @@ export default async function PostingPage({
             <StepForm key={next} {...target} step={next} retentionDays={p.retentionDays} />
           )}
           {p.status === "draft" ? <DeleteDraftForm {...target} /> : null}
-        </section>
-      ) : null}
-
-      {p.history.length > 0 ? (
-        <section className="panel" aria-labelledby="history-heading">
-          <h2 id="history-heading">변경 이력</h2>
-          <ul className="summary">
-            {p.history.map((h) => (
-              <li key={h.version}>
-                <strong>{KINDS[h.kind]}</strong> {formatAt(h.at, timezone)}
-                {h.reason ? <div>이유: {h.reason}</div> : null}
-                {h.changes.length > 0 ? (
-                  <details>
-                    <summary>바뀐 내용: {h.changes.map((x) => x.label).join(", ")}</summary>
-                    <div className="table-wrap">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>항목</th>
-                            <th>전</th>
-                            <th>후</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {h.changes.map((x) => (
-                            <tr key={x.label}>
-                              <td className="nowrap">{x.label}</td>
-                              <td className="helpdesk-text">{x.before}</td>
-                              <td className="helpdesk-text">{x.after}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </details>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-          <p className="field-help">처리한 사람은 시스템 관리자가 감사 로그에서 확인합니다.</p>
         </section>
       ) : null}
     </>

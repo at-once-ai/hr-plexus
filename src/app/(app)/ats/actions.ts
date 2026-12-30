@@ -187,7 +187,10 @@ export async function interviewPlanAction(_prev: AtsState, data: FormData): Prom
 }
 
 export async function assignInterviewerAction(_prev: AtsState, data: FormData): Promise<AtsState> {
-  const applicationId = trimmed(data, "applicationId") || undefined;
+  // 고르지 않은 것과 "모두"를 구분한다. 빈 값을 모두로 보면 엉뚱한 지원서가 열린다.
+  const target = trimmed(data, "applicationId");
+  if (!target) return { error: "면접관을 배정할 지원자를 골라 주세요." };
+  const applicationId = target === "all" ? undefined : target;
   const result = await run((tx) =>
     assignInterviewer(tx, trimmed(data, "postingId"), {
       planVersion: whole(trimmed(data, "planVersion")),

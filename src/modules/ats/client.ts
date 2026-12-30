@@ -3,6 +3,7 @@ export {
   APPLY_LIMITS,
   type ApplicationForm,
   type ApplicationInput,
+  BOARD_MAX,
   CAREER_SLUG,
   EMPLOYMENT_TYPES,
   FIELD_USES,
