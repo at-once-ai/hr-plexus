@@ -46,24 +46,8 @@ export default async function ResultPage({
     return { admin, hrAll, view: await migrationResult(tx, date) };
   });
   return (
-    <main className="card wide">
-      <p className="muted">
-        <a href="/">← 처음으로</a>
-        {data?.admin && (
-          <>
-            {" "}
-            · <a href="/migration">데이터 이관</a>
-          </>
-        )}
-        {data?.hrAll && (
-          <>
-            {" "}
-            · <a href="/migration/history">과거 이력 이관</a>
-          </>
-        )}{" "}
-        · <a href="/migration/guide">이관 가이드</a>
-      </p>
-      <h1>이관 결과 확인</h1>
+    <section className="panel">
+      <h2>이관 결과 확인</h2>
       {!data && <p>시스템 관리자와 전사 범위 HR 담당자만 볼 수 있습니다.</p>}
       {data && (
         <>
@@ -86,10 +70,10 @@ export default async function ResultPage({
           )}
           {data.view.root && data.view.totals && (
             <section aria-live="polite">
-              <h2>
+              <h3>
                 {data.view.date} 기준: 재직 {data.view.totals.employees}명(그중 휴직{" "}
                 {data.view.totals.onLeave}명), 조직 {data.view.totals.orgs}개
-              </h2>
+              </h3>
               <ul className="org-tree">
                 <OrgTree node={data.view.root} />
               </ul>
@@ -97,6 +81,6 @@ export default async function ResultPage({
           )}
         </>
       )}
-    </main>
+    </section>
   );
 }

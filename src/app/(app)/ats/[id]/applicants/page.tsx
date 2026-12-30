@@ -4,6 +4,7 @@ import { applicantBoard, listApplicants, postingHead } from "@/modules/ats";
 import { BOARD_MAX, STAGE_BADGE, STAGES, type Stage } from "@/modules/ats/client";
 import { formatAt, loadShell } from "../../../shell";
 import { PostingHead, PostingTodo } from "../../posting-head";
+import { AtsUnavailable } from "../../unavailable";
 import { loadAts } from "../../view";
 import { MoveForm } from "./move-form";
 
@@ -37,14 +38,14 @@ export default async function ApplicantsPage({
           }),
         };
   });
-  if (!result.ok) return <p className="alert">{result.message}</p>;
+  if (!result.ok) return <AtsUnavailable message={result.message} />;
   const { head, ...views } = result.value;
   const base = `/ats/${head.id}/applicants`;
   return (
     <>
       <PostingHead head={head} tab="applicants" />
       <PostingTodo head={head} />
-      <section className="panel" aria-labelledby="applicants-heading">
+      <section aria-labelledby="applicants-heading">
         <div className="workspace-section-head">
           <h2 id="applicants-heading">지원자 {(views.board ?? views.list).total}명</h2>
           <nav className="view-switch" aria-label="보기 방식">
@@ -81,13 +82,17 @@ export default async function ApplicantsPage({
 type Card = Awaited<ReturnType<typeof applicantBoard>>["applicants"][number];
 // 이 단계에서 지금 할 일
 function cardState(a: Card) {
-  if (a.stage === "final") return { text: "결과 정할 차례", badge: "badge warning" };
+  if (a.stage === "final") return { text: "결과 정할 차례", count: "", tone: "warning" };
   if (a.stage !== "interview") return null;
-  if (a.waiting + a.submitted === 0) return { text: "면접관 없음", badge: "badge danger" };
+  if (a.waiting + a.submitted === 0) return { text: "면접관 없음", count: "", tone: "danger" };
   if (a.waiting > 0) {
-    return { text: `평가 ${a.submitted}/${a.waiting + a.submitted}`, badge: "badge warning" };
+    return {
+      text: "평가 기다림",
+      count: `${a.submitted}/${a.waiting + a.submitted}`,
+      tone: "violet",
+    };
   }
-  return { text: "평가 모두 냄", badge: "badge success" };
+  return { text: "평가 모두 냄", count: `${a.submitted}/${a.submitted}`, tone: "success" };
 }
 
 async function Board({
@@ -107,11 +112,15 @@ async function Board({
           .map((stage) => {
             const count = view.byStage[stage] ?? 0;
             return (
-              <section key={stage} aria-labelledby={`board-${stage}`}>
+              <section
+                key={stage}
+                className={stage === "passed" ? "goal" : undefined}
+                aria-labelledby={`board-${stage}`}
+              >
                 <h3 id={`board-${stage}`}>
                   {STAGES[stage]} <span className="muted">{count}</span>
                 </h3>
-                {count === 0 ? <p className="muted">없음</p> : null}
+                {count === 0 ? <p className="muted">지원자가 없습니다</p> : null}
                 <ul>
                   {view.applicants
                     .filter((a) => a.stage === stage)
@@ -120,20 +129,24 @@ async function Board({
                       return (
                         <li key={a.id}>
                           <Link href={`${base}/${a.id}?view=board&stage=${stage}`} prefetch={false}>
-                            <strong>{a.name}</strong>
-                            <span className="muted">
-                              {a.receivedAt
-                                ? `${formatAt(a.receivedAt, timezone).slice(0, 10)} 접수`
-                                : ""}
-                            </span>
-                            <span>
-                              {a.unread ? <span className="badge info">읽지 않음</span> : null}{" "}
-                              {state ? <span className={state.badge}>{state.text}</span> : null}{" "}
-                              {a.duplicated ? (
-                                <span className="badge warning">중복 지원</span>
+                            <span className="card-top">
+                              <strong>{a.name}</strong>{" "}
+                              <span className="muted">
+                                {a.receivedAt
+                                  ? `${formatAt(a.receivedAt, timezone).slice(5, 10)} 접수`
+                                  : ""}
+                              </span>
+                            </span>{" "}
+                            <span className="strips">
+                              {a.unread ? <span className="strip info">읽지 않음</span> : null}{" "}
+                              {state ? (
+                                <span className={`strip ${state.tone}`}>
+                                  {state.text} {state.count ? <span>{state.count}</span> : null}
+                                </span>
                               ) : null}{" "}
+                              {a.duplicated ? <span className="strip">중복 지원</span> : null}{" "}
                               {a.emailConfirmed ? null : (
-                                <span className="badge warning">이메일 미확인</span>
+                                <span className="strip">이메일 미확인</span>
                               )}
                             </span>
                           </Link>

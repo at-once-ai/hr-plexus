@@ -5,6 +5,7 @@ import { formatAt, loadShell } from "../../../shell";
 import { AssignForm } from "../../interview-forms";
 import { PlanForm, PlanSummary, SaveTemplateForm } from "../../plan-form";
 import { PostingHead } from "../../posting-head";
+import { AtsUnavailable } from "../../unavailable";
 import { loadAts } from "../../view";
 
 export default async function InterviewPlanPage({
@@ -21,7 +22,7 @@ export default async function InterviewPlanPage({
     plan: await interviewPlan(tx, id),
     templates: await listTemplates(tx),
   }));
-  if (!result.ok) return <p className="alert">{result.message}</p>;
+  if (!result.ok) return <AtsUnavailable message={result.message} />;
   const { head, plan: p, templates } = result.value;
   // 고른 서식은 양식에만 채운다. 저장해야 공고에 들어간다.
   const template = p.locked ? undefined : templates.find((x) => x.id === templateId);

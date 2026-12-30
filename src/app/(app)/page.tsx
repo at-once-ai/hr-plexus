@@ -66,41 +66,38 @@ export default async function Home({
       attendanceWidget = null;
     }
   }
-  const quick = [
-    ...(shell.modules.includes("attendance")
-      ? [{ href: "/attendance", title: "근태·휴가", text: "출퇴근 · 주 52시간 · 연차" }]
-      : []),
+  // 자주 쓰는 인사 기본과 구독 중인 모듈을 한 묶음으로 보인다.
+  const about: Record<string, string> = {
+    "/attendance": "출퇴근 · 주 52시간 · 연차",
+    "/hris": "인사기록카드 · 증명서",
+    "/ats": "공고 · 지원자 · 면접",
+    "/helpdesk": "사내 규정 질문",
+    "/econtract": "계약 작성 · 서명",
+  };
+  const people = [
+    { href: "/hr/org", title: "조직도", text: "조직 구조 · 인원" },
     ...(shell.seesPeople
       ? [{ href: "/hr/employees", title: "사원 찾기", text: "소속 · 사번 · 재직 상태" }]
       : []),
-    ...(shell.hr
-      ? [{ href: "/hr/changes", title: "발령 확인", text: "승인대기 · 확정 발령" }]
-      : []),
-    ...(shell.modules.includes("hris")
-      ? [
-          {
-            href: shell.hr ? "/hris" : "/hris/me",
-            title: "인사기록",
-            text: "기본 정보 · 인사기록카드",
-          },
-        ]
-      : []),
+    ...(shell.hr ? [{ href: "/hr/changes", title: "발령", text: "승인대기 · 확정 발령" }] : []),
     ...(shell.admin ? [{ href: "/settings", title: "설정", text: "회사 · 계정 · 기능 관리" }] : []),
   ];
+  const modules = shell.menuModules.map((m) => ({
+    // 카드 목록은 HR만 보므로 다른 직원은 내 카드로 바로 간다.
+    href: m.href === "/hris" && !shell.hr ? "/hris/me" : m.href,
+    title: m.label,
+    text: about[m.href] ?? "",
+  }));
   return (
     <main className="page wide">
-      <header className="workspace-home-heading">
-        <p className="eyebrow">나의 워크스페이스</p>
-        <h1>
-          오늘의 인사 업무를
-          <br />
-          한곳에서 시작하세요.
-        </h1>
-        <p>사람과 업무를 한눈에. 필요한 인사 업무를 시작하세요.</p>
-        <p className="home-identity">
-          <strong>{shell.session.email}</strong>
-          <span>{shell.roles.map((r) => ROLE_NAMES[r]).join(" · ") || "역할 없음"}</span>
-        </p>
+      <header className="page-head">
+        <div>
+          <h1>오늘의 업무</h1>
+          <p className="home-identity muted">
+            <span>{shell.session.email}</span>
+            <span>{shell.roles.map((r) => ROLE_NAMES[r]).join(" · ") || "역할 없음"}</span>
+          </p>
+        </div>
       </header>
       {changed && (
         <p className="notice" role="status">
@@ -130,10 +127,7 @@ export default async function Home({
         )
       )}
       {announcements.length > 0 && (
-        <section
-          className="panel support-banner"
-          aria-labelledby="operator-announcements-home-title"
-        >
+        <section className="panel" aria-labelledby="operator-announcements-home-title">
           <div className="workspace-section-head">
             <div>
               <h2 id="operator-announcements-home-title">운영사 점검·장애 공지</h2>
@@ -172,29 +166,6 @@ export default async function Home({
           )}
         </section>
       )}
-      <div className="workspace-home-grid">
-        <section className="workspace-home-feature">
-          <p className="workspace-kicker">인사 기본</p>
-          <h2>
-            조직의 현재 모습을
-            <br />
-            살펴보세요.
-          </h2>
-          <p>기준일의 조직 구조와 인원을 확인하고, 권한 범위 안의 사원 정보를 이어서 확인합니다.</p>
-          <a className="btn" href="/hr/org">
-            조직도 보기 →
-          </a>
-        </section>
-        <div className="workspace-quick-actions">
-          {quick.map((item) => (
-            <a key={item.href} href={item.href}>
-              <WorkspaceIcon href={item.href} />
-              <strong>{item.title}</strong>
-              <span>{item.text}</span>
-            </a>
-          ))}
-        </div>
-      </div>
       {expiring && (expiring.hrCount > 0 || expiring.businessCount > 0) && (
         <section className="panel" aria-labelledby="expiring-home-title">
           <div className="workspace-section-head">
@@ -267,39 +238,15 @@ export default async function Home({
         </section>
       )}
 
-      <h2>구독 중인 모듈</h2>
-      {shell.menuModules.length === 0 ? (
+      <h2>인사 기본</h2>
+      <QuickLinks items={people} />
+      <h2>업무</h2>
+      {modules.length === 0 ? (
         <p className="muted">
           구독 중인 업무 모듈이 없습니다. 기본 기능(인사 기본 정보·로그인)만 쓸 수 있습니다.
         </p>
       ) : (
-        <ul className="link-list module-cards">
-          {shell.menuModules.map((m) => (
-            <li key={m.code}>
-              <a href={m.href}>
-                <strong>{m.label}</strong>
-                <span>업무 시작 →</span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {shell.admin && (
-        <>
-          <h2>관리</h2>
-          <ul className="link-list">
-            <li>
-              <a href="/settings/accounts">계정·역할 관리</a>
-            </li>
-            <li>
-              <a href="/settings/audit">감사 로그</a>
-            </li>
-            <li>
-              <a href="/settings/subscription">구독·크레딧</a>
-            </li>
-          </ul>
-        </>
+        <QuickLinks items={modules} />
       )}
     </main>
   );
@@ -335,5 +282,25 @@ function AttendanceSummary({ widget }: { widget: AttendanceHomeWidget }) {
       )}
       <a href="/attendance">근태·휴가 자세히 보기</a>
     </p>
+  );
+}
+
+function QuickLinks({ items }: { items: { href: string; title: string; text: string }[] }) {
+  return (
+    <ul className="quick-links">
+      {items.map((item) => (
+        <li key={item.href}>
+          <a href={item.href}>
+            <span className="quick-icon">
+              <WorkspaceIcon href={item.href} />
+            </span>
+            <span>
+              <strong>{item.title}</strong>
+              {item.text ? <small>{item.text}</small> : null}
+            </span>
+          </a>
+        </li>
+      ))}
+    </ul>
   );
 }

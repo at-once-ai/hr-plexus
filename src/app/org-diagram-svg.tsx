@@ -35,7 +35,7 @@ export function OrgDiagramSvg({
           key={points.map((p) => p.join(",")).join(" ")}
           points={points.map((p) => p.join(",")).join(" ")}
           fill="none"
-          stroke="#a0aa99"
+          stroke="#b4bac4"
           strokeWidth={1.5}
           strokeLinejoin="round"
           strokeLinecap="round"
@@ -53,7 +53,7 @@ export function OrgDiagramSvg({
               height={b.h}
               rx={11}
               fill={root ? "#191a23" : "#ffffff"}
-              stroke={b.id === selected ? "#557735" : root ? "#191a23" : "#c4cebd"}
+              stroke={b.id === selected ? "#6f9a34" : root ? "#191a23" : "#d3d7de"}
               strokeWidth={b.id === selected ? 2.5 : 1}
             />
             {!root && (
@@ -63,10 +63,10 @@ export function OrgDiagramSvg({
                 width={b.w - 26}
                 height={3}
                 rx={1}
-                fill={b.level === 1 ? "#b5ff60" : "#e5eadf"}
+                fill={b.level === 1 ? "#b5ff60" : "#e6e8ec"}
               />
             )}
-            <text x={b.x + 16} y={b.y + 21} fontSize={10} fill={root ? "#c3c9bc" : "#62695e"}>
+            <text x={b.x + 16} y={b.y + 21} fontSize={10} fill={root ? "#c3c8d1" : "#626975"}>
               {b.caption ?? (root ? "회사" : "조직")}
             </text>
             {rowsAt(b.titleLines, b.y + 44, 22).map((row) => (
@@ -76,7 +76,7 @@ export function OrgDiagramSvg({
                 y={row.y}
                 fontSize={15}
                 fontWeight={600}
-                fill={root ? "#f4f5f1" : "#20231e"}
+                fill={root ? "#f3f4f6" : "#1b1d22"}
               >
                 {row.text}
               </text>
@@ -88,7 +88,7 @@ export function OrgDiagramSvg({
                   x={b.x + 16}
                   y={row.y}
                   fontSize={11}
-                  fill={root ? "#c3c9bc" : "#62695e"}
+                  fill={root ? "#c3c8d1" : "#626975"}
                 >
                   {row.text}
                 </text>

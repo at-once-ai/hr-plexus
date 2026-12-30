@@ -39,16 +39,16 @@ export async function PostingHead({ head: p, tab }: { head: Head; tab: Tab }) {
   ].filter(Boolean);
   return (
     <>
-      <p>
+      <p className="back">
         <Link href="/ats">← 공고 목록</Link>
       </p>
       <div className="posting-head">
         <div>
-          <h2>
+          <h1>
             {p.title}{" "}
             <span className={POSTING_STATUS[p.status].badge}>{POSTING_STATUS[p.status].label}</span>
             {p.overdue ? <span className="badge warning">마감일 지남</span> : null}
-          </h2>
+          </h1>
           <p className="muted">{facts.join(" · ")}</p>
         </div>
         <div className="button-row">
@@ -98,8 +98,10 @@ export function PostingTodo({ head }: { head: Head }) {
     { n: t.decide, label: "결과를 정할 지원자", href: `${base}/applicants?stage=final` },
   ].filter((x) => x.n > 0);
   return (
-    <section aria-labelledby="todo-heading">
-      <h3 id="todo-heading">지금 할 일</h3>
+    <section className="todo-section" aria-labelledby="todo-heading">
+      <h2 id="todo-heading" className="visually-hidden">
+        지금 할 일
+      </h2>
       {list.length === 0 && !t.planMissing ? (
         <p className="muted">지금 처리할 일이 없습니다.</p>
       ) : (

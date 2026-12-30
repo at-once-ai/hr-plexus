@@ -21,33 +21,12 @@ export default async function GuidePage() {
       ? await readFile(path.join(process.cwd(), "docs", "migration-guide.md"), "utf8")
       : null;
   return (
-    <main className="card wide guide">
-      <p className="muted">
-        <a href="/">← 처음으로</a>
-        {can.admin && (
-          <>
-            {" "}
-            · <a href="/migration">데이터 이관</a>
-          </>
-        )}
-        {can.hrAll && (
-          <>
-            {" "}
-            · <a href="/migration/history">과거 이력 이관</a>
-          </>
-        )}
-        {(can.admin || can.hrAll) && (
-          <>
-            {" "}
-            · <a href="/migration/result">이관 결과 확인</a>
-          </>
-        )}
-      </p>
+    <section className="panel guide">
       {source ? (
         <Markdown source={source} />
       ) : (
         <p>시스템 관리자와 전사 범위 HR 담당자만 이관 가이드를 볼 수 있습니다.</p>
       )}
-    </main>
+    </section>
   );
 }

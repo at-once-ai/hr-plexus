@@ -187,7 +187,7 @@ export function MigrationForm({ today }: { today: string }) {
 
       {step.kind === "checked" && !step.result.ok && (
         <section aria-live="polite">
-          <h2>오류 {step.result.errors.length}건</h2>
+          <h3>오류 {step.result.errors.length}건</h3>
           <p>고친 파일 전체를 다시 올리세요. 오류 표시 파일을 고쳐 그대로 올려도 됩니다.</p>
           {step.errorFile && (
             <button
@@ -208,7 +208,7 @@ export function MigrationForm({ today }: { today: string }) {
 
       {step.kind === "checked" && step.result.ok && (
         <section aria-live="polite">
-          <h2>검증 통과</h2>
+          <h3>검증 통과</h3>
           <p>이관 기준일 {baseDate}로 아래 내용을 반영합니다.</p>
           <SummaryList result={step.result} />
           <button type="button" onClick={apply} disabled={busy}>

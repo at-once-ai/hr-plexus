@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { newPosting } from "@/modules/ats";
 import { PostingForm } from "../forms";
+import { AtsUnavailable } from "../unavailable";
 import { loadAts } from "../view";
 
 const one = (value: string | string[] | undefined) =>
@@ -15,15 +16,15 @@ export default async function NewPostingPage({
   const result = await loadAts((tx) =>
     newPosting(tx, { planId: one(params.plan), jobCodeId: one(params.job) }),
   );
-  if (!result.ok) return <p className="alert">{result.message}</p>;
+  if (!result.ok) return <AtsUnavailable message={result.message} />;
   const view = result.value;
   return (
     <>
-      <p>
+      <p className="back">
         <Link href="/ats">← 공고 목록</Link>
       </p>
       <section className="panel" aria-labelledby="new-heading">
-        <h2 id="new-heading">새 공고</h2>
+        <h1 id="new-heading">새 공고</h1>
         {view.planMissing ? (
           <p className="alert warning">
             선택한 결원이 채워졌거나 바뀌어 빈 공고로 시작합니다. 목록에서 다시 확인해 주세요.

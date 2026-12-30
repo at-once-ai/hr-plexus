@@ -1,6 +1,7 @@
 import { postingHead, viewPosting } from "@/modules/ats";
 import { formatAt, loadShell } from "../../../shell";
 import { PostingHead } from "../../posting-head";
+import { AtsUnavailable } from "../../unavailable";
 import { loadAts } from "../../view";
 
 const KINDS = { publish: "게시", edit: "수정", close: "마감", end: "종료" } as const;
@@ -11,7 +12,7 @@ export default async function PostingHistoryPage({ params }: { params: Promise<{
     head: await postingHead(tx, id),
     history: (await viewPosting(tx, id)).history,
   }));
-  if (!result.ok) return <p className="alert">{result.message}</p>;
+  if (!result.ok) return <AtsUnavailable message={result.message} />;
   const { head, history } = result.value;
   const { timezone } = await loadShell();
   return (

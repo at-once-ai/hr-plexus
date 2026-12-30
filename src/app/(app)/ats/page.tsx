@@ -22,21 +22,26 @@ export default async function PostingsPage({
         </p>
       ) : null}
       <section className="panel" aria-labelledby="postings-heading">
-        <h2 id="postings-heading">채용 공고</h2>
-        {view.canWrite ? (
-          <p>
-            <Link className="btn" href="/ats/new">
-              새 공고 만들기
-            </Link>
-          </p>
-        ) : null}
-        {view.career.open ? (
-          <p>
-            <a href={`/careers/${view.career.slug}`} target="_blank" rel="noreferrer">
-              채용 페이지 열기(새 창)
-            </a>
-          </p>
-        ) : null}
+        <div className="workspace-section-head">
+          <h2 id="postings-heading">채용 공고</h2>
+          <div className="workspace-actions">
+            {view.career.open ? (
+              <a
+                className="btn secondary"
+                href={`/careers/${view.career.slug}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                채용 페이지 열기(새 창)
+              </a>
+            ) : null}
+            {view.canWrite ? (
+              <Link className="btn" href="/ats/new">
+                새 공고 만들기
+              </Link>
+            ) : null}
+          </div>
+        </div>
         {view.postings.length === 0 ? (
           <p className="empty">
             아직 공고가 없습니다.
