@@ -29,8 +29,13 @@
 이 절은 덧붙이지 않고 **바꿔 쓴다**. 지난 내용은 README 진행 기록과 계획서에 남긴다.
 
 - 마지막 작업일: 2026-12-30. PRD: v1.30.110 확정.
-- **확인·병합 대기:** PR99 모든 화면 새 디자인(2-3h-1), 그 위에 쌓은 규칙 문서 정리 PR.
+- **내일 이어서 할 일(2026-12-30 마감):**
+  1. 사용자에게 병합 확인을 받는다. 병합 지시는 아직 받지 않았다.
+  2. PR99(모든 화면 새 디자인, 2-3h-1)를 main에 병합한다. 전체검사는 통과했다.
+  3. PR100(규칙 문서 정리)의 기준 브랜치를 main으로 바꾸고, 전체검사가 통과하면 병합한다. PR99 위에 쌓여 있어 순서를 바꾸지 않는다.
+  4. 새 디자인 화면에 대한 의견을 듣고, 2-3h-2를 시작한다.
+- **답을 기다리는 것:** 옛 문서 4개(`docs/handoff-2026-12-09.md`, `docs/handoff-2026-12-11.md`, `docs/prd-v1.4-draft.md`, `docs/pr11-ci-fix.md`)를 지울지. 지우면 가리키는 링크도 고친다.
 - **지금 단계:** 채용(2-3). 기준 N1~N15와 결과는 `docs/phase2-3h-ats-modern-proposal.md`.
 - **다음 순서:** 2-3h-2(전형 단계 편집·끌어서 옮기기, DB 변경) → 2-3h-3(면접관 자동 배정·교체, 평가표) → 2-3h-4(공고 꾸미기) → 2-3d(안내 메일·면접 시간) → 2-3e → 2-3f. 그다음 협업은 `docs/phase-collab-proposal.md`의 "시작할 때 정할 것"부터.
-- **확인 서버:** `node .data/ats-apply-run.cjs npx next dev -p 3100`, DB `.data/pglite-ats-modern-20261230-h1`, 계정 `hr|hr-sales|exec|leader|member|admin@f4212aad.example.com`, 비밀번호 `sample1234`. 새 디자인 시안은 `node .data/mock2-20261230/server.cjs`(3102).
+- **확인 서버(2026-12-30 꺼 둠):** `node .data/ats-apply-run.cjs npx next dev -p 3100`, DB `.data/pglite-ats-modern-20261230-h1`, 계정 `hr|hr-sales|exec|leader|member|admin@f4212aad.example.com`, 비밀번호 `sample1234`. 새 디자인 시안은 `node .data/mock2-20261230/server.cjs`(3102).
 - **출시 전에 남은 것:** 위치정보 사업 등록·신고 등 법무 확인, 실제 메일·본인인증·AI 승인, 운영 키 책임자와 보관·파기 기준. 지원자 자동 삭제는 2-3e에서 만든다.
