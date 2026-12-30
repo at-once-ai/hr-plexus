@@ -17,6 +17,7 @@ export async function submitEvaluationAction(_prev: AtsState, data: FormData): P
   try {
     await withSession(getDb(), session, (tx) =>
       submitEvaluation(tx, id, {
+        itemsVersion: Number(data.get("itemsVersion") || Number.NaN),
         scores: Array.from({ length: INTERVIEW.items }, (_, i) => ({
           score: Number(data.get(`score${i}`) || Number.NaN),
           note: String(data.get(`note${i}`) ?? ""),

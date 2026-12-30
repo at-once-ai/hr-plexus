@@ -24,9 +24,17 @@ type Score = { score: number; note: string };
 type Evaluation = { scores: Score[]; comment: string };
 
 const gone = () =>
-  new AtsError("NOT_FOUND", "배정된 지원자를 찾을 수 없습니다. 배정이 끝났을 수 있습니다.");
+  new AtsError(
+    "NOT_FOUND",
+    "배정된 지원자를 찾을 수 없습니다. 배정이 끝났거나 지금 재직 중이 아니면 볼 수 없습니다.",
+  );
 const locked = () =>
-  new AtsError("CONFLICT", "면접관을 배정한 뒤에는 차수와 평가 항목을 바꿀 수 없습니다.");
+  new AtsError("CONFLICT", "이 공고에 평가가 나와서 면접 이름과 평가 항목을 바꿀 수 없습니다.");
+const itemsChanged = () =>
+  new AtsError(
+    "CONFLICT",
+    "쓰는 사이 평가 항목이 바뀌었습니다. 쓴 내용을 따로 옮겨 둔 뒤 새로 고쳐 다시 써 주세요.",
+  );
 type DbError = { code?: string; constraint?: string };
 const dbError = (error: unknown) => {
   const e = error as DbError & { cause?: DbError };
@@ -47,10 +55,14 @@ async function readPlan(tx: Tx, postingId: string) {
 export async function interviewPlan(tx: Tx, postingId: string) {
   const posting = await reviewPosting(tx, postingId, "ats.interview.plan");
   const plan = await readPlan(tx, posting.id);
-  const [used] = await tx
-    .select({ id: atsInterviewAssignments.id })
+  const used = await tx
+    .selectDistinct({ round: atsInterviewAssignments.round })
     .from(atsInterviewAssignments)
-    .where(eq(atsInterviewAssignments.postingId, posting.id))
+    .where(eq(atsInterviewAssignments.postingId, posting.id));
+  const [evaluated] = await tx
+    .select({ id: atsEvaluations.assignmentId })
+    .from(atsEvaluations)
+    .where(eq(atsEvaluations.postingId, posting.id))
     .limit(1);
   const [waiting] = await tx
     .select({ n: sql<number>`count(*)::int` })
@@ -61,7 +73,9 @@ export async function interviewPlan(tx: Tx, postingId: string) {
     rounds: plan?.rounds ?? [],
     items: plan?.items ?? [],
     version: plan?.version ?? 0,
-    locked: used !== undefined,
+    // 평가가 나오면 모두 잠기고, 그 전에는 배정한 면접의 이름만 잠긴다(V3).
+    locked: evaluated !== undefined,
+    usedRounds: used.map((x) => x.round),
     interviewing: waiting.n,
   };
 }
@@ -124,7 +138,11 @@ export async function setInterviewPlan(
             )
             .returning({ version: atsInterviewPlans.version });
   } catch (error) {
-    throw codeOf(error) === "23514" ? locked() : error;
+    if (codeOf(error) !== "23514") throw error;
+    if (dbError(error).constraint === "ats_interview_round_used") {
+      throw invalid("면접관을 배정한 면접의 이름과 순서는 바꾸거나 지울 수 없습니다.");
+    }
+    throw locked();
   }
   if (saved.length === 0) {
     throw new AtsError(
@@ -288,9 +306,10 @@ async function readEvaluations(tx: Tx, applicationId: string) {
     name: string | null;
     emp_no: string | null;
     ended: boolean;
+    available: boolean;
     mine: boolean;
   }>(
-    sql`select assignment_id, round, user_id, name, emp_no, ended_at is not null as ended,
+    sql`select assignment_id, round, user_id, name, emp_no, ended_at is not null as ended, available,
       user_id = public.app_user_id() as mine
     from public.app_ats_interviewers(${applicationId}::uuid)`,
   );
@@ -332,6 +351,8 @@ export async function applicantInterviews(tx: Tx, postingId: string, application
         name: r.name ?? "이름 없음",
         empNo: r.emp_no,
         ended: r.ended,
+        // 휴직·퇴사·계정 중지로 지금 지원서를 볼 수 없는 면접관(V5)
+        away: !r.ended && !r.available,
         submittedAt: evaluation?.submittedAt ?? null,
         hidden,
         evaluation:
@@ -350,6 +371,7 @@ type Mine = {
   application_id: string;
   title: string;
   round_name: string;
+  items_version: number;
   items: InterviewItem[];
   form: ApplicationForm | null;
   submitted: boolean;
@@ -358,7 +380,7 @@ type Mine = {
 const loadMine = async (tx: Tx) =>
   (
     await tx.execute<Mine>(
-      sql`select assignment_id, application_id, title, round_name, items, form,
+      sql`select assignment_id, application_id, title, round_name, items_version, items, form,
         submitted_at is not null as submitted
       from public.app_ats_my_interviews()`,
     )
@@ -435,6 +457,7 @@ export async function viewInterview(tx: Tx, given: string) {
     applicationId,
     title: mine.title,
     round: mine.round_name,
+    itemsVersion: mine.items_version,
     items: mine.items,
     form: mine.form,
     answers,
@@ -462,10 +485,12 @@ export async function viewInterview(tx: Tx, given: string) {
 export async function submitEvaluation(
   tx: Tx,
   given: string,
-  input: { scores: Score[]; comment: string },
+  // itemsVersion은 면접관이 화면에서 본 평가 항목이다. 바뀐 항목에 옛 점수가 붙지 않게 한다.
+  input: { itemsVersion: number; scores: Score[]; comment: string },
 ) {
   const mine = await myAssignment(tx, given);
   if (mine.submitted) throw new AtsError("CONFLICT", "이미 낸 평가는 고칠 수 없습니다.");
+  if (mine.items_version !== input.itemsVersion) throw itemsChanged();
   const scores = mine.items.map((item, i) => {
     const score = input.scores[i]?.score;
     if (!SCORES.some((s) => s === score)) {
@@ -487,12 +512,14 @@ export async function submitEvaluation(
     await tx.insert(atsEvaluations).values({
       assignmentId: id,
       postingId: row.postingId,
+      itemsVersion: input.itemsVersion,
       sealed: sealJson({ scores, comment }, tenant, [id, "evaluation"], keysOrRefuse()),
     });
   } catch (error) {
     const code = codeOf(error);
     if (code === "23505") throw new AtsError("CONFLICT", "이미 낸 평가는 고칠 수 없습니다.");
-    // 쓰는 사이 배정이 끝났다.
+    if (dbError(error).constraint === "ats_evaluation_items_changed") throw itemsChanged();
+    // 쓰는 사이 배정이 끝났거나 재직이 아니게 됐다.
     if (code === "42501") throw gone();
     throw error;
   }

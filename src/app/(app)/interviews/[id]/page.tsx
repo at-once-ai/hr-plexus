@@ -82,7 +82,7 @@ export default async function InterviewPage({
               다른 면접관의 평가는 내 평가를 낸 뒤에 보입니다. 쓰는 동안 저장되지 않으니 한 번에 내
               주세요.
             </p>
-            <EvaluationForm id={v.id} items={v.items} />
+            <EvaluationForm id={v.id} itemsVersion={v.itemsVersion} items={v.items} />
           </>
         )}
       </section>

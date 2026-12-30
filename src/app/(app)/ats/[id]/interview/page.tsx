@@ -17,7 +17,7 @@ export default async function InterviewPlanPage({ params }: { params: Promise<{ 
         <h2 id="plan-heading">면접 이름과 평가 항목</h2>
         {p.locked ? (
           <>
-            <p className="notice">면접관을 배정한 공고라 바꿀 수 없습니다.</p>
+            <p className="notice">이 공고에 평가가 나와서 바꿀 수 없습니다.</p>
             <h3>면접</h3>
             <ol>
               {p.rounds.map((name) => (
@@ -36,10 +36,10 @@ export default async function InterviewPlanPage({ params }: { params: Promise<{ 
           </>
         ) : (
           <PlanForm
-            key={p.version}
             postingId={p.posting.id}
             version={p.version}
             rounds={p.rounds}
+            usedRounds={p.usedRounds}
             items={p.items}
           />
         )}
@@ -66,7 +66,7 @@ export default async function InterviewPlanPage({ params }: { params: Promise<{ 
         )}
         <p className="field-help">
           나중에 면접 단계로 온 지원자는 따로 배정해야 합니다. 지원자가 면접 단계를 벗어나면 배정이
-          끝나고 면접관은 지원서를 볼 수 없습니다.
+          끝나고 면접관은 지원서를 볼 수 없습니다. 휴직한 면접관도 볼 수 없습니다.
         </p>
       </section>
     </>

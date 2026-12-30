@@ -1,5 +1,5 @@
--- 2-3c-2 면접 차수·평가 항목·면접관 배정·평가(PRD 5.2 R3·R5·R9, V1~V9는 임시 기준).
--- 면접관은 배정이 살아 있는 지원자만 읽는다. 지원자가 면접 단계를 벗어나면 배정이 끝난다.
+-- 2-3c-2 면접 차수·평가 항목·면접관 배정·평가(PRD 5.2 R3·R5·R9, V1~V9).
+-- 면접관은 배정이 살아 있는 지원자만 읽는다. 지원자가 면접 단계를 벗어나면 배정이 끝나고, 재직이 아니면 읽지 못한다.
 CREATE TABLE ats_interview_plans (
   tenant_id uuid NOT NULL DEFAULT app_tenant_id() REFERENCES tenants(id),
   posting_id uuid NOT NULL,
@@ -7,6 +7,8 @@ CREATE TABLE ats_interview_plans (
   items jsonb NOT NULL CHECK (jsonb_typeof(items) = 'array' AND jsonb_array_length(items) BETWEEN 1 AND 10
     AND pg_column_size(items) <= 20000),
   version integer NOT NULL DEFAULT 1 CHECK (version >= 1),
+  -- 평가 항목이 실제로 달라질 때만 오른다. 면접 이름만 고치면 쓰던 평가를 받는다.
+  items_version integer NOT NULL DEFAULT 1,
   updated_by uuid,
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, posting_id),
@@ -41,6 +43,8 @@ CREATE TABLE ats_evaluations (
   tenant_id uuid NOT NULL DEFAULT app_tenant_id() REFERENCES tenants(id),
   assignment_id uuid NOT NULL,
   posting_id uuid NOT NULL,
+  -- 면접관이 보고 쓴 평가 항목의 버전
+  items_version integer NOT NULL,
   sealed jsonb NOT NULL CHECK (jsonb_typeof(sealed) = 'object' AND pg_column_size(sealed) <= 200000),
   submitted_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, assignment_id),
@@ -48,10 +52,24 @@ CREATE TABLE ats_evaluations (
   FOREIGN KEY (tenant_id, posting_id) REFERENCES ats_postings(tenant_id, id)
 );
 --> statement-breakpoint
--- 지금 로그인한 면접관에게 살아 있는 배정
+-- 면접관이 될 수 있는 계정: 재직 중인 사원과 이어진, 중지되지 않은 계정
+CREATE FUNCTION app_ats_can_interview(p_user uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT EXISTS (SELECT 1 FROM public.users u
+    JOIN public.employees e ON e.tenant_id = u.tenant_id AND e.id = u.employee_id AND e.registered
+    WHERE u.tenant_id = public.app_tenant_id() AND u.id = p_user AND u.disabled_at IS NULL
+      AND EXISTS (SELECT 1 FROM public.app_emp_state(u.tenant_id, public.app_today(), u.employee_id) s
+        WHERE s.dimension = 'status' AND s.text_value = 'active'))
+$$;
+--> statement-breakpoint
+-- 지금 로그인한 면접관에게 살아 있는 배정. 휴직하면 바로 비고, 복직하면 다시 보인다(V5).
+-- 모든 화면의 메뉴가 부르므로 재직 확인은 배정이 있는 사람만 한다.
 CREATE FUNCTION app_ats_my_assignments() RETURNS uuid[]
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT CASE WHEN public.app_is_system() IS NOT TRUE AND public.app_user_id() IS NOT NULL AND public.app_ats_actor() THEN
+  SELECT CASE WHEN public.app_is_system() IS NOT TRUE AND public.app_user_id() IS NOT NULL AND public.app_ats_actor()
+    AND EXISTS (SELECT 1 FROM public.ats_interview_assignments m
+      WHERE m.tenant_id = public.app_tenant_id() AND m.user_id = public.app_user_id() AND m.ended_at IS NULL)
+    AND public.app_ats_can_interview(public.app_user_id()) THEN
     ARRAY(
       SELECT m.id FROM public.ats_interview_assignments m
       JOIN public.ats_applications a ON a.tenant_id = m.tenant_id AND a.id = m.application_id
@@ -78,10 +96,10 @@ $$;
 --> statement-breakpoint
 -- 면접관에게 필요한 공고 정보만 준다. 공고 표와 이력은 열지 않는다.
 CREATE FUNCTION app_ats_my_interviews()
-RETURNS TABLE (assignment_id uuid, application_id uuid, title text, round_name text, items jsonb, form jsonb,
+RETURNS TABLE (assignment_id uuid, application_id uuid, title text, round_name text, items_version integer, items jsonb, form jsonb,
   assigned_at timestamptz, submitted_at timestamptz)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT m.id, m.application_id, p.title, n.rounds[m.round], n.items, r.content -> 'form', m.assigned_at, e.submitted_at
+  SELECT m.id, m.application_id, p.title, n.rounds[m.round], n.items_version, n.items, r.content -> 'form', m.assigned_at, e.submitted_at
   FROM public.ats_interview_assignments m
   JOIN public.ats_applications a ON a.tenant_id = m.tenant_id AND a.id = m.application_id
   JOIN public.ats_postings p ON p.tenant_id = m.tenant_id AND p.id = m.posting_id
@@ -102,26 +120,19 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
 $$;
 --> statement-breakpoint
 -- 배정과 면접관 이름. 맡은 HR은 모두, 면접관은 읽을 수 있는 평가의 것만 본다.
+-- available은 살아 있는 배정의 면접관이 지금 볼 수 있는지다(휴직·퇴사·계정 중지면 false).
 CREATE FUNCTION app_ats_interviewers(p_application uuid)
-RETURNS TABLE (assignment_id uuid, round integer, user_id uuid, name text, emp_no text, assigned_at timestamptz, ended_at timestamptz)
+RETURNS TABLE (assignment_id uuid, round integer, user_id uuid, name text, emp_no text, assigned_at timestamptz, ended_at timestamptz,
+  available boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT m.id, m.round, m.user_id, e.name, e.emp_no, m.assigned_at, m.ended_at
+  SELECT m.id, m.round, m.user_id, e.name, e.emp_no, m.assigned_at, m.ended_at,
+    m.ended_at IS NULL AND public.app_ats_can_interview(m.user_id)
   FROM public.ats_interview_assignments m
   JOIN public.users u ON u.tenant_id = m.tenant_id AND u.id = m.user_id
   LEFT JOIN public.employees e ON e.tenant_id = u.tenant_id AND e.id = u.employee_id
   WHERE m.tenant_id = public.app_tenant_id() AND m.application_id = p_application
     AND (m.posting_id = ANY (public.app_ats_review_postings()) OR m.id = ANY (public.app_ats_peer_evaluations()))
   ORDER BY m.round, m.assigned_at, m.id
-$$;
---> statement-breakpoint
--- 면접관이 될 수 있는 계정: 재직 중인 사원과 이어진, 중지되지 않은 계정
-CREATE FUNCTION app_ats_can_interview(p_user uuid) RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT EXISTS (SELECT 1 FROM public.users u
-    JOIN public.employees e ON e.tenant_id = u.tenant_id AND e.id = u.employee_id AND e.registered
-    WHERE u.tenant_id = public.app_tenant_id() AND u.id = p_user AND u.disabled_at IS NULL
-      AND EXISTS (SELECT 1 FROM public.app_emp_state(u.tenant_id, public.app_today(), u.employee_id) s
-        WHERE s.dimension = 'status' AND s.text_value = 'active'))
 $$;
 --> statement-breakpoint
 -- 사번이나 이름이 정확히 같은 직원만 찾는다. 직원 명단을 훑는 데 쓸 수 없게 한다.
@@ -143,12 +154,21 @@ BEGIN
   END IF;
   IF TG_OP = 'INSERT' THEN
     NEW.version := 1;
+    NEW.items_version := 1;
   ELSE
+    -- 배정과 평가는 이 줄을 공유 잠금으로 잡으므로, 여기서는 먼저 끝난 배정과 평가가 모두 보인다.
     IF NEW.posting_id <> OLD.posting_id OR NEW.version <> OLD.version + 1
-      OR EXISTS (SELECT 1 FROM public.ats_interview_assignments m
-        WHERE m.tenant_id = OLD.tenant_id AND m.posting_id = OLD.posting_id) THEN
-      RAISE EXCEPTION '면접관을 배정한 뒤에는 면접 기준을 바꿀 수 없습니다.' USING ERRCODE = '23514';
+      OR EXISTS (SELECT 1 FROM public.ats_evaluations e
+        WHERE e.tenant_id = OLD.tenant_id AND e.posting_id = OLD.posting_id) THEN
+      RAISE EXCEPTION '평가가 나온 뒤에는 면접 기준을 바꿀 수 없습니다.' USING ERRCODE = '23514';
     END IF;
+    IF EXISTS (SELECT 1 FROM public.ats_interview_assignments m
+        WHERE m.tenant_id = OLD.tenant_id AND m.posting_id = OLD.posting_id
+          AND NEW.rounds[m.round] IS DISTINCT FROM OLD.rounds[m.round]) THEN
+      RAISE EXCEPTION '면접관을 배정한 면접의 이름과 순서는 바꿀 수 없습니다.'
+        USING ERRCODE = '23514', CONSTRAINT = 'ats_interview_round_used';
+    END IF;
+    NEW.items_version := OLD.items_version + (NEW.items IS DISTINCT FROM OLD.items)::integer;
   END IF;
   NEW.updated_by := public.app_user_id();
   NEW.updated_at := now();
@@ -244,8 +264,14 @@ BEGIN
     WHERE x.tenant_id = public.app_tenant_id() AND x.id = NEW.assignment_id FOR SHARE;
   IF NEW.tenant_id IS DISTINCT FROM public.app_tenant_id() OR m.id IS NULL OR m.ended_at IS NOT NULL
     OR public.app_is_system() OR public.app_user_id() IS DISTINCT FROM m.user_id
-    OR public.app_ats_actor() IS NOT TRUE THEN
+    OR public.app_ats_actor() IS NOT TRUE OR public.app_ats_can_interview(m.user_id) IS NOT TRUE THEN
     RAISE EXCEPTION '배정된 면접관만 평가할 수 있습니다.' USING ERRCODE = '42501';
+  END IF;
+  -- 쓰는 사이 평가 항목이 바뀌었으면 받지 않는다. 내는 동안에도 바뀌지 않게 잡아 둔다.
+  PERFORM 1 FROM public.ats_interview_plans n
+    WHERE n.tenant_id = m.tenant_id AND n.posting_id = m.posting_id AND n.items_version = NEW.items_version FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION '평가 항목이 바뀌었습니다.' USING ERRCODE = '23514', CONSTRAINT = 'ats_evaluation_items_changed';
   END IF;
   NEW.posting_id := m.posting_id;
   NEW.submitted_at := now();

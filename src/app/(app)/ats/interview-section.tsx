@@ -68,6 +68,14 @@ export function InterviewSection({
                     <span className="badge">{x.ended ? "평가 없이 끝남" : "평가 전"}</span>
                   )}{" "}
                   {x.ended ? <span className="badge">배정 끝남</span> : null}
+                  {x.away ? <span className="badge warning">지금 볼 수 없음</span> : null}
+                  {x.away && !x.submittedAt ? (
+                    <p className="field-help">
+                      지금 재직 중이 아니거나 계정이 중지되어 지원서를 볼 수 없습니다. 복직하거나
+                      계정을 다시 켜면 볼 수 있습니다. 기다리기 어려우면 배정을 끝내고 다른 면접관을
+                      배정하세요.
+                    </p>
+                  ) : null}
                   {x.hidden ? (
                     <p className="field-help">
                       이 면접의 면접관이므로 내 평가를 낸 뒤에 볼 수 있습니다.

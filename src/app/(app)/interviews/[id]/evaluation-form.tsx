@@ -4,11 +4,20 @@ import { INTERVIEW, type InterviewItem, SCORES } from "@/modules/ats/client";
 import { Result, useAtsForm } from "../../ats/forms";
 import { submitEvaluationAction } from "../actions";
 
-export function EvaluationForm({ id, items }: { id: string; items: InterviewItem[] }) {
+export function EvaluationForm({
+  id,
+  itemsVersion,
+  items,
+}: {
+  id: string;
+  itemsVersion: number;
+  items: InterviewItem[];
+}) {
   const { state, pending, form } = useAtsForm(submitEvaluationAction);
   return (
     <form {...form} className="form">
       <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="itemsVersion" value={itemsVersion} />
       {items.map((item, i) => (
         <fieldset key={item.name} className="form">
           <legend>{item.name}</legend>

@@ -236,6 +236,11 @@ label > textarea {
   margin-top: 0;
 }
 
+input[readonly] {
+  background: var(--surface-2);
+  cursor: default;
+}
+
 input:disabled,
 select:disabled {
   opacity: 0.55;

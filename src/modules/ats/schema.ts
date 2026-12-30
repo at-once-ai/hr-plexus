@@ -149,7 +149,7 @@ export const atsApplicationEvents = pgTable(
   (t) => [primaryKey({ columns: [t.tenantId, t.applicationId, t.version] })],
 );
 
-// 2-3c-2 면접 차수와 평가 항목. 면접관을 배정하면 DB(0065)가 바꾸지 못하게 한다.
+// 2-3c-2 면접 차수와 평가 항목. 첫 평가가 나오면 DB(0065)가 모두 잠그고, 배정한 면접의 이름은 그 전에도 잠근다.
 export const atsInterviewPlans = pgTable(
   "ats_interview_plans",
   {
@@ -158,6 +158,7 @@ export const atsInterviewPlans = pgTable(
     rounds: text("rounds").array().notNull(),
     items: jsonb("items").$type<InterviewItem[]>().notNull(),
     version: integer("version").notNull().default(1),
+    itemsVersion: integer("items_version").notNull().default(1),
     updatedBy: uuid("updated_by"),
     updatedAt: at("updated_at").notNull().defaultNow(),
   },
@@ -187,6 +188,7 @@ export const atsEvaluations = pgTable(
     tenantId: tenantId(),
     assignmentId: uuid("assignment_id").notNull(),
     postingId: uuid("posting_id").notNull(),
+    itemsVersion: integer("items_version").notNull(),
     sealed: jsonb("sealed").$type<Envelope>().notNull(),
     submittedAt: at("submitted_at").notNull().defaultNow(),
   },
