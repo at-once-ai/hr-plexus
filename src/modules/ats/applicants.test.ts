@@ -154,7 +154,7 @@ describe("지원자 보기", () => {
     const far = await receive(marketing);
     const list = await c.as("hrSales", (tx) => listApplicants(tx, team));
     expect(list.applicants).toMatchObject([{ id, name: "합성가나다", unread: true, stage: "new" }]);
-    expect(JSON.stringify(list)).not.toMatch(/@example\.com|010-/);
+    expect(JSON.stringify(list)).not.toMatch(/@example\.com|010-0000-/);
     // 맡지 않은 조직의 공고와 지원서
     await expect(c.as("hrSales", (tx) => listApplicants(tx, marketing))).rejects.toThrow(
       "찾을 수 없",

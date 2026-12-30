@@ -1,5 +1,6 @@
 // 브라우저에서도 쓸 수 있는 공개 창구(서버 전용 코드 없음).
 export {
+  ANCHOR_SCORES,
   APPLY_LIMITS,
   type ApplicationForm,
   type ApplicationInput,
@@ -24,8 +25,10 @@ export {
   type PostingStatus,
   RETENTION,
   retentionText,
+  roundItems,
   SCORES,
   STAGE_BADGE,
   STAGES,
   type Stage,
+  SUBMITTED,
 } from "./labels";

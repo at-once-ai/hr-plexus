@@ -1,12 +1,19 @@
-import { retentionSetting } from "@/modules/ats";
+import { atsAccess, listTemplates, retentionSetting } from "@/modules/ats";
 import { retentionText } from "@/modules/ats/client";
+import { formatAt, loadShell } from "../../shell";
 import { CareerForm, RetentionForm } from "../forms";
+import { DeleteTemplateForm } from "../plan-form";
 import { loadAts } from "../view";
 
 export default async function AtsSettingsPage() {
-  const result = await loadAts((tx) => retentionSetting(tx));
+  const result = await loadAts(async (tx) => ({
+    ...(await retentionSetting(tx)),
+    // 서식은 HR 담당자에게만 보인다.
+    templates: (await atsAccess(tx)).canWrite ? await listTemplates(tx) : null,
+  }));
   if (!result.ok) return <p className="alert">{result.message}</p>;
-  const { days, version, canEdit, career } = result.value;
+  const { days, version, canEdit, career, templates } = result.value;
+  const { timezone } = await loadShell();
   return (
     <>
       <section className="panel" aria-labelledby="career-heading">
@@ -55,6 +62,49 @@ export default async function AtsSettingsPage() {
           <p className="field-help">전사 범위 HR 담당자만 바꿀 수 있습니다.</p>
         )}
       </section>
+      {templates ? (
+        <section className="panel" aria-labelledby="templates-heading">
+          <h2 id="templates-heading">평가표 서식</h2>
+          <p className="muted">
+            공고의 면접 준비에서 저장하고 불러옵니다. 지우거나 바꿔도 이미 불러온 공고는 바뀌지
+            않습니다.
+          </p>
+          {templates.length === 0 ? (
+            <p className="empty">저장한 서식이 없습니다.</p>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>서식</th>
+                    <th>면접</th>
+                    <th>평가 항목</th>
+                    <th>마지막 저장</th>
+                    <th>지우기</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {templates.map((x) => (
+                    <tr key={x.id}>
+                      <td>{x.name}</td>
+                      <td>{x.rounds.join(" → ")}</td>
+                      <td>{x.items.map((item) => item.name).join(", ")}</td>
+                      <td className="nowrap">{formatAt(x.updatedAt, timezone).slice(0, 16)}</td>
+                      <td>
+                        {x.canEdit ? (
+                          <DeleteTemplateForm id={x.id} name={x.name} />
+                        ) : (
+                          <span className="muted">만든 사람과 전사 HR만</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ) : null}
     </>
   );
 }

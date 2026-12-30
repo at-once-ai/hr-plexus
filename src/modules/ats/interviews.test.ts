@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { assignRole, createUser, disableUser, enableUser, withContext } from "@/modules/auth";
@@ -16,22 +16,27 @@ import {
   CareerIntake,
   createPosting,
   deleteDraft,
+  deleteTemplate,
   endAssignment,
   interviewPlan,
   listApplicants,
   listPostings,
+  listTemplates,
   moveApplicants,
   movePosting,
   myInterviewCount,
   myInterviews,
+  openEvaluation,
   postingHead,
+  saveDraft,
+  saveTemplate,
   setCareer,
   setInterviewPlan,
   submitEvaluation,
   viewApplicant,
   viewInterview,
 } from ".";
-import { DEFAULT_FORM, NOTICE_VERSION } from "./labels";
+import { DEFAULT_FORM, type InterviewItem, NOTICE_VERSION } from "./labels";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let c: Awaited<ReturnType<typeof setupAuthCompany>>;
@@ -113,8 +118,12 @@ async function receive(postingId: string, file = false) {
 }
 const move = (posting: string, id: string, version: number, to: string, reason?: string) =>
   c.as("hrAll", (tx) => moveApplicants(tx, posting, [{ id, version }], to, reason));
-const plan = (posting: string, version = 0, input = PLAN, who = "hrAll") =>
-  as(who, (tx) => setInterviewPlan(tx, posting, version, input));
+const plan = (
+  posting: string,
+  version = 0,
+  input: { rounds: string[]; items: InterviewItem[] } = PLAN,
+  who = "hrAll",
+) => as(who, (tx) => setInterviewPlan(tx, posting, version, input));
 const assign = (
   posting: string,
   person: string,
@@ -192,7 +201,7 @@ describe("면접 기준", () => {
       [{ ...PLAN, rounds: ["가", "가"] }, "서로 달라야"],
       [{ ...PLAN, rounds: ["1", "2", "3", "4", "5", "6"] }, "5개까지"],
       [{ ...PLAN, items: [] }, "평가 항목을 하나"],
-      [{ ...PLAN, items: [{ name: "", guide: "설명" }] }, "설명만"],
+      [{ ...PLAN, items: [{ name: "", guide: "설명" }] }, "이름이 없는"],
       [{ ...PLAN, items: [{ name: "혼인 여부", guide: "" }] }, "만들 수 없습니다"],
       [{ ...PLAN, items: [{ name: "적응", guide: "결혼 계획을 묻는다" }] }, "만들 수 없습니다"],
     ] as const) {
@@ -369,6 +378,19 @@ describe("배정", () => {
       [peer, false],
     ]);
     const leave = "2026-10-31";
+    const draft = { version: 0, writer: randomUUID(), ...GOOD, comment: "휴직 전 초안" };
+    await on("m2", TODAY, (tx) => saveDraft(tx, a, draft));
+    await expect(on("m2", leave, (tx) => openEvaluation(tx, a))).rejects.toThrow("배정이 끝났거나");
+    await expect(on("m2", leave, (tx) => saveDraft(tx, a, draft))).rejects.toThrow(
+      "배정이 끝났거나",
+    );
+    const drafts = await on("m2", leave, (tx) =>
+      tx.execute(sql`select 1 from ats_evaluation_drafts`),
+    );
+    expect(drafts.rows).toEqual([]);
+    expect((await on("m2", "2026-11-02", (tx) => openEvaluation(tx, a))).comment).toBe(
+      "휴직 전 초안",
+    );
     expect(await on("m2", leave, (tx) => myInterviewCount(tx))).toEqual({ total: 0, waiting: 0 });
     expect(await on("m2", leave, (tx) => myInterviews(tx))).toEqual([]);
     await expect(on("m2", leave, (tx) => viewInterview(tx, a))).rejects.toThrow("배정이 끝났거나");
@@ -452,7 +474,7 @@ describe("평가", () => {
     }
     await expect(submit("divHead", a)).rejects.toThrow("찾을 수 없");
     await submit("a1", a);
-    await expect(submit("a1", a)).rejects.toThrow("고칠 수 없습니다");
+    await expect(submit("a1", a)).rejects.toThrow("이미 평가를 냈습니다");
     const stored = await raw(sql`select sealed::text from ats_evaluations`);
     const logs = await raw(sql`select detail::text from audit_logs where target_id = ${id}`);
     await as("a1", (tx) => viewInterview(tx, a));
@@ -676,6 +698,285 @@ describe("DB 권한", () => {
     // 면접관은 읽기만 하고 지원서를 바꿀 수 없다.
     const changed = await run("a1", sql`update ats_applications set email_confirmed_at = now()`);
     expect(changed).toBe("42501");
+  });
+});
+
+describe("평가표 확장(2-3g-3)", () => {
+  const FULL = {
+    rounds: ["실무 면접", "임원 면접"],
+    items: [
+      {
+        name: "직무 이해",
+        guide: "",
+        questions: ["최근 맡은 고객을 설명해 주세요"],
+        anchors: ["나열만 함", "", "이유까지 설명함"],
+        skip: [2],
+      },
+      { name: "협업", guide: "" },
+      { name: "방향 이해", guide: "", skip: [1] },
+    ] as InterviewItem[],
+  };
+  const opened = (who: string, id: string) => as(who, (tx) => openEvaluation(tx, id));
+  // 따로 적지 않으면 부를 때마다 다른 창이다.
+  const draftOf = (who: string, id: string, version: number, extra = {}) =>
+    as(who, (tx) =>
+      saveDraft(tx, id, {
+        version,
+        writer: randomUUID(),
+        itemsVersion: 1,
+        scores: [
+          { score: 4, note: "초안근거하나" },
+          { score: null, note: "" },
+        ],
+        comment: "초안의견",
+        ...extra,
+      }),
+    );
+  const start = async (input = FULL) => {
+    const posting = await publish();
+    const id = await receive(posting);
+    await move(posting, id, 0, "interview");
+    await plan(posting, 0, input);
+    return { posting, id };
+  };
+
+  it("질문과 점수 기준을 저장하고, 면접관에게는 자기 면접의 항목만 보낸다", async () => {
+    const { posting, id } = await start();
+    const saved = await c.as("hrAll", (tx) => interviewPlan(tx, posting));
+    expect(saved.items).toEqual(FULL.items);
+    const first = await assigned("a1", "나영업", posting, id, 1);
+    const second = await assigned("lead1", "김일팀", posting, id, 2);
+    const seen = await as("a1", (tx) => viewInterview(tx, first));
+    const { skip: _skip, ...jobItem } = FULL.items[0];
+    expect(seen.items).toEqual([jobItem, { name: "협업", guide: "" }]);
+    expect(JSON.stringify(seen)).not.toContain("방향 이해");
+    expect((await as("lead1", (tx) => viewInterview(tx, second))).items.map((i) => i.name)).toEqual(
+      ["협업", "방향 이해"],
+    );
+    await expect(submit("lead1", second, { ...GOOD, scores: [GOOD.scores[0]] })).rejects.toThrow(
+      "방향 이해",
+    );
+    await submit("lead1", second);
+    const hr = await c.as("hrAll", (tx) => applicantInterviews(tx, posting, id));
+    expect(hr.assignments.find((x) => x.id === second)?.evaluation).toMatchObject({
+      scores: GOOD.scores,
+    });
+  });
+
+  it("질문과 점수 기준에서도 묻지 않을 정보를 막고, 쓰는 면접과 항목이 하나는 있어야 한다", async () => {
+    const posting = await publish();
+    const one = (item: Partial<InterviewItem>, rounds = ["실무 면접", "임원 면접"]) =>
+      plan(posting, 0, { rounds, items: [{ name: "협업", guide: "", ...item }] });
+    await expect(one({ questions: ["혼인 여부를 알려 주세요"] })).rejects.toThrow(
+      "만들 수 없습니다",
+    );
+    await expect(one({ anchors: ["", "혼인 여부", ""] })).rejects.toThrow("만들 수 없습니다");
+    await expect(one({ questions: ["1", "2", "3", "4"] })).rejects.toThrow("3개까지");
+    await expect(one({ questions: ["가".repeat(201)] })).rejects.toThrow("200자");
+    await expect(one({ name: "", questions: ["질문만"] })).rejects.toThrow("이름이 없는");
+    await expect(one({ skip: [1, 2] })).rejects.toThrow("면접을 하나 이상");
+    await expect(one({ skip: [2] })).rejects.toThrow('"임원 면접"에서 쓸');
+    // 가운데 빈 면접 칸을 빼도 고른 면접이 밀리지 않는다.
+    await plan(posting, 0, {
+      rounds: ["실무 면접", "", "임원 면접"],
+      items: [
+        { name: "협업", guide: "", questions: [" ", ""], anchors: ["", "", ""], skip: [] },
+        { name: "방향", guide: "", skip: [1] },
+        { name: "실무", guide: "", skip: [3] },
+      ],
+    });
+    const { items } = await c.as("hrAll", (tx) => interviewPlan(tx, posting));
+    expect(items).toEqual([
+      { name: "협업", guide: "" },
+      { name: "방향", guide: "", skip: [1] },
+      { name: "실무", guide: "", skip: [2] },
+    ]);
+    // 가장 길게 적어도 저장된다.
+    const long = (n: number) => "가".repeat(n);
+    await plan(posting, 1, {
+      rounds: ["실무 면접"],
+      items: Array.from({ length: 10 }, (_, i) => ({
+        name: `${i}${long(49)}`,
+        guide: long(300),
+        questions: [long(200), long(200), long(200)],
+        anchors: [long(200), long(200), long(200)],
+      })),
+    });
+  });
+
+  it("서식은 복사본이라 서로 바뀌지 않고, 만든 사람과 전사 HR만 바꾸거나 지운다", async () => {
+    const { posting } = await start();
+    const save = (who: string, name: string, overwrite = false, planVersion = 1, from = posting) =>
+      as(who, (tx) => saveTemplate(tx, from, { planVersion, name, overwrite }));
+    const list = (who: string) => as(who, (tx) => listTemplates(tx));
+    await expect(save("hrAll", " ")).rejects.toThrow("서식 이름");
+    await expect(save("hrAll", "영업", false, 9)).rejects.toThrow("그사이");
+    await expect(save("exec", "영업")).rejects.toThrow();
+    await expect(save("a1", "영업")).rejects.toThrow();
+    await save("hrAll", "영업");
+    await expect(save("hrAll", "영업")).rejects.toThrow("이미 있습니다");
+    const [row] = await list("hrSales");
+    expect(row).toMatchObject({
+      name: "영업",
+      rounds: FULL.rounds,
+      items: FULL.items,
+      canEdit: false,
+    });
+    // 공고를 고쳐도 서식은 그대로이고, 서식을 바꿔도 공고는 그대로다.
+    await plan(posting, 1);
+    expect((await list("hrAll"))[0].items).toEqual(FULL.items);
+    const second = await publish();
+    await plan(second, 0, FULL);
+    await save("hrAll", "영업", true, 2);
+    expect((await list("hrAll"))[0].items).toEqual(PLAN.items);
+    expect((await c.as("hrAll", (tx) => interviewPlan(tx, second))).items).toEqual(FULL.items);
+    // 범위 HR은 자기 서식만 바꾸고, 전사 HR은 모두 바꾼다.
+    await expect(save("hrSales", "영업", true, 2)).rejects.toThrow("만든 사람과 전사 HR만");
+    await expect(as("hrSales", (tx) => deleteTemplate(tx, row.id))).rejects.toThrow("지울 수 없는");
+    await save("hrSales", "범위 서식", false, 2);
+    await save("hrSales", "범위 서식", true, 2);
+    const own = (await list("hrSales")).find((x) => x.name === "범위 서식");
+    expect(own?.canEdit).toBe(true);
+    // 화면을 거치지 않아도 남의 서식은 바꾸거나 지우지 못하고, 만든 사람을 꾸밀 수 없다.
+    for (const query of [
+      sql`update ats_evaluation_templates set rounds = array['바꿈'] where id = ${row.id} returning id`,
+      sql`delete from ats_evaluation_templates where id = ${row.id} returning id`,
+    ]) {
+      expect((await as("hrSales", (tx) => tx.execute(query))).rows).toEqual([]);
+    }
+    const forged = await as("hrSales", (tx) =>
+      tx.execute(
+        sql`insert into ats_evaluation_templates (name, rounds, items, created_by) values ('꾸밈', array['가'], '[{"name":"가","guide":""}]', ${c.users.hrAll}) returning created_by`,
+      ),
+    );
+    expect(forged.rows).toEqual([{ created_by: c.users.hrSales }]);
+    await as("hrAll", (tx) => deleteTemplate(tx, own?.id ?? ""));
+    // 경영진, 직원, 다른 회사는 읽지 못한다.
+    for (const who of ["exec", "a1", "admin"]) {
+      await expect(list(who)).rejects.toThrow();
+      const direct = await as(who, (tx) => tx.execute(sql`select 1 from ats_evaluation_templates`));
+      expect(direct.rows).toEqual([]);
+    }
+    expect(await other.as("hrAll", (tx) => listTemplates(tx))).toEqual([]);
+    await as("hrAll", (tx) => deleteTemplate(tx, row.id));
+    await expect(as("hrAll", (tx) => deleteTemplate(tx, row.id))).rejects.toThrow("이미 지웠거나");
+    await as("hrAll", (tx) =>
+      tx.execute(
+        sql`insert into ats_evaluation_templates (name, rounds, items) select '채움' || n, array['가'], '[{"name":"가","guide":""}]' from generate_series(1, 49) n`,
+      ),
+    );
+    await expect(save("hrAll", "쉰하나째", false, 2)).rejects.toThrow("50개까지");
+    const actions = await raw<{ action: string }>(
+      sql`select distinct action from audit_logs where action like 'ats.template.%'`,
+    );
+    expect(actions.map((x) => x.action).sort()).toEqual([
+      "ats.template.delete",
+      "ats.template.save",
+    ]);
+  });
+
+  it("쓰던 평가는 본인만 이어 쓰고, 내면 지워진다", async () => {
+    const { posting, id } = await ready();
+    const a = await assigned("a1", "나영업", posting, id);
+    const own = await assigned("hrAll", (await empNo("hrAll")) as string, posting, id);
+    expect(await opened("a1", a)).toMatchObject({ version: 0, savedAt: null, comment: "" });
+    expect((await draftOf("a1", a, 0)).version).toBe(1);
+    expect(await opened("a1", a)).toMatchObject({
+      version: 1,
+      changed: false,
+      scores: [
+        { score: 4, note: "초안근거하나" },
+        { score: null, note: "" },
+      ],
+      comment: "초안의견",
+      left: [],
+    });
+    // 다른 창에서 먼저 저장했으면 덮지 않는다.
+    await expect(draftOf("a1", a, 0)).rejects.toThrow("다른 창이나 기기");
+    expect((await draftOf("a1", a, 1, { comment: "고친초안" })).version).toBe(2);
+    await expect(draftOf("a1", a, 1)).rejects.toThrow("다른 창이나 기기");
+    // 같은 창이면 응답을 받지 못해 옛 버전을 보내도 이어서 저장한다.
+    const writer = randomUUID();
+    expect((await draftOf("a1", a, 2, { writer })).version).toBe(3);
+    expect((await draftOf("a1", a, 2, { writer })).version).toBe(4);
+    for (const wrong of [
+      { writer: "x" },
+      { version: Number.NaN },
+      { comment: "가".repeat(2001) },
+    ]) {
+      await expect(draftOf("a1", a, 4, wrong)).rejects.toThrow();
+    }
+    await expect(opened("lead1", a)).rejects.toThrow("찾을 수 없");
+    await expect(other.as("a1", (tx) => openEvaluation(tx, a))).rejects.toThrow("찾을 수 없");
+    const foreign = await other.as("hrAll", (tx) =>
+      tx.execute(sql`select 1 from ats_evaluation_drafts`),
+    );
+    expect(foreign.rows).toEqual([]);
+    // 남은 읽지도 쓰지도 못한다. HR에게는 "평가 전"으로만 보인다.
+    await expect(draftOf("lead1", a, 0)).rejects.toThrow("찾을 수 없");
+    const rows = (who: string) =>
+      as(who, (tx) => tx.execute(sql`select 1 from ats_evaluation_drafts`)).then(
+        (r) => r.rows.length,
+      );
+    expect(await rows("a1")).toBe(1);
+    for (const who of ["hrAll", "exec", "admin", "lead1"]) expect(await rows(who)).toBe(0);
+    const put = sql`insert into ats_evaluation_drafts (assignment_id, writer, items_version, sealed) values (${a}, ${a}, 1, '{}')`;
+    expect(await code(as("hrAll", (tx) => tx.execute(put)))).toBe("42501");
+    const hr = await c.as("hrAll", (tx) => applicantInterviews(tx, posting, id));
+    expect(hr.assignments.find((x) => x.id === a)).toMatchObject({
+      submittedAt: null,
+      evaluation: null,
+    });
+    expect(JSON.stringify(hr)).not.toContain("초안");
+    const stored = await raw(sql`select sealed::text from ats_evaluation_drafts`);
+    expect(JSON.stringify(stored)).not.toContain("초안");
+    // 내면 지워지고, 낸 뒤에는 다시 생기지 않는다.
+    await submit("a1", a);
+    const left = await raw(sql`select 1 from ats_evaluation_drafts where assignment_id = ${a}`);
+    expect(left).toEqual([]);
+    await expect(opened("a1", a)).rejects.toThrow("이미 평가를 냈습니다");
+    await expect(draftOf("a1", a, 0)).rejects.toThrow("이미 평가를 냈습니다");
+    expect(await code(as("a1", (tx) => tx.execute(put)))).toBe("23514");
+    // 배정이 끝나면 쓰던 본인도 볼 수 없다.
+    await draftOf("hrAll", own, 0);
+    expect(await rows("hrAll")).toBe(1);
+    await c.as("hrAll", (tx) => endAssignment(tx, posting, own));
+    expect(await rows("hrAll")).toBe(0);
+    await expect(draftOf("hrAll", own, 1)).rejects.toThrow("찾을 수 없");
+  });
+
+  it("쓰는 사이 항목이 바뀌면 근거만 옮기고 점수는 다시 고르게 한다", async () => {
+    const { posting, id } = await ready();
+    const a = await assigned("a1", "나영업", posting, id);
+    await draftOf("a1", a, 0, {
+      scores: [
+        { score: 4, note: "없어질근거" },
+        { score: 2, note: "남을근거" },
+      ],
+    });
+    // 면접 이름만 고치면 그대로다.
+    await plan(posting, 1, { ...PLAN, rounds: ["실무 면접", "대표 면접"] });
+    expect((await opened("a1", a)).changed).toBe(false);
+    await plan(posting, 2, {
+      ...PLAN,
+      items: [{ name: "새 항목", guide: "" }, PLAN.items[1]],
+    });
+    const left = [{ name: "직무 이해", note: "없어질근거" }];
+    expect(await opened("a1", a)).toMatchObject({
+      itemsVersion: 2,
+      changed: true,
+      scores: [
+        { score: null, note: "" },
+        { score: null, note: "남을근거" },
+      ],
+      comment: "초안의견",
+      left,
+    });
+    await expect(draftOf("a1", a, 1)).rejects.toThrow("평가 항목이 바뀌었습니다");
+    // 옮길 곳이 없는 근거는 다시 저장해도 평가를 낼 때까지 남는다.
+    await draftOf("a1", a, 1, { itemsVersion: 2 });
+    await draftOf("a1", a, 2, { itemsVersion: 2 });
+    expect(await opened("a1", a)).toMatchObject({ changed: false, left });
   });
 });
 

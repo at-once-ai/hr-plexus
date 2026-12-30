@@ -182,6 +182,37 @@ export const atsInterviewAssignments = pgTable(
   (t) => [primaryKey({ columns: [t.tenantId, t.id] })],
 );
 
+// 2-3g-3 회사 공용 평가표 서식. 공고로 복사해 쓴다.
+export const atsEvaluationTemplates = pgTable(
+  "ats_evaluation_templates",
+  {
+    id: uuid("id").notNull().defaultRandom(),
+    tenantId: tenantId(),
+    name: text("name").notNull(),
+    rounds: text("rounds").array().notNull(),
+    items: jsonb("items").$type<InterviewItem[]>().notNull(),
+    createdBy: uuid("created_by"),
+    updatedBy: uuid("updated_by"),
+    updatedAt: at("updated_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.id] })],
+);
+
+// 쓰던 평가. 배정된 본인만 읽고, 평가를 내면 DB(0066)가 지운다.
+export const atsEvaluationDrafts = pgTable(
+  "ats_evaluation_drafts",
+  {
+    tenantId: tenantId(),
+    assignmentId: uuid("assignment_id").notNull(),
+    version: integer("version").notNull().default(1),
+    writer: uuid("writer").notNull(),
+    itemsVersion: integer("items_version").notNull(),
+    sealed: jsonb("sealed").$type<Envelope>().notNull(),
+    updatedAt: at("updated_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.assignmentId] })],
+);
+
 export const atsEvaluations = pgTable(
   "ats_evaluations",
   {

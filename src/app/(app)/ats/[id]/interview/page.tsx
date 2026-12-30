@@ -1,19 +1,37 @@
 import Link from "next/link";
-import { interviewPlan, postingHead } from "@/modules/ats";
+import { interviewPlan, listTemplates, postingHead } from "@/modules/ats";
 import { INTERVIEW } from "@/modules/ats/client";
 import { formatAt, loadShell } from "../../../shell";
-import { AssignForm, PlanForm } from "../../interview-forms";
+import { AssignForm } from "../../interview-forms";
+import { PlanForm, PlanSummary, SaveTemplateForm } from "../../plan-form";
 import { PostingHead } from "../../posting-head";
 import { loadAts } from "../../view";
 
-export default async function InterviewPlanPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function InterviewPlanPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ template?: string; done?: string }>;
+}) {
   const { id } = await params;
+  const { template: templateId, done } = await searchParams;
   const result = await loadAts(async (tx) => ({
     head: await postingHead(tx, id),
     plan: await interviewPlan(tx, id),
+    templates: await listTemplates(tx),
   }));
   if (!result.ok) return <p className="alert">{result.message}</p>;
-  const { head, plan: p } = result.value;
+  const { head, plan: p, templates } = result.value;
+  // 고른 서식은 양식에만 채운다. 저장해야 공고에 들어간다.
+  const template = p.locked ? undefined : templates.find((x) => x.id === templateId);
+  // 면접관을 배정했으면 면접 이름은 두고 항목만 가져온다. 이때 항목은 모든 면접에서 쓴다.
+  const keepRounds = p.usedRounds.length > 0;
+  const content = !template
+    ? { rounds: p.rounds, items: p.items }
+    : keepRounds
+      ? { rounds: p.rounds, items: template.items.map(({ skip: _skip, ...item }) => item) }
+      : { rounds: template.rounds, items: template.items };
   const { timezone } = await loadShell();
   const received = (at: Date | null) =>
     at ? `${formatAt(at, timezone).slice(0, 16)} 접수` : "접수일 없음";
@@ -21,40 +39,66 @@ export default async function InterviewPlanPage({ params }: { params: Promise<{ 
     <>
       <PostingHead head={head} tab="interview" />
       <section className="panel" aria-labelledby="plan-heading">
-        <h2 id="plan-heading">1. 면접 이름과 평가 항목</h2>
+        <h2 id="plan-heading">1. 면접과 평가표</h2>
         {p.version === 0 ? (
           <p className="muted">
             면접관은 여기서 정한 항목마다 1~5점과 근거를 적습니다. 먼저 정해야 면접관을 배정할 수
             있습니다.
           </p>
         ) : (
-          <dl className="plan-summary">
-            <dt>면접</dt>
-            <dd>{p.rounds.join(" → ")}</dd>
-            <dt>평가 항목</dt>
-            <dd>
-              <ul>
-                {p.items.map((item) => (
-                  <li key={item.name}>
-                    <strong>{item.name}</strong>
-                    {item.guide ? <span className="muted"> {item.guide}</span> : null}
-                  </li>
-                ))}
-              </ul>
-            </dd>
-          </dl>
+          <PlanSummary rounds={p.rounds} items={p.items} />
         )}
         {p.locked ? (
           <p className="notice">이 공고에 평가가 나와서 바꿀 수 없습니다.</p>
         ) : (
-          <PlanForm
-            postingId={p.posting.id}
-            version={p.version}
-            rounds={p.rounds}
-            usedRounds={p.usedRounds}
-            items={p.items}
-          />
+          <>
+            {templates.length > 0 ? (
+              <form className="template-pick" action={`/ats/${p.posting.id}/interview`}>
+                <label>
+                  서식 불러오기
+                  <select name="template" required defaultValue={template?.id ?? ""}>
+                    <option value="">서식을 고르세요</option>
+                    {templates.map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button type="submit" className="secondary">
+                  불러오기
+                </button>
+                <p className="field-help">
+                  불러오면 아래에서 고치고 저장하지 않은 내용은 사라집니다.
+                </p>
+              </form>
+            ) : null}
+            {template ? (
+              <p className="alert warning" role="status">
+                "{template.name}" 서식을 아래에 채웠습니다. 아직 저장하지 않았습니다. 확인한 뒤
+                "면접 기준 저장"을 눌러야 이 공고에 들어갑니다.
+                {keepRounds
+                  ? " 면접관을 배정한 공고라 면접 이름은 그대로 두고 평가 항목만 가져왔습니다."
+                  : ""}
+                {keepRounds && p.rounds.length > 1 ? " 항목마다 쓰는 면접을 다시 골라 주세요." : ""}
+              </p>
+            ) : null}
+            <PlanForm
+              key={template?.id ?? "plan"}
+              postingId={p.posting.id}
+              version={p.version}
+              fromTemplate={template?.name}
+              rounds={content.rounds}
+              usedRounds={p.usedRounds}
+              lockedRounds={p.rounds}
+              saved={done === "plan" ? "면접 이름과 평가 항목을 저장했습니다." : undefined}
+              items={content.items}
+            />
+          </>
         )}
+        {p.version > 0 ? (
+          <SaveTemplateForm postingId={p.posting.id} planVersion={p.version} />
+        ) : null}
       </section>
       <section className="panel" aria-labelledby="status">
         <h2 id="status">2. 면접관 배정과 진행 상황</h2>

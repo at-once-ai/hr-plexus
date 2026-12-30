@@ -2,9 +2,9 @@
 // 배정은 그 공고를 맡은 HR만, 평가는 배정된 본인만 한다. DB(0065)가 이 규칙을 다시 막는다.
 // 다음 둘은 DB가 아니라 여기에서만 지킨다: 면접관에게 연락처를 빼는 것(암호문 한 덩어리라 DB가 나눌 수 없다),
 // 면접관을 겸한 HR에게 자기 평가 전까지 다른 평가를 감추는 것.
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
-import { recordAudit } from "@/modules/auth";
+import { AccessDeniedError, recordAudit } from "@/modules/auth";
 import { getTenant } from "@/modules/core-hr";
 import { isSubscribed, requireSubscribed } from "@/modules/subscription";
 import {
@@ -17,18 +17,36 @@ import {
 } from "./applicants";
 import type { Answers } from "./applications";
 import { sealJson } from "./crypto";
-import { type ApplicationForm, INTERVIEW, type InterviewItem, SCORES } from "./labels";
+import {
+  ANCHOR_SCORES,
+  type ApplicationForm,
+  INTERVIEW,
+  type InterviewItem,
+  roundItems,
+  SCORES,
+  SUBMITTED,
+} from "./labels";
 import {
   atsApplications,
+  atsEvaluationDrafts,
   atsEvaluations,
+  atsEvaluationTemplates,
   atsInterviewAssignments,
   atsInterviewPlans,
 } from "./schema";
-import { AtsError, clean, invalid, UUID_RE } from "./service";
+import { AtsError, atsAccess, clean, invalid, requireRead, UUID_RE } from "./service";
 import { blockedQuestion } from "./wording";
 
 type Score = { score: number; note: string };
 type Evaluation = { scores: Score[]; comment: string };
+// 쓰던 평가. 점수를 아직 고르지 않았으면 null이고, 항목이 바뀌어도 알아볼 수 있게 이름을 함께 둔다.
+type Draft = {
+  items: { name: string; score: number | null; note: string }[];
+  comment: string;
+  // 항목이 바뀌어 옮길 곳이 없는 근거. 평가를 낼 때까지 남긴다.
+  left: Note[];
+};
+type Note = { name: string; note: string };
 
 const gone = () =>
   new AtsError(
@@ -40,7 +58,7 @@ const locked = () =>
 const itemsChanged = () =>
   new AtsError(
     "CONFLICT",
-    "쓰는 사이 평가 항목이 바뀌었습니다. 쓴 내용을 따로 옮겨 둔 뒤 새로 고쳐 다시 써 주세요.",
+    "쓰는 사이 평가 항목이 바뀌었습니다. 새로 고치면 마지막으로 임시 저장한 근거를 옮겨 둡니다. 그 뒤에 쓴 내용은 따로 옮겨 둔 다음 새로 고쳐 주세요.",
   );
 type DbError = { code?: string; constraint?: string };
 const dbError = (error: unknown) => {
@@ -147,9 +165,10 @@ export async function setInterviewPlan(
   input: { rounds: string[]; items: InterviewItem[] },
 ) {
   const posting = await reviewPosting(tx, postingId, "ats.interview.plan");
-  const rounds = input.rounds
-    .map((r) => clean(r, "면접 이름", INTERVIEW.roundName))
-    .filter(Boolean);
+  const names = input.rounds.map((r) => clean(r, "면접 이름", INTERVIEW.roundName));
+  // 빈칸을 뺀 면접이 화면의 몇 번째 칸이었는지(1부터)
+  const places = names.flatMap((name, i) => (name ? [i + 1] : []));
+  const rounds = names.filter(Boolean);
   if (rounds.length === 0) throw invalid("면접 이름을 하나 이상 적어 주세요.");
   if (rounds.length > INTERVIEW.rounds) {
     throw invalid(`면접은 ${INTERVIEW.rounds}개까지 만들 수 있습니다.`);
@@ -158,17 +177,43 @@ export async function setInterviewPlan(
   const items = input.items.flatMap((item) => {
     const name = clean(item.name, "평가 항목", INTERVIEW.itemName);
     const guide = clean(item.guide, "항목 설명", INTERVIEW.guide);
+    const questions = [
+      ...new Set((item.questions ?? []).map((q) => clean(q, "면접 질문", INTERVIEW.question))),
+    ].filter(Boolean);
+    const anchors = ANCHOR_SCORES.map((n, i) =>
+      clean(item.anchors?.[i] ?? "", `${n}점 기준`, INTERVIEW.anchor),
+    );
     if (!name) {
-      if (guide) throw invalid("설명만 적은 평가 항목이 있습니다. 항목 이름을 적어 주세요.");
+      if (guide || questions.length > 0 || anchors.some(Boolean)) {
+        throw invalid("이름이 없는 평가 항목이 있습니다. 항목 이름을 적어 주세요.");
+      }
       return [];
     }
-    const blocked = blockedQuestion(name) ?? blockedQuestion(guide);
-    if (blocked) {
-      throw invalid(
-        `"${name}" 항목은 만들 수 없습니다. "${blocked.found}" 표현이 채용에서 평가하지 않는 정보(${blocked.label})에 해당합니다.`,
-      );
+    if (questions.length > INTERVIEW.questions) {
+      throw invalid(`"${name}" 항목의 질문은 ${INTERVIEW.questions}개까지 적을 수 있습니다.`);
     }
-    return [{ name, guide }];
+    for (const text of [name, guide, ...questions, ...anchors]) {
+      const blocked = blockedQuestion(text);
+      if (blocked) {
+        throw invalid(
+          `"${name}" 항목은 만들 수 없습니다. "${blocked.found}" 표현이 채용에서 평가하지 않는 정보(${blocked.label})에 해당합니다.`,
+        );
+      }
+    }
+    const skip = places.flatMap((place, i) => (item.skip?.includes(place) ? [i + 1] : []));
+    if (rounds.length > 0 && skip.length === rounds.length) {
+      throw invalid(`"${name}" 항목을 쓸 면접을 하나 이상 골라 주세요.`);
+    }
+    // 적지 않은 값은 넣지 않는다. 항목이 그대로면 쓰던 평가도 그대로 받는다.
+    return [
+      {
+        name,
+        guide,
+        ...(questions.length > 0 ? { questions } : {}),
+        ...(anchors.some(Boolean) ? { anchors } : {}),
+        ...(skip.length > 0 ? { skip } : {}),
+      },
+    ];
   });
   if (items.length === 0) throw invalid("평가 항목을 하나 이상 적어 주세요.");
   if (items.length > INTERVIEW.items) {
@@ -177,6 +222,8 @@ export async function setInterviewPlan(
   if (new Set(items.map((i) => i.name)).size !== items.length) {
     throw invalid("평가 항목 이름이 서로 달라야 합니다.");
   }
+  const bare = rounds.find((_, i) => roundItems(items, i + 1).length === 0);
+  if (bare) throw invalid(`"${bare}"에서 쓸 평가 항목을 하나 이상 골라 주세요.`);
   const set = { rounds, items };
   let saved: { version: number }[];
   try {
@@ -216,6 +263,125 @@ export async function setInterviewPlan(
     targetId: posting.id,
     detail: { version: saved[0].version, rounds: rounds.length, items: items.length },
   });
+}
+
+// ---- 평가표 서식(W11) ----
+
+async function requireTemplates(tx: Tx, action: string) {
+  await requireRead(tx);
+  const access = await atsAccess(tx);
+  if (!access.canWrite) {
+    throw new AccessDeniedError("평가표 서식은 HR 담당자만 쓸 수 있습니다.", { action });
+  }
+  return access;
+}
+
+export async function listTemplates(tx: Tx) {
+  const access = await requireTemplates(tx, "ats.template.view");
+  const rows = await tx
+    .select({
+      id: atsEvaluationTemplates.id,
+      name: atsEvaluationTemplates.name,
+      rounds: atsEvaluationTemplates.rounds,
+      items: atsEvaluationTemplates.items,
+      updatedAt: atsEvaluationTemplates.updatedAt,
+      mine: sql<boolean>`${atsEvaluationTemplates.createdBy} is not distinct from public.app_user_id()`,
+    })
+    .from(atsEvaluationTemplates)
+    .orderBy(asc(atsEvaluationTemplates.name));
+  // 고치고 지우는 일은 만든 사람과 전사 HR만 한다. DB가 다시 막는다.
+  return rows.map(({ mine, ...row }) => ({ ...row, canEdit: mine || access.canSetRetention }));
+}
+
+// 그 공고에 저장된 평가표를 서식으로 남긴다.
+export async function saveTemplate(
+  tx: Tx,
+  postingId: string,
+  input: { planVersion: number; name: string; overwrite: boolean },
+) {
+  const posting = await reviewPosting(tx, postingId, "ats.template.save");
+  const plan = await readPlan(tx, posting.id);
+  if (!plan) throw invalid("면접 이름과 평가 항목을 먼저 저장해 주세요.");
+  if (plan.version !== input.planVersion) {
+    throw new AtsError(
+      "CONFLICT",
+      "그사이 면접 이름이나 평가 항목이 바뀌었습니다. 새로 고쳐 확인한 뒤 다시 저장해 주세요.",
+    );
+  }
+  const name = clean(input.name, "서식 이름", INTERVIEW.templateName);
+  if (!name) throw invalid("서식 이름을 적어 주세요.");
+  const content = { rounds: plan.rounds, items: plan.items };
+  const [same] = await tx
+    .select({ id: atsEvaluationTemplates.id })
+    .from(atsEvaluationTemplates)
+    .where(eq(atsEvaluationTemplates.name, name));
+  let id: string | undefined;
+  if (same) {
+    if (!input.overwrite) {
+      throw new AtsError(
+        "CONFLICT",
+        `"${name}" 서식이 이미 있습니다. 바꾸려면 "같은 이름의 서식 바꾸기"에 체크해 주세요.`,
+      );
+    }
+    const [saved] = await tx
+      .update(atsEvaluationTemplates)
+      .set(content)
+      .where(eq(atsEvaluationTemplates.id, same.id))
+      .returning({ id: atsEvaluationTemplates.id });
+    if (!saved) {
+      throw new AtsError(
+        "CONFLICT",
+        `"${name}" 서식은 만든 사람과 전사 HR만 바꿀 수 있습니다. 다른 이름으로 저장해 주세요.`,
+      );
+    }
+    id = saved.id;
+  } else {
+    const [{ n }] = await tx.select({ n: count() }).from(atsEvaluationTemplates);
+    if (n >= INTERVIEW.templates) {
+      throw invalid(
+        `서식은 ${INTERVIEW.templates}개까지 저장할 수 있습니다. 채용 설정에서 쓰지 않는 서식을 지워 주세요.`,
+      );
+    }
+    const [saved] = await tx
+      .insert(atsEvaluationTemplates)
+      .values({ name, ...content })
+      .onConflictDoNothing()
+      .returning({ id: atsEvaluationTemplates.id });
+    if (!saved) {
+      throw new AtsError("CONFLICT", `그사이 "${name}" 서식이 생겼습니다. 다시 시도해 주세요.`);
+    }
+    id = saved.id;
+  }
+  await recordAudit(tx, {
+    action: "ats.template.save",
+    targetType: "ats_evaluation_template",
+    targetId: id,
+    detail: { postingId: posting.id, items: plan.items.length, overwrite: same !== undefined },
+  });
+  return { name, replaced: same !== undefined };
+}
+
+export async function deleteTemplate(tx: Tx, id: string) {
+  await requireTemplates(tx, "ats.template.delete");
+  const [row] = UUID_RE.test(id)
+    ? await tx
+        .delete(atsEvaluationTemplates)
+        .where(eq(atsEvaluationTemplates.id, id))
+        .returning({ name: atsEvaluationTemplates.name })
+    : [];
+  if (!row) {
+    throw new AtsError(
+      "NOT_FOUND",
+      "이미 지웠거나 지울 수 없는 서식입니다. 만든 사람과 전사 HR만 지울 수 있습니다.",
+    );
+  }
+  await recordAudit(tx, {
+    action: "ats.template.delete",
+    targetType: "ats_evaluation_template",
+    targetId: id,
+    detail: { name: row.name },
+  });
+  return row;
 }
 
 // ---- 배정(V4, V5) ----
@@ -484,6 +650,50 @@ async function myAssignment(tx: Tx, id: string) {
   return mine;
 }
 
+const notesLeft = (draft: Draft, items: InterviewItem[]): Note[] => {
+  const names = new Set(items.map((item) => item.name));
+  return [
+    ...draft.left,
+    ...draft.items.flatMap(({ name, note }) => (note && !names.has(name) ? [{ name, note }] : [])),
+  ].slice(-INTERVIEW.items);
+};
+
+async function readDraft(
+  tx: Tx,
+  mine: Mine,
+  tenant: string,
+  keys: ReturnType<typeof keysOrRefuse>,
+) {
+  const [row] = await tx
+    .select()
+    .from(atsEvaluationDrafts)
+    .where(eq(atsEvaluationDrafts.assignmentId, mine.assignment_id));
+  if (!row) return null;
+  return { row, draft: open<Draft>(row.sealed, tenant, [mine.assignment_id, "draft"], keys) };
+}
+
+// 평가 양식을 채울 최신 내용. 화면이 뜰 때마다 부르며, 지원서를 다시 읽지 않으므로 열람 기록은 남기지 않는다.
+// 항목이 바뀌었으면 이름이 같은 항목의 근거만 옮기고 점수는 다시 고르게 한다.
+export async function openEvaluation(tx: Tx, given: string) {
+  const mine = await myAssignment(tx, given);
+  if (mine.submitted) throw new AtsError("CONFLICT", SUBMITTED);
+  const found = await readDraft(tx, mine, (await getTenant(tx)).id, keysOrRefuse());
+  const changed = found !== null && found.row.itemsVersion !== mine.items_version;
+  return {
+    itemsVersion: mine.items_version,
+    items: mine.items,
+    version: found?.row.version ?? 0,
+    savedAt: found?.row.updatedAt ?? null,
+    changed,
+    scores: mine.items.map((item) => {
+      const old = found?.draft.items.find((x) => x.name === item.name);
+      return { score: changed ? null : (old?.score ?? null), note: old?.note ?? "" };
+    }),
+    comment: found?.draft.comment ?? "",
+    left: found ? notesLeft(found.draft, mine.items) : [],
+  };
+}
+
 export async function viewInterview(tx: Tx, given: string) {
   const mine = await myAssignment(tx, given);
   const applicationId = mine.application_id;
@@ -542,14 +752,81 @@ export async function viewInterview(tx: Tx, given: string) {
   };
 }
 
+// 임시 저장(W12). 본인만 읽는다. 잦으므로 감사 로그에는 남기지 않는다.
+// version은 화면이 알고 있는 저장본(처음은 0), writer는 그 창의 번호다. 다른 창에서 쓴 내용을 덮지 않게 한다.
+export async function saveDraft(
+  tx: Tx,
+  given: string,
+  input: {
+    version: number;
+    writer: string;
+    itemsVersion: number;
+    scores: { score: number | null; note: string }[];
+    comment: string;
+  },
+  // 시험에서만 따로 준다.
+  givenKeys?: ReturnType<typeof keysOrRefuse>,
+) {
+  const mine = await myAssignment(tx, given);
+  if (mine.submitted) throw new AtsError("CONFLICT", SUBMITTED);
+  if (mine.items_version !== input.itemsVersion) throw itemsChanged();
+  if (!Number.isInteger(input.version) || !UUID_RE.test(input.writer)) {
+    throw invalid("화면을 새로 고친 뒤 다시 써 주세요.");
+  }
+  const id = mine.assignment_id;
+  const tenant = (await getTenant(tx)).id;
+  const keys = givenKeys ?? keysOrRefuse();
+  const before = await readDraft(tx, mine, tenant, keys);
+  const draft: Draft = {
+    items: mine.items.map((item, i) => {
+      const { score = null, note = "" } = input.scores[i] ?? {};
+      return {
+        name: item.name,
+        score: SCORES.some((s) => s === score) ? score : null,
+        note: clean(note, `"${item.name}" 근거`, INTERVIEW.note, true),
+      };
+    }),
+    comment: clean(input.comment, "전체 의견", INTERVIEW.comment, true),
+    left: before ? notesLeft(before.draft, mine.items) : [],
+  };
+  const values = {
+    writer: input.writer,
+    itemsVersion: input.itemsVersion,
+    sealed: sealJson(draft, tenant, [id, "draft"], keys),
+  };
+  try {
+    const [saved] = await tx
+      .insert(atsEvaluationDrafts)
+      .values({ assignmentId: id, ...values })
+      .onConflictDoUpdate({
+        target: [atsEvaluationDrafts.tenantId, atsEvaluationDrafts.assignmentId],
+        set: { ...values, version: sql`${atsEvaluationDrafts.version} + 1` },
+        setWhere: sql`${atsEvaluationDrafts.version} = ${input.version} or ${atsEvaluationDrafts.writer} = ${input.writer}`,
+      })
+      .returning({ version: atsEvaluationDrafts.version });
+    if (saved) return saved;
+  } catch (error) {
+    if (codeOf(error) === "42501") throw gone();
+    if (dbError(error).constraint === "ats_evaluation_submitted") {
+      throw new AtsError("CONFLICT", SUBMITTED);
+    }
+    throw error;
+  }
+  throw new AtsError(
+    "CONFLICT",
+    "다른 창이나 기기에서 이 평가를 임시 저장했습니다. 지금부터 이 화면에 쓰는 내용은 저장되지 않습니다. 필요한 글을 복사해 둔 뒤 새로 고치면 저장된 내용이 보입니다.",
+  );
+}
+
 export async function submitEvaluation(
   tx: Tx,
   given: string,
   // itemsVersion은 면접관이 화면에서 본 평가 항목이다. 바뀐 항목에 옛 점수가 붙지 않게 한다.
   input: { itemsVersion: number; scores: Score[]; comment: string },
+  givenKeys?: ReturnType<typeof keysOrRefuse>,
 ) {
   const mine = await myAssignment(tx, given);
-  if (mine.submitted) throw new AtsError("CONFLICT", "이미 낸 평가는 고칠 수 없습니다.");
+  if (mine.submitted) throw new AtsError("CONFLICT", SUBMITTED);
   if (mine.items_version !== input.itemsVersion) throw itemsChanged();
   const scores = mine.items.map((item, i) => {
     const score = input.scores[i]?.score;
@@ -573,11 +850,16 @@ export async function submitEvaluation(
       assignmentId: id,
       postingId: row.postingId,
       itemsVersion: input.itemsVersion,
-      sealed: sealJson({ scores, comment }, tenant, [id, "evaluation"], keysOrRefuse()),
+      sealed: sealJson(
+        { scores, comment },
+        tenant,
+        [id, "evaluation"],
+        givenKeys ?? keysOrRefuse(),
+      ),
     });
   } catch (error) {
     const code = codeOf(error);
-    if (code === "23505") throw new AtsError("CONFLICT", "이미 낸 평가는 고칠 수 없습니다.");
+    if (code === "23505") throw new AtsError("CONFLICT", SUBMITTED);
     if (dbError(error).constraint === "ats_evaluation_items_changed") throw itemsChanged();
     // 쓰는 사이 배정이 끝났거나 재직이 아니게 됐다.
     if (code === "42501") throw gone();

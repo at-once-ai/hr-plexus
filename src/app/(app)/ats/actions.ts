@@ -7,16 +7,19 @@ import {
   assignInterviewer,
   createPosting,
   deleteDraft,
+  deleteTemplate,
   endAssignment,
   moveApplicants,
   movePosting,
   type PostingInput,
+  saveTemplate,
   setCareer,
   setInterviewPlan,
   setRetention,
   updatePosting,
 } from "@/modules/ats";
 import {
+  ANCHOR_SCORES,
   type ApplicationForm,
   FORM_FIELD_KEYS,
   INTERVIEW,
@@ -172,18 +175,49 @@ export async function moveApplicantsAction(_prev: AtsState, data: FormData): Pro
 }
 
 export async function interviewPlanAction(_prev: AtsState, data: FormData): Promise<AtsState> {
+  const postingId = trimmed(data, "postingId");
   const result = await run((tx) =>
-    setInterviewPlan(tx, trimmed(data, "postingId"), whole(trimmed(data, "version")), {
+    setInterviewPlan(tx, postingId, whole(trimmed(data, "version")), {
       rounds: Array.from({ length: INTERVIEW.rounds }, (_, i) => text(data, `round${i}`)),
       items: Array.from({ length: INTERVIEW.items }, (_, i) => ({
         name: text(data, `item${i}`),
         guide: text(data, `guide${i}`),
+        questions: Array.from({ length: INTERVIEW.questions }, (_, n) =>
+          text(data, `question${i}_${n}`),
+        ),
+        anchors: ANCHOR_SCORES.map((_, n) => text(data, `anchor${i}_${n}`)),
+        skip: trimmed(data, `skip${i}`).split(",").filter(Boolean).map(whole),
       })),
     }),
   );
   if (result.error !== undefined) return { error: result.error };
   revalidatePath("/ats", "layout");
+  // 주소에 남은 서식을 지운다. 새로 고쳐도 저장한 내용이 보이게 한다.
+  if (data.get("fromTemplate") === "on") {
+    redirect(`/ats/${encodeURIComponent(postingId)}/interview?done=plan`);
+  }
   return { message: "면접 이름과 평가 항목을 저장했습니다." };
+}
+
+export async function saveTemplateAction(_prev: AtsState, data: FormData): Promise<AtsState> {
+  const result = await run((tx) =>
+    saveTemplate(tx, trimmed(data, "postingId"), {
+      planVersion: whole(trimmed(data, "planVersion")),
+      name: text(data, "name"),
+      overwrite: data.get("overwrite") === "on",
+    }),
+  );
+  if (result.error !== undefined) return { error: result.error };
+  revalidatePath("/ats", "layout");
+  const { name, replaced } = result.value;
+  return { message: `"${name}" 서식을 ${replaced ? "바꿨습니다" : "저장했습니다"}.` };
+}
+
+export async function deleteTemplateAction(_prev: AtsState, data: FormData): Promise<AtsState> {
+  const result = await run((tx) => deleteTemplate(tx, trimmed(data, "id")));
+  if (result.error !== undefined) return { error: result.error };
+  revalidatePath("/ats", "layout");
+  return { message: "서식을 지웠습니다." };
 }
 
 export async function assignInterviewerAction(_prev: AtsState, data: FormData): Promise<AtsState> {
