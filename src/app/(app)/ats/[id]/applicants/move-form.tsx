@@ -1,14 +1,22 @@
 "use client";
 
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { MOVE_MAX, needsReason, STAGES, type Stage } from "@/modules/ats/client";
 import { moveApplicantsAction } from "../../actions";
 import { Result, useAtsForm } from "../../forms";
+
+const NEXT: Partial<Record<Stage, { to: Stage; label: string }>> = {
+  new: { to: "document", label: "서류로 옮기기" },
+  document: { to: "interview", label: "면접으로 옮기기" },
+  interview: { to: "final", label: "최종으로 옮기기" },
+  final: { to: "passed", label: "합격으로 표시" },
+};
 
 // waiting: 아직 평가를 내지 않은 면접관 수
 type Target = { id: string; version: number; stage: Stage; waiting: number };
 
 // 목록에서는 표를 감싸 여러 명을, 지원서 화면에서는 한 명을 옮긴다.
+// 지원서 화면은 단추로 단계를 고른 뒤, 알릴 것을 보고 한 번 더 눌러야 옮겨진다.
 // 보이는 사람을 모두 옮겨 목록이 비어도 결과 안내는 남는다.
 export function MoveForm({
   postingId,
@@ -19,13 +27,26 @@ export function MoveForm({
   targets: Target[];
   children?: ReactNode;
 }) {
+  const many = children !== undefined;
   const { state, pending, form } = useAtsForm(moveApplicantsAction);
   const [stage, setStage] = useState("");
+  const [open, setOpen] = useState(many);
+  // 단추 묶음과 고르는 칸이 서로 바뀔 때 키보드 자리를 이어 준다.
+  const warning = useId();
+  const select = useRef<HTMLSelectElement>(null);
+  const other = useRef<HTMLButtonElement>(null);
+  const was = useRef(open);
+  useEffect(() => {
+    if (was.current === open) return;
+    was.current = open;
+    (open ? select.current : other.current)?.focus();
+  }, [open]);
   // 옮긴 뒤에는 다시 고르게 한다.
   useEffect(() => {
-    if (state.message) setStage("");
-  }, [state]);
-  const many = children !== undefined;
+    if (!state.message) return;
+    setStage("");
+    setOpen(many);
+  }, [state, many]);
   const pick = (checked: boolean) => {
     for (const box of form.ref.current?.querySelectorAll<HTMLInputElement>(
       'input[type="checkbox"][name="applicant"]',
@@ -37,8 +58,14 @@ export function MoveForm({
   // 면접 단계를 벗어나면 면접관 배정이 끝난다(V5). 평가를 못 받게 되므로 옮기기 전에 알린다.
   const unfinished = targets.filter((x) => x.waiting > 0);
   const losing = stage !== "" && stage !== "interview" && unfinished.length > 0;
+  const now = targets[0]?.stage;
+  const next = now ? NEXT[now] : undefined;
+  const choose = (to: Stage | "") => {
+    setStage(to);
+    setOpen(true);
+  };
   return (
-    <form {...form} className="form">
+    <form {...form} className={many ? "form" : "form stage-move"}>
       <input type="hidden" name="postingId" value={postingId} />
       {many && targets.length > 1 ? (
         <p>
@@ -55,11 +82,35 @@ export function MoveForm({
         : targets.map((x) => (
             <input key={x.id} type="hidden" name="applicant" value={`${x.id}:${x.version}`} />
           ))}
-      {targets.length > 0 ? (
+      {open ? null : (
+        <div className="button-row">
+          {next ? (
+            <button type="button" onClick={() => choose(next.to)}>
+              {next.label}
+            </button>
+          ) : null}
+          <button ref={other} type="button" className="secondary" onClick={() => choose("")}>
+            다른 단계
+          </button>
+          {now === "rejected" ? null : (
+            <button type="button" className="secondary reject" onClick={() => choose("rejected")}>
+              불합격
+            </button>
+          )}
+        </div>
+      )}
+      {open && targets.length > 0 ? (
         <>
           <label>
             {many ? "고른 지원자를 옮길 단계" : "옮길 단계"}
-            <select name="stage" required value={stage} onChange={(e) => setStage(e.target.value)}>
+            <select
+              ref={select}
+              name="stage"
+              required
+              value={stage}
+              aria-describedby={losing ? warning : undefined}
+              onChange={(e) => setStage(e.target.value)}
+            >
               <option value="">선택</option>
               {(Object.keys(STAGES) as Stage[])
                 .filter((key) => many || key !== targets[0]?.stage)
@@ -82,15 +133,27 @@ export function MoveForm({
             </label>
           ) : null}
           {losing ? (
-            <p className="alert warning" role="status">
+            <p id={warning} className="alert warning" role="status">
               {many
                 ? `이 쪽에 평가 전인 면접관이 있는 지원자가 ${unfinished.length}명 있습니다. 옮기면 면접관 배정이 끝나 평가를 받을 수 없습니다.`
                 : `아직 평가를 내지 않은 면접관이 ${unfinished[0].waiting}명 있습니다. 옮기면 배정이 끝나 평가를 받을 수 없습니다.`}
             </p>
           ) : null}
-          <button type="submit" disabled={pending}>
-            {pending ? "옮기는 중…" : "단계 옮기기"}
-          </button>
+          <div className="button-row">
+            <button type="submit" disabled={pending}>
+              {pending ? "옮기는 중…" : "단계 옮기기"}
+            </button>
+            {many ? null : (
+              <button
+                type="button"
+                className="secondary"
+                disabled={pending}
+                onClick={() => setOpen(false)}
+              >
+                취소
+              </button>
+            )}
+          </div>
         </>
       ) : null}
       <Result state={state} />

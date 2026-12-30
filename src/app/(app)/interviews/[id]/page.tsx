@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { viewInterview } from "@/modules/ats";
 import { ApplicationBody } from "../../ats/application-body";
-import { EvaluationBody } from "../../ats/interview-section";
+import { EvaluationTable } from "../../ats/interview-section";
+import { Split } from "../../ats/split";
 import { loadAts } from "../../ats/view";
 import { formatAt, loadShell } from "../../shell";
 import { EvaluationForm } from "./evaluation-form";
@@ -52,40 +53,54 @@ export default async function InterviewPage({
           평가를 냈습니다.
         </p>
       ) : null}
-      <ApplicationBody
-        id={v.applicationId}
-        form={v.form}
-        answers={v.answers}
-        files={v.files}
-        ask="필요하면 채용 담당자에게 물어보세요."
+      <Split
+        names={["지원서", v.submitted ? "평가" : "내 평가"]}
+        follow="left"
+        left={
+          <ApplicationBody
+            id={v.applicationId}
+            form={v.form}
+            answers={v.answers}
+            files={v.files}
+            ask="필요하면 채용 담당자에게 물어보세요."
+          />
+        }
+        right={
+          <div className="panel">
+            <h2>{v.submitted ? "평가" : "내 평가"}</h2>
+            {v.submitted ? (
+              <>
+                <EvaluationTable
+                  label={`${v.round} 평가`}
+                  items={v.items}
+                  people={v.evaluations.map((e) => ({
+                    id: e.id,
+                    head: (
+                      <>
+                        {e.name} {e.mine ? <span className="badge info">내 평가</span> : null}
+                        <div className="muted">{formatAt(e.submittedAt, timezone)}</div>
+                      </>
+                    ),
+                    evaluation: e,
+                    empty: "",
+                  }))}
+                />
+                <p className="field-help">
+                  같은 면접의 다른 면접관이 평가를 내면 여기에 함께 보입니다.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="field-help">
+                  다른 면접관의 평가는 내 평가를 낸 뒤에 보입니다. 쓰는 동안 저장되지 않으니 한 번에
+                  내 주세요.
+                </p>
+                <EvaluationForm id={v.id} itemsVersion={v.itemsVersion} items={v.items} />
+              </>
+            )}
+          </div>
+        }
       />
-      <section className="panel" aria-labelledby="evaluation-heading">
-        <h2 id="evaluation-heading">{v.submitted ? "평가" : "내 평가"}</h2>
-        {v.submitted ? (
-          <>
-            {v.evaluations.map((e) => (
-              <article key={e.id}>
-                <h3>
-                  {e.name} {e.mine ? <span className="badge info">내 평가</span> : null}
-                </h3>
-                <p className="muted">{formatAt(e.submittedAt, timezone)}</p>
-                <EvaluationBody items={v.items} scores={e.scores} comment={e.comment} />
-              </article>
-            ))}
-            <p className="field-help">
-              같은 면접의 다른 면접관이 평가를 내면 여기에 함께 보입니다.
-            </p>
-          </>
-        ) : (
-          <>
-            <p className="field-help">
-              다른 면접관의 평가는 내 평가를 낸 뒤에 보입니다. 쓰는 동안 저장되지 않으니 한 번에 내
-              주세요.
-            </p>
-            <EvaluationForm id={v.id} itemsVersion={v.itemsVersion} items={v.items} />
-          </>
-        )}
-      </section>
     </main>
   );
 }

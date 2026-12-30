@@ -48,8 +48,9 @@ export function ApplicationBody({
       <section className="panel" aria-labelledby="files-heading">
         <h2 id="files-heading">첨부 파일</h2>
         {files.length === 0 ? <p className="empty">첨부한 파일이 없습니다.</p> : null}
-        {files.map((f) => (
-          <details key={f.no} className="applicant-file">
+        {files.map((f, i) => (
+          // 첫 파일은 바로 펼쳐 둔다. 펼친 파일은 연 것으로 기록된다.
+          <details key={f.no} className="applicant-file" open={i === 0}>
             <summary>
               {f.name} ({f.pages.length}쪽)
             </summary>

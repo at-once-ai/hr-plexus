@@ -173,6 +173,34 @@ export async function listApplicants(
   };
 }
 
+// 보던 순서에서 앞뒤 지원자(W5). 단계를 옮기거나 읽어서 조건을 벗어나도 지금 지원자는 자리를 지킨다.
+export async function applicantNeighbors(
+  tx: Tx,
+  postingId: string,
+  id: string,
+  filter: { stage?: string; unread?: boolean } = {},
+) {
+  const posting = await reviewPosting(tx, postingId, "ats.application.view");
+  const stage = filter.stage && hasOption(STAGES, filter.stage) ? (filter.stage as Stage) : null;
+  const unread = filter.unread === true;
+  const { rows } = await tx.execute<{
+    previous: string | null;
+    next: string | null;
+    position: number;
+    total: number;
+  }>(sql`select previous, next, position, total from (
+      select a.id, lag(a.id) over w as previous, lead(a.id) over w as next,
+        (row_number() over w)::int as position, (count(*) over ())::int as total
+      from ats_applications a
+      where a.posting_id = ${posting.id} and (a.id = ${id}::uuid or (
+        (${stage}::text is null or a.stage = ${stage}::text)
+        and (not ${unread}::boolean or a.first_viewed_at is null)))
+      window w as (order by a.received_at desc, a.id)
+    ) r where r.id = ${id}::uuid`);
+  if (!rows[0]) throw notFound();
+  return { stage, unread, ...rows[0] };
+}
+
 async function readable(tx: Tx, id: string, action: string) {
   await requireRead(tx);
   const [row] = UUID_RE.test(id)
