@@ -7,6 +7,8 @@ export {
   activeStages,
   BOARD_MAX,
   CAREER_SLUG,
+  CHANGE_KINDS,
+  type ChangeKind,
   EMPLOYMENT_TYPES,
   FIELD_USES,
   FILES,

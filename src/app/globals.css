@@ -2799,3 +2799,191 @@ details > summary {
   flex-basis: 100%;
   margin: 0;
 }
+
+/* 면접관 정하기와 교체(2-3h-3) */
+.item-row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.item-row[data-dragged] {
+  opacity: 0.45;
+}
+
+.staff-picker {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.staff-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 200px);
+  gap: var(--space-3);
+}
+
+.picked,
+.staff-tags,
+.alert-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.picked .tag button {
+  min-width: 28px;
+  min-height: 28px;
+  margin: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+}
+
+.staff-list,
+.staff-rounds,
+.alert-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.staff-list {
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.staff-picker .staff-list li {
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.staff-picker .staff-list li:last-child {
+  border-bottom: 0;
+}
+
+.staff-picker .staff-list li.muted {
+  padding: var(--space-3);
+}
+
+.staff-picker .staff-list label {
+  display: flex;
+  padding: 0 var(--space-3);
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  margin: 0;
+  font-weight: 400;
+}
+
+.staff-picker .staff-list input {
+  width: auto;
+  margin: 0;
+}
+
+.staff-list mark {
+  color: inherit;
+  text-decoration: underline;
+  background: var(--accent-soft);
+}
+
+.pick-people {
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.staff-rounds li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.staff-rounds h3,
+.staff-tags {
+  margin: 0 0 var(--space-2);
+}
+
+.staff-rounds .button-row,
+.interviewers .button-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.staff-rounds .button-row button {
+  margin: 0;
+}
+
+.alert-list li {
+  min-height: 40px;
+}
+
+.submit-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.submit-bar progress {
+  width: 72px;
+  height: 8px;
+  accent-color: var(--success);
+}
+
+.interview-guide {
+  margin: var(--space-4) 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface-2);
+  border-radius: var(--radius);
+}
+
+.interview-guide > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: var(--space-4);
+  margin-top: var(--space-3);
+}
+
+.interview-guide h3 {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-md);
+}
+
+.interview-guide ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.old-sheet {
+  margin-top: var(--space-4);
+}
+
+@media (max-width: 760px) {
+  .item-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .staff-search {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.staff-tags .tag,
+.picked .tag {
+  margin-left: 0;
+}
+
+.workspace-dialog-head button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}

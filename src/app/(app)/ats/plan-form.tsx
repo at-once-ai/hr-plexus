@@ -2,7 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { ANCHOR_SCORES, INTERVIEW, type Interview, type InterviewItem } from "@/modules/ats/client";
-import { deleteTemplateAction, interviewPlanAction, saveTemplateAction } from "./actions";
+import { WorkspaceDialog } from "../../workspace-ui";
+import {
+  type AtsState,
+  deleteTemplateAction,
+  interviewPlanAction,
+  saveTemplateAction,
+} from "./actions";
 import { Result, useAtsForm } from "./forms";
 
 type Plan = { interviews: Interview[]; items: InterviewItem[] };
@@ -27,10 +33,13 @@ export function PlanForm({
   useEffect(() => {
     if (saved) window.history.replaceState(null, "", window.location.pathname);
   }, [saved]);
+  // 닫은 확인 창. 다시 저장하면 새 결과라 창이 다시 뜬다.
+  const [closed, setClosed] = useState<AtsState | null>(null);
+  const ask = closed === state ? undefined : state.ask;
   return (
     <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>{version === 0 ? "평가 항목 정하기" : "평가 항목 고치기"}</summary>
-      <form {...form} className="grid-form">
+      <form {...form} id="plan-form" className="grid-form">
         <input type="hidden" name="postingId" value={postingId} />
         <input type="hidden" name="version" value={version} />
         {fromTemplate ? <input type="hidden" name="fromTemplate" value="on" /> : null}
@@ -41,6 +50,50 @@ export function PlanForm({
           {pending ? "저장 중…" : "평가 항목 저장"}
         </button>
       </form>
+      {ask ? (
+        <WorkspaceDialog
+          title="평가 항목을 바꿀까요?"
+          busy={pending}
+          close={() => setClosed(state)}
+        >
+          <div className="form">
+            <p className="alert warning">지원자마다 평가 기준이 달라질 수 있습니다.</p>
+            <ul>
+              {ask.drafts > 0 ? (
+                <li>
+                  쓰던 평가 <strong>{ask.drafts}건이 지워집니다.</strong> 그 면접관은 새 항목으로
+                  다시 씁니다.
+                </li>
+              ) : null}
+              {ask.submitted > 0 ? (
+                <li>
+                  이미 낸 평가 <strong>{ask.submitted}건은 그대로 남고</strong>, 낼 때의 항목으로
+                  보입니다.
+                </li>
+              ) : null}
+            </ul>
+            <div className="button-row">
+              <button
+                type="submit"
+                form="plan-form"
+                name="agreed"
+                value={`${ask.drafts},${ask.submitted}`}
+                disabled={pending}
+              >
+                {pending ? "저장 중…" : "확인하고 바꾸기"}
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                disabled={pending}
+                onClick={() => setClosed(state)}
+              >
+                취소
+              </button>
+            </div>
+          </div>
+        </WorkspaceDialog>
+      ) : null}
     </details>
   );
 }
@@ -69,6 +122,15 @@ function PlanFields({ interviews, items: savedItems }: Plan) {
     setItems([...items, toItem(key)]);
     setPicked(key);
   };
+  const [drag, setDrag] = useState<number | null>(null);
+  const [said, setSaid] = useState("");
+  const shift = (key: number, to: number) => {
+    const item = items.find((x) => x.key === key);
+    if (!item || to < 0 || to >= items.length || items[to].key === key) return;
+    const rest = items.filter((x) => x.key !== key);
+    setItems([...rest.slice(0, to), item, ...rest.slice(to)]);
+    setSaid(`${item.name || "이름 없는 항목"}: ${to + 1}번째`);
+  };
   const remove = (at: number) => {
     const rest = items.filter((_, i) => i !== at);
     setItems(rest);
@@ -78,26 +140,50 @@ function PlanFields({ interviews, items: savedItems }: Plan) {
     <fieldset className="form">
       <legend>평가 항목</legend>
       <p className="field-help">
-        면접관은 항목마다 1~5점과 근거를 적습니다. 모든 지원자를 같은 기준으로 보도록, 이 공고에 첫
-        평가가 나오면 바꿀 수 없습니다. 항목을 바꾸면 지금 평가를 쓰고 있는 면접관은 점수를 다시
-        골라야 합니다.
+        면접관은 항목마다 1~5점과 근거를 적습니다. 손잡이(⠿)를 끌어 순서를 바꿉니다. 이 공고에만
+        적용됩니다. 쓰던 평가나 낸 평가가 있으면 저장하기 전에 알려 드립니다.
       </p>
       <div className="item-editor">
         <div className="item-list">
           {items.map((item, i) => (
-            <button
+            // biome-ignore lint/a11y/noStaticElementInteractions: 끌기는 거들 뿐이고, 키보드는 순서 단추를 쓴다
+            <div
               key={item.key}
-              type="button"
-              aria-pressed={item.key === picked}
-              onClick={() => setPicked(item.key)}
+              className="item-row"
+              data-dragged={drag === item.key ? "" : undefined}
+              onDragOver={(e) => {
+                if (drag === null) return;
+                e.preventDefault();
+                shift(drag, i);
+              }}
+              onDrop={(e) => e.preventDefault()}
             >
-              <strong>
-                {i + 1}. {item.name.trim() || "이름 없음"}
-              </strong>
-              <span className="muted">
-                {itemNote(item, interviews) || "질문과 점수 기준 없음(선택)"}
+              <span
+                className="grip"
+                aria-hidden="true"
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/plain", item.name);
+                  setDrag(item.key);
+                }}
+                onDragEnd={() => setDrag(null)}
+              >
+                ⠿
               </span>
-            </button>
+              <button
+                type="button"
+                aria-pressed={item.key === picked}
+                onClick={() => setPicked(item.key)}
+              >
+                <strong>
+                  {i + 1}. {item.name.trim() || "이름 없음"}
+                </strong>
+                <span className="muted">
+                  {itemNote(item, interviews) || "질문과 점수 기준 없음(선택)"}
+                </span>
+              </button>
+            </div>
           ))}
           {items.length < INTERVIEW.items ? (
             <button type="button" className="secondary" onClick={add}>
@@ -201,13 +287,34 @@ function PlanFields({ interviews, items: savedItems }: Plan) {
               value={interviews.length > 1 ? item.skip.join(",") : ""}
             />
             {items.length > 1 ? (
-              <button type="button" className="secondary" onClick={() => remove(i)}>
-                이 항목 지우기
-              </button>
+              <div className="button-row">
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={i === 0}
+                  onClick={() => shift(item.key, i - 1)}
+                >
+                  앞으로 옮기기
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={i === items.length - 1}
+                  onClick={() => shift(item.key, i + 1)}
+                >
+                  뒤로 옮기기
+                </button>
+                <button type="button" className="secondary" onClick={() => remove(i)}>
+                  이 항목 지우기
+                </button>
+              </div>
             ) : null}
           </div>
         ))}
       </div>
+      <p className="visually-hidden" role="status">
+        {said}
+      </p>
     </fieldset>
   );
 }
@@ -279,7 +386,7 @@ function ItemGuide({ item: { questions = [], anchors = [] } }: { item: Interview
   );
 }
 
-// 저장된 평가표를 서식으로 남긴다.
+// 저장된 평가표를 다음 공고에서 쓰게 남긴다(N11).
 export function SaveTemplateForm({
   postingId,
   planVersion,
@@ -290,12 +397,12 @@ export function SaveTemplateForm({
   const { state, pending, form } = useAtsForm(saveTemplateAction);
   return (
     <details>
-      <summary>서식으로 저장</summary>
+      <summary>다음 공고에서 다시 쓰기</summary>
       <form {...form} className="form">
         <input type="hidden" name="postingId" value={postingId} />
         <input type="hidden" name="planVersion" value={planVersion} />
         <label>
-          서식 이름
+          평가표 이름
           <input
             type="text"
             name="name"
@@ -305,15 +412,15 @@ export function SaveTemplateForm({
           />
         </label>
         <label className="consent">
-          <input type="checkbox" name="overwrite" /> 같은 이름의 서식 바꾸기
+          <input type="checkbox" name="overwrite" /> 같은 이름이 있으면 바꾸기
         </label>
         <p className="field-help">
-          지금 저장된 면접 이름과 평가 항목이 들어갑니다. 회사의 HR 담당자가 함께 씁니다. 나중에
-          서식을 바꿔도 이미 불러온 공고는 바뀌지 않습니다.
+          지금 저장된 평가 항목을 이름을 붙여 남깁니다. 다음 공고에서 "지난 평가표 가져오기"로
+          씁니다. 회사의 HR 담당자가 함께 쓰고, 나중에 바꿔도 이미 가져온 공고는 그대로입니다.
         </p>
         <Result state={state} />
         <button type="submit" className="secondary" disabled={pending}>
-          {pending ? "저장 중…" : "서식 저장"}
+          {pending ? "저장 중…" : "이 이름으로 남기기"}
         </button>
       </form>
     </details>
@@ -345,7 +452,7 @@ export function DeleteTemplateForm({ id, name }: { id: string; name: string }) {
         <button
           type="button"
           className="secondary"
-          aria-label={`${name} 서식 지우기`}
+          aria-label={`${name} 지우기`}
           onClick={() => setSure(true)}
         >
           지우기

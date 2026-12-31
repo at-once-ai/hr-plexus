@@ -200,7 +200,17 @@ export const roundItems = (items: InterviewItem[], round: number) =>
 // 화면이 이 문구로 이미 낸 평가인지 알아본다.
 export const SUBMITTED = "이미 평가를 냈습니다.";
 
+// 지원자 한 명의 면접관을 바꾸는 방법(M4)
+export const CHANGE_KINDS = {
+  replace: "다른 직원에게 넘김",
+  leave: "대신할 사람 없이 빠짐",
+  schedule: "일정 조율 필요",
+} as const;
+export type ChangeKind = keyof typeof CHANGE_KINDS;
+
 export const INTERVIEW = {
+  // 면접 하나에 정할 수 있는 면접관
+  staff: 10,
   items: 10,
   itemName: 50,
   guide: 300,
@@ -211,8 +221,6 @@ export const INTERVIEW = {
   templateName: 50,
   note: 1000,
   comment: 2000,
-  // 한 공고의 지원자에게 한꺼번에 배정할 수 있는 인원
-  assign: 200,
   // 배정 현황표에 보이는 지원자 수
   status: 50,
 } as const;

@@ -5,13 +5,28 @@ import { loadAts } from "../ats/view";
 export const dynamic = "force-dynamic";
 
 // 배정된 면접관의 목록(PRD 5.2 R3). HR 권한이 없어도 배정된 지원자는 볼 수 있다.
-export default async function InterviewsPage() {
+const DONE: Record<string, string> = {
+  replace: "다른 직원에게 넘겼습니다. 이 지원자의 지원서는 더 볼 수 없습니다.",
+  leave: "이번 면접에서 빠졌습니다. 이 지원자의 지원서는 더 볼 수 없습니다.",
+};
+
+export default async function InterviewsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ done?: string }>;
+}) {
+  const { done } = await searchParams;
   const result = await loadAts((tx) => myInterviews(tx));
   return (
     <main className="page wide">
       <header className="page-head">
         <h1>면접 평가</h1>
       </header>
+      {done && Object.hasOwn(DONE, done) ? (
+        <p className="alert success" role="status">
+          {DONE[done]}
+        </p>
+      ) : null}
       {!result.ok ? (
         <p className="alert">{result.message}</p>
       ) : (
@@ -46,6 +61,18 @@ export default async function InterviewsPage() {
                         ) : (
                           <span className="badge warning">써야 함</span>
                         )}
+                        {x.fresh && !x.submitted ? (
+                          <>
+                            {" "}
+                            <span className="badge info">새 배정</span>
+                          </>
+                        ) : null}
+                        {x.changed ? (
+                          <>
+                            {" "}
+                            <span className="badge danger">항목 바뀜</span>
+                          </>
+                        ) : null}
                       </td>
                     </tr>
                   ))}

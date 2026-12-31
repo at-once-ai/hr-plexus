@@ -1,4 +1,5 @@
 import { getDb } from "@/db/client";
+import { interviewAlerts } from "@/modules/ats";
 import {
   type AttendanceHomeWidget,
   formatDurationMinutes,
@@ -66,6 +67,15 @@ export default async function Home({
       attendanceWidget = null;
     }
   }
+  // 면접관에게는 쓸 평가를, 맡은 HR에게는 면접관에 관해 확인할 공고를 보인다(2-3h-3 M7).
+  let interviews: Awaited<ReturnType<typeof interviewAlerts>> = { mine: [], postings: [] };
+  if (shell.modules.includes("ats")) {
+    try {
+      interviews = await withSession(getDb(), shell.session, (tx) => interviewAlerts(tx));
+    } catch {
+      interviews = { mine: [], postings: [] };
+    }
+  }
   // 자주 쓰는 인사 기본과 구독 중인 모듈을 한 묶음으로 보인다.
   const about: Record<string, string> = {
     "/attendance": "출퇴근 · 주 52시간 · 연차",
@@ -126,6 +136,7 @@ export default async function Home({
           </section>
         )
       )}
+      <InterviewAlerts {...interviews} />
       {announcements.length > 0 && (
         <section className="panel" aria-labelledby="operator-announcements-home-title">
           <div className="workspace-section-head">
@@ -249,6 +260,64 @@ export default async function Home({
         <QuickLinks items={modules} />
       )}
     </main>
+  );
+}
+
+const SHOWN = 5;
+
+// 면접 알림. 지원자 이름은 싣지 않는다.
+function InterviewAlerts({ mine, postings }: Awaited<ReturnType<typeof interviewAlerts>>) {
+  if (mine.length === 0 && postings.length === 0) return null;
+  const todo = mine.filter((x) => !x.submitted).length;
+  // 새 배정과 항목이 바뀐 것을 먼저 보인다.
+  const first = [...mine].sort(
+    (a, b) => Number(b.fresh || b.changed) - Number(a.fresh || a.changed),
+  );
+  return (
+    <section className="panel" aria-labelledby="interview-home-title">
+      <h2 id="interview-home-title">면접</h2>
+      {mine.length > 0 ? (
+        <>
+          <h3>{todo > 0 ? `내가 쓸 평가 ${todo}건` : "평가 항목이 바뀐 면접"}</h3>
+          <ul className="alert-list">
+            {first.slice(0, SHOWN).map((x) => (
+              <li key={x.id}>
+                <a href={`/interviews/${x.id}`}>
+                  {x.title} · {x.round}
+                </a>
+                {x.fresh ? <span className="badge info">새 배정</span> : null}
+                {x.changed ? <span className="badge danger">평가 항목 바뀜</span> : null}
+                {x.submitted ? <span className="muted">낸 평가는 그대로입니다</span> : null}
+              </li>
+            ))}
+          </ul>
+          {mine.length > SHOWN ? <a href="/interviews">{mine.length}건 모두 보기</a> : null}
+        </>
+      ) : null}
+      {postings.length > 0 ? (
+        <>
+          <h3>면접관을 확인할 공고 {postings.length}개</h3>
+          <ul className="alert-list">
+            {postings.slice(0, SHOWN).map((x) => (
+              <li key={x.id}>
+                <a href={`/ats/${x.id}/interview`}>{x.title}</a>
+                {x.changes > 0 ? (
+                  <span className="badge danger">면접관 변경 {x.changes}건</span>
+                ) : null}
+                {x.items > 0 ? <span className="badge danger">평가 항목 바뀜</span> : null}
+                {x.unassigned > 0 ? (
+                  <span className="badge warning">면접관 없는 지원자 {x.unassigned}명</span>
+                ) : null}
+                {x.away > 0 ? (
+                  <span className="badge warning">확인이 필요한 면접관 {x.away}명</span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          {postings.length > SHOWN ? <a href="/ats">공고 목록 보기</a> : null}
+        </>
+      ) : null}
+    </section>
   );
 }
 

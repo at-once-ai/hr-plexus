@@ -25,7 +25,17 @@ async function todoCounts(tx: Tx, postingId: string) {
     .select({ version: atsInterviewPlans.version })
     .from(atsInterviewPlans)
     .where(eq(atsInterviewPlans.postingId, postingId));
-  return { ...counts, decideStage: last?.id ?? null, planMissing: plan === undefined };
+  const { rows } = await tx.execute<{ changes: number; away: number }>(
+    sql`select changes + items as changes, away from public.app_ats_interview_alerts() where posting_id = ${postingId}::uuid`,
+  );
+  return {
+    ...counts,
+    // 면접관이 남긴 교체·일정 조율, 다른 HR이 바꾼 평가 항목, 지금 배정할 수 없는 면접관(2-3h-3)
+    changes: rows[0]?.changes ?? 0,
+    away: rows[0]?.away ?? 0,
+    decideStage: last?.id ?? null,
+    planMissing: plan === undefined,
+  };
 }
 
 export async function postingHead(tx: Tx, id: string) {

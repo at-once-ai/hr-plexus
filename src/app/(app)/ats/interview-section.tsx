@@ -2,13 +2,55 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import type { applicantInterviews } from "@/modules/ats";
 import { roundItems } from "@/modules/ats/client";
-import { AssignForm, EndForm } from "./interview-forms";
+import { AssignButton, EndButton, ReplaceButton } from "./interview-forms";
 
 type Interviews = Awaited<ReturnType<typeof applicantInterviews>>;
 type Evaluation = { scores: { score: number; note: string }[]; comment: string };
 
+type Sheet = { version: number; items: { name: string }[]; current: boolean };
+type Column = { id: string; head: ReactNode; evaluation: Evaluation | null; empty: string };
+
+// 낼 때의 평가 항목이 다르면 표를 나눈다(N10). 한 표에 섞으면 다른 기준의 점수를 견주게 된다.
+export function EvaluationTables({
+  label,
+  items,
+  people,
+}: {
+  label: string;
+  // 지금 평가 항목
+  items: { name: string }[];
+  people: (Column & { sheet: Sheet | null })[];
+}) {
+  const now = people.filter((p) => !p.sheet || p.sheet.current);
+  const old = new Map<number, { items: Sheet["items"]; people: typeof people }>();
+  for (const p of people) {
+    if (!p.sheet || p.sheet.current) continue;
+    const group = old.get(p.sheet.version) ?? { items: p.sheet.items, people: [] };
+    group.people.push(p);
+    old.set(p.sheet.version, group);
+  }
+  return (
+    <>
+      {now.length > 0 ? <EvaluationTable label={label} items={items} people={now} /> : null}
+      {[...old].map(([version, group]) => (
+        <div key={version} className="old-sheet">
+          <p className="alert warning">
+            이전 평가 항목으로 낸 평가입니다. 지금 항목과 기준이 달라 점수를 그대로 비교하기
+            어렵습니다.
+          </p>
+          <EvaluationTable
+            label={`${label}(이전 항목)`}
+            items={group.items}
+            people={group.people}
+          />
+        </div>
+      ))}
+    </>
+  );
+}
+
 // 항목 × 면접관(W13). 평균과 순위는 내지 않는다(V7).
-export function EvaluationTable({
+function EvaluationTable({
   label,
   items,
   people,
@@ -16,7 +58,7 @@ export function EvaluationTable({
   label: string;
   items: { name: string }[];
   // evaluation이 없으면 empty를 보인다
-  people: { id: string; head: ReactNode; evaluation: Evaluation | null; empty: string }[];
+  people: Column[];
 }) {
   return (
     <div className="table-wrap">
@@ -113,7 +155,7 @@ export function EvaluationsPane({
             <p className="muted">
               {people.length}명 가운데 {people.filter((x) => x.submittedAt).length}명 냄
             </p>
-            <EvaluationTable
+            <EvaluationTables
               label={`${name} 평가`}
               items={roundItems(items, round)}
               people={people.map((x) => ({
@@ -130,6 +172,7 @@ export function EvaluationsPane({
                   </>
                 ),
                 evaluation: x.evaluation,
+                sheet: x.sheet,
                 empty: x.hidden ? "내 평가를 낸 뒤 보임" : "아직",
               }))}
             />
@@ -179,7 +222,22 @@ export function InterviewersPane({
                     {x.away ? <span className="badge warning">지금 볼 수 없음</span> : null}
                   </div>
                   {x.ended ? null : (
-                    <EndForm postingId={postingId} assignmentId={x.id} name={x.name} />
+                    <div className="button-row">
+                      {x.submittedAt ? null : (
+                        <ReplaceButton
+                          assignmentId={x.id}
+                          name={x.name}
+                          assigned={people.filter((o) => !o.ended).map((o) => o.userId)}
+                        />
+                      )}
+                      <EndButton
+                        postingId={postingId}
+                        assignmentId={x.id}
+                        name={x.name}
+                        last={!people.some((o) => o.id !== x.id && !o.ended && !o.away)}
+                        submitted={x.submittedAt !== null}
+                      />
+                    </div>
                   )}
                   {x.away && !x.submittedAt ? (
                     <p className="field-help">
@@ -196,13 +254,23 @@ export function InterviewersPane({
       })}
       {current ? (
         <>
-          <h3>{current.name} 면접관 배정하기</h3>
-          <AssignForm
+          <h3>{current.name} 면접관 더하기</h3>
+          <AssignButton
             postingId={postingId}
-            planVersion={version}
-            applicationId={applicationId}
-            interviews={[current]}
+            round={current.round}
+            one={applicationId}
+            people={[]}
+            assigned={assignments
+              .filter((x) => x.round === current.round && !x.ended)
+              .map((x) => x.userId)}
           />
+          <p className="field-help">
+            여기서 바꾸면 이 지원자에게만 적용됩니다. 앞으로 오는 지원자의 면접관은{" "}
+            <Link href={`/ats/${postingId}/interview#staff`} prefetch={false}>
+              면접 준비
+            </Link>
+            에서 정합니다.
+          </p>
         </>
       ) : (
         <p className="field-help">면접 단계의 지원자에게만 면접관을 배정할 수 있습니다.</p>

@@ -64,19 +64,19 @@ export default async function AtsSettingsPage() {
       </section>
       {templates ? (
         <section className="panel" aria-labelledby="templates-heading">
-          <h2 id="templates-heading">평가표 서식</h2>
+          <h2 id="templates-heading">다음 공고에서 쓸 평가표</h2>
           <p className="muted">
-            공고의 면접 준비에서 저장하고 불러옵니다. 지우거나 바꿔도 이미 불러온 공고는 바뀌지
+            공고의 면접 준비에서 저장하고 가져옵니다. 지우거나 바꿔도 이미 가져온 공고는 바뀌지
             않습니다.
           </p>
           {templates.length === 0 ? (
-            <p className="empty">저장한 서식이 없습니다.</p>
+            <p className="empty">저장한 평가표가 없습니다.</p>
           ) : (
             <div className="table-wrap">
               <table>
                 <thead>
                   <tr>
-                    <th>서식</th>
+                    <th>평가표</th>
                     <th>면접</th>
                     <th>평가 항목</th>
                     <th>마지막 저장</th>
