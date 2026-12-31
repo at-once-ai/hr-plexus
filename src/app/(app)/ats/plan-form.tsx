@@ -1,18 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ANCHOR_SCORES, INTERVIEW, type InterviewItem } from "@/modules/ats/client";
+import { ANCHOR_SCORES, INTERVIEW, type Interview, type InterviewItem } from "@/modules/ats/client";
 import { deleteTemplateAction, interviewPlanAction, saveTemplateAction } from "./actions";
 import { Result, useAtsForm } from "./forms";
 
-type Plan = {
-  rounds: string[];
-  // 면접관을 배정한 적이 있는 면접의 번호(1부터). 이름을 바꿀 수 없다.
-  usedRounds: number[];
-  // 공고에 저장된 면접 이름. 잠긴 칸은 고치던 값이나 서식 대신 이것을 보인다.
-  lockedRounds: string[];
-  items: InterviewItem[];
-};
+type Plan = { interviews: Interview[]; items: InterviewItem[] };
 
 export function PlanForm({
   postingId,
@@ -36,7 +29,7 @@ export function PlanForm({
   }, [saved]);
   return (
     <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>{version === 0 ? "면접 기준 정하기" : "면접 기준 고치기"}</summary>
+      <summary>{version === 0 ? "평가 항목 정하기" : "평가 항목 고치기"}</summary>
       <form {...form} className="grid-form">
         <input type="hidden" name="postingId" value={postingId} />
         <input type="hidden" name="version" value={version} />
@@ -45,7 +38,7 @@ export function PlanForm({
         <PlanFields key={version} {...plan} />
         <Result state={state.error || state.message ? state : { message: saved }} />
         <button type="submit" disabled={pending}>
-          {pending ? "저장 중…" : "면접 기준 저장"}
+          {pending ? "저장 중…" : "평가 항목 저장"}
         </button>
       </form>
     </details>
@@ -64,11 +57,7 @@ const toItem = (key: number, item?: InterviewItem): Item => ({
 const replace = (list: string[], at: number, value: string) =>
   list.map((x, i) => (i === at ? value : x));
 
-function PlanFields({ rounds: savedRounds, usedRounds, lockedRounds, items: savedItems }: Plan) {
-  const [typed, setRounds] = useState(savedRounds.length > 0 ? savedRounds : [""]);
-  const rounds = Array.from({ length: Math.max(typed.length, ...usedRounds) }, (_, i) =>
-    usedRounds.includes(i + 1) ? lockedRounds[i] : (typed[i] ?? ""),
-  );
+function PlanFields({ interviews, items: savedItems }: Plan) {
   const [items, setItems] = useState(() =>
     savedItems.length > 0 ? savedItems.map((item, i) => toItem(i, item)) : [toItem(0)],
   );
@@ -85,192 +74,155 @@ function PlanFields({ rounds: savedRounds, usedRounds, lockedRounds, items: save
     setItems(rest);
     setPicked(rest[Math.min(at, rest.length - 1)].key);
   };
-  const named = rounds.filter((r) => r.trim()).length;
   return (
-    <>
-      <fieldset className="form grid-form">
-        <legend>면접 이름</legend>
-        <p className="field-help full">
-          이 공고에 첫 평가가 나오면 면접을 더하거나 바꿀 수 없습니다. 필요한 면접을 미리 모두 적어
-          주세요.
-          {usedRounds.length > 0
-            ? " 면접관을 배정한 적이 있는 면접은 지금도 이름과 순서를 바꿀 수 없습니다."
-            : ""}
-        </p>
-        {rounds.map((name, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: 칸은 뒤에만 더해진다
-          <label key={i}>
-            {i + 1}번째 면접{i > 0 ? "(선택)" : ""}
-            <input
-              type="text"
-              name={`round${i}`}
-              maxLength={INTERVIEW.roundName}
-              required={i === 0}
-              readOnly={usedRounds.includes(i + 1)}
-              value={name}
-              onChange={(e) => setRounds(replace(rounds, i, e.target.value))}
-              placeholder={i === 0 ? "예: 실무 면접" : "예: 임원 면접"}
-            />
-          </label>
-        ))}
-        {rounds.length < INTERVIEW.rounds ? (
-          <button type="button" className="secondary" onClick={() => setRounds([...rounds, ""])}>
-            면접 더하기
-          </button>
-        ) : null}
-      </fieldset>
-      <fieldset className="form">
-        <legend>평가 항목</legend>
-        <p className="field-help">
-          면접관은 항목마다 1~5점과 근거를 적습니다. 모든 지원자를 같은 기준으로 보도록, 이 공고에
-          첫 평가가 나오면 바꿀 수 없습니다.
-          {usedRounds.length > 0
-            ? " 항목을 바꾸면 지금 평가를 쓰고 있는 면접관은 점수를 다시 골라야 합니다."
-            : ""}
-        </p>
-        <div className="item-editor">
-          <div className="item-list">
-            {items.map((item, i) => (
-              <button
-                key={item.key}
-                type="button"
-                aria-pressed={item.key === picked}
-                onClick={() => setPicked(item.key)}
-              >
-                <strong>
-                  {i + 1}. {item.name.trim() || "이름 없음"}
-                </strong>
-                <span className="muted">
-                  {itemNote(item, rounds) || "질문과 점수 기준 없음(선택)"}
-                </span>
-              </button>
-            ))}
-            {items.length < INTERVIEW.items ? (
-              <button type="button" className="secondary" onClick={add}>
-                평가 항목 더하기
-              </button>
-            ) : (
-              <p className="field-help">평가 항목은 {INTERVIEW.items}개까지 만들 수 있습니다.</p>
-            )}
-          </div>
-          {/* 고르지 않은 항목도 함께 저장되도록 감추기만 한다. */}
+    <fieldset className="form">
+      <legend>평가 항목</legend>
+      <p className="field-help">
+        면접관은 항목마다 1~5점과 근거를 적습니다. 모든 지원자를 같은 기준으로 보도록, 이 공고에 첫
+        평가가 나오면 바꿀 수 없습니다. 항목을 바꾸면 지금 평가를 쓰고 있는 면접관은 점수를 다시
+        골라야 합니다.
+      </p>
+      <div className="item-editor">
+        <div className="item-list">
           {items.map((item, i) => (
-            <div key={item.key} className="item-detail form" hidden={item.key !== picked}>
-              <label>
-                항목 이름
+            <button
+              key={item.key}
+              type="button"
+              aria-pressed={item.key === picked}
+              onClick={() => setPicked(item.key)}
+            >
+              <strong>
+                {i + 1}. {item.name.trim() || "이름 없음"}
+              </strong>
+              <span className="muted">
+                {itemNote(item, interviews) || "질문과 점수 기준 없음(선택)"}
+              </span>
+            </button>
+          ))}
+          {items.length < INTERVIEW.items ? (
+            <button type="button" className="secondary" onClick={add}>
+              평가 항목 더하기
+            </button>
+          ) : (
+            <p className="field-help">평가 항목은 {INTERVIEW.items}개까지 만들 수 있습니다.</p>
+          )}
+        </div>
+        {/* 고르지 않은 항목도 함께 저장되도록 감추기만 한다. */}
+        {items.map((item, i) => (
+          <div key={item.key} className="item-detail form" hidden={item.key !== picked}>
+            <label>
+              항목 이름
+              <input
+                type="text"
+                name={`item${i}`}
+                maxLength={INTERVIEW.itemName}
+                value={item.name}
+                onChange={(e) => change(item.key, { name: e.target.value })}
+                placeholder="예: 직무 이해"
+              />
+            </label>
+            <label>
+              무엇을 보는지(선택)
+              <input
+                type="text"
+                name={`guide${i}`}
+                maxLength={INTERVIEW.guide}
+                value={item.guide}
+                onChange={(e) => change(item.key, { guide: e.target.value })}
+                placeholder="예: 맡을 일을 자기 말로 설명하는지"
+              />
+            </label>
+            <fieldset className="form">
+              <legend>면접에서 물을 질문(선택)</legend>
+              {item.questions.map((question, n) => (
                 <input
+                  // biome-ignore lint/suspicious/noArrayIndexKey: 칸 수가 바뀌지 않는다
+                  key={n}
                   type="text"
-                  name={`item${i}`}
-                  maxLength={INTERVIEW.itemName}
-                  value={item.name}
-                  onChange={(e) => change(item.key, { name: e.target.value })}
-                  placeholder="예: 직무 이해"
+                  name={`question${i}_${n}`}
+                  aria-label={`질문 ${n + 1}`}
+                  maxLength={INTERVIEW.question}
+                  value={question}
+                  onChange={(e) =>
+                    change(item.key, { questions: replace(item.questions, n, e.target.value) })
+                  }
+                  placeholder={n === 0 ? "예: 계획대로 되지 않은 일을 어떻게 풀었나요?" : undefined}
                 />
-              </label>
-              <label>
-                무엇을 보는지(선택)
-                <input
-                  type="text"
-                  name={`guide${i}`}
-                  maxLength={INTERVIEW.guide}
-                  value={item.guide}
-                  onChange={(e) => change(item.key, { guide: e.target.value })}
-                  placeholder="예: 맡을 일을 자기 말로 설명하는지"
-                />
-              </label>
-              <fieldset className="form">
-                <legend>면접에서 물을 질문(선택)</legend>
-                {item.questions.map((question, n) => (
-                  <input
-                    // biome-ignore lint/suspicious/noArrayIndexKey: 칸 수가 바뀌지 않는다
-                    key={n}
-                    type="text"
-                    name={`question${i}_${n}`}
-                    aria-label={`질문 ${n + 1}`}
-                    maxLength={INTERVIEW.question}
-                    value={question}
+              ))}
+            </fieldset>
+            <fieldset className="form anchors">
+              <legend>점수 기준(선택)</legend>
+              {ANCHOR_SCORES.map((score, n) => (
+                <label key={score}>
+                  {score}점
+                  <textarea
+                    name={`anchor${i}_${n}`}
+                    rows={3}
+                    maxLength={INTERVIEW.anchor}
+                    value={item.anchors[n]}
                     onChange={(e) =>
-                      change(item.key, { questions: replace(item.questions, n, e.target.value) })
+                      change(item.key, { anchors: replace(item.anchors, n, e.target.value) })
                     }
                     placeholder={
-                      n === 0 ? "예: 계획대로 되지 않은 일을 어떻게 풀었나요?" : undefined
+                      [
+                        "예: 맡은 일을 나열만 함",
+                        "예: 과정은 설명하지만 이유가 약함",
+                        "예: 상황·판단·결과를 이어서 설명함",
+                      ][n]
                     }
                   />
-                ))}
-              </fieldset>
-              <fieldset className="form anchors">
-                <legend>점수 기준(선택)</legend>
-                {ANCHOR_SCORES.map((score, n) => (
-                  <label key={score}>
-                    {score}점
-                    <textarea
-                      name={`anchor${i}_${n}`}
-                      rows={3}
-                      maxLength={INTERVIEW.anchor}
-                      value={item.anchors[n]}
+                </label>
+              ))}
+            </fieldset>
+            {interviews.length > 1 ? (
+              <fieldset className="form">
+                <legend>이 항목을 쓰는 면접</legend>
+                {interviews.map(({ round, name }) => (
+                  <label key={round} className="consent">
+                    <input
+                      type="checkbox"
+                      checked={!item.skip.includes(round)}
                       onChange={(e) =>
-                        change(item.key, { anchors: replace(item.anchors, n, e.target.value) })
+                        change(item.key, {
+                          skip: e.target.checked
+                            ? item.skip.filter((x) => x !== round)
+                            : [...item.skip, round],
+                        })
                       }
-                      placeholder={
-                        [
-                          "예: 맡은 일을 나열만 함",
-                          "예: 과정은 설명하지만 이유가 약함",
-                          "예: 상황·판단·결과를 이어서 설명함",
-                        ][n]
-                      }
-                    />
+                    />{" "}
+                    {name}
                   </label>
                 ))}
               </fieldset>
-              {named > 1 ? (
-                <fieldset className="form">
-                  <legend>이 항목을 쓰는 면접</legend>
-                  {rounds.map((name, r) =>
-                    name.trim() ? (
-                      // biome-ignore lint/suspicious/noArrayIndexKey: 면접은 번호로 구분한다
-                      <label key={r} className="consent">
-                        <input
-                          type="checkbox"
-                          checked={!item.skip.includes(r + 1)}
-                          onChange={(e) =>
-                            change(item.key, {
-                              skip: e.target.checked
-                                ? item.skip.filter((x) => x !== r + 1)
-                                : [...item.skip, r + 1],
-                            })
-                          }
-                        />{" "}
-                        {name}
-                      </label>
-                    ) : null,
-                  )}
-                </fieldset>
-              ) : null}
-              <input type="hidden" name={`skip${i}`} value={named > 1 ? item.skip.join(",") : ""} />
-              {items.length > 1 ? (
-                <button type="button" className="secondary" onClick={() => remove(i)}>
-                  이 항목 지우기
-                </button>
-              ) : null}
-            </div>
-          ))}
-        </div>
-      </fieldset>
-    </>
+            ) : null}
+            <input
+              type="hidden"
+              name={`skip${i}`}
+              value={interviews.length > 1 ? item.skip.join(",") : ""}
+            />
+            {items.length > 1 ? (
+              <button type="button" className="secondary" onClick={() => remove(i)}>
+                이 항목 지우기
+              </button>
+            ) : null}
+          </div>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
 // 항목에 무엇을 적었는지 한 줄로
-function itemNote({ questions, anchors, skip }: InterviewItem, rounds: string[]) {
+function itemNote({ questions, anchors, skip }: InterviewItem, interviews: Interview[]) {
   const asked = questions?.filter((q) => q.trim()).length ?? 0;
-  const used = rounds.filter((r, i) => r.trim() && !skip?.includes(i + 1));
+  const used = interviews.filter((x) => !skip?.includes(x.round));
   return [
     asked > 0 ? `질문 ${asked}개` : "",
     anchors?.some((a) => a.trim()) ? "점수 기준 있음" : "",
     used.length === 0
       ? "쓰는 면접 없음"
-      : used.length < rounds.filter((r) => r.trim()).length
-        ? `${used.join(", ")}만`
+      : used.length < interviews.length
+        ? `${used.map((x) => x.name).join(", ")}만`
         : "",
   ]
     .filter(Boolean)
@@ -278,11 +230,11 @@ function itemNote({ questions, anchors, skip }: InterviewItem, rounds: string[])
 }
 
 // 저장된 평가표 보기
-export function PlanSummary({ rounds, items }: { rounds: string[]; items: InterviewItem[] }) {
+export function PlanSummary({ interviews, items }: Plan) {
   return (
     <dl className="plan-summary">
       <dt>면접</dt>
-      <dd>{rounds.join(" → ")}</dd>
+      <dd>{interviews.map((x) => x.name).join(" → ")}</dd>
       <dt>평가 항목</dt>
       <dd>
         <ul>
@@ -292,11 +244,11 @@ export function PlanSummary({ rounds, items }: { rounds: string[]; items: Interv
               {item.guide ? <span className="muted"> {item.guide}</span> : null}
               {item.questions || item.anchors ? (
                 <details>
-                  <summary>{itemNote(item, rounds)}</summary>
+                  <summary>{itemNote(item, interviews)}</summary>
                   <ItemGuide item={item} />
                 </details>
               ) : (
-                <span className="muted"> {itemNote(item, rounds)}</span>
+                <span className="muted"> {itemNote(item, interviews)}</span>
               )}
             </li>
           ))}

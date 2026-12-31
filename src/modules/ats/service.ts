@@ -20,13 +20,21 @@ import {
   DEFAULT_FORM,
   EMPLOYMENT_TYPES,
   FIELD_USES,
+  FIXED_STAGES,
   FORM_FIELD_KEYS,
   FORM_FIELDS,
   MAX_QUESTIONS,
   type PostingContent,
   RETENTION,
+  stageFlow,
 } from "./labels";
-import { atsApplications, atsPostingRevisions, atsPostings, atsSettings } from "./schema";
+import {
+  atsApplications,
+  atsPostingRevisions,
+  atsPostingStages,
+  atsPostings,
+  atsSettings,
+} from "./schema";
 import { blockedQuestion, checkWording, INVISIBLE } from "./wording";
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -468,6 +476,11 @@ export async function listPostings(tx: Tx) {
       asc(atsPostings.id),
     )
     .limit(MAX_LIST + 1);
+  const flows = new Map(
+    stages.length > 0
+      ? (await tx.select().from(atsPostingStages)).map((x) => [x.postingId, stageFlow(x.stages)])
+      : [],
+  );
   const postings = found.slice(0, MAX_LIST).map((p) => ({
     id: p.id,
     title: p.title,
@@ -479,7 +492,12 @@ export async function listPostings(tx: Tx) {
     publishedAt: p.publishedAt,
     ...counts(p.id),
     byStage: access.writes(p.orgId)
-      ? stages.filter((s) => s.postingId === p.id).map(({ stage, n }) => ({ stage, n }))
+      ? [...(flows.get(p.id) ?? []), { id: "rejected", name: FIXED_STAGES.rejected }].flatMap(
+          (s) => {
+            const n = stages.find((x) => x.postingId === p.id && x.stage === s.id)?.n;
+            return n ? [{ stage: s.id, name: s.name, n }] : [];
+          },
+        )
       : [],
     canReview: access.writes(p.orgId),
     // 접수 마감일이 지났는데 아직 마감하지 않은 공고

@@ -1,11 +1,19 @@
 import { headers } from "next/headers";
 import Link from "next/link";
 import { applicantBoard, listApplicants, postingHead } from "@/modules/ats";
-import { BOARD_MAX, STAGE_BADGE, STAGES, type Stage } from "@/modules/ats/client";
+import {
+  BOARD_MAX,
+  FIXED_STAGES,
+  type Stage,
+  stageBadge,
+  stageFlow,
+  stageName,
+} from "@/modules/ats/client";
 import { formatAt, loadShell } from "../../../shell";
 import { PostingHead, PostingTodo } from "../../posting-head";
 import { AtsUnavailable } from "../../unavailable";
 import { loadAts } from "../../view";
+import { ApplicantBoard } from "./board";
 import { MoveForm } from "./move-form";
 
 type Query = Record<"stage" | "page" | "view" | "unread", string | string[] | undefined>;
@@ -66,7 +74,7 @@ export default async function ApplicantsPage({
           </nav>
         </div>
         {views.board ? (
-          <Board base={base} view={views.board} />
+          <Board id={head.id} view={views.board} />
         ) : (
           <List base={base} view={views.list} page={String(query.page ?? "")} />
         )}
@@ -79,101 +87,25 @@ export default async function ApplicantsPage({
   );
 }
 
-type Card = Awaited<ReturnType<typeof applicantBoard>>["applicants"][number];
-// 이 단계에서 지금 할 일
-function cardState(a: Card) {
-  if (a.stage === "final") return { text: "결과 정할 차례", count: "", tone: "warning" };
-  if (a.stage !== "interview") return null;
-  if (a.waiting + a.submitted === 0) return { text: "면접관 없음", count: "", tone: "danger" };
-  if (a.waiting > 0) {
-    return {
-      text: "평가 기다림",
-      count: `${a.submitted}/${a.waiting + a.submitted}`,
-      tone: "violet",
-    };
-  }
-  return { text: "평가 모두 냄", count: `${a.submitted}/${a.submitted}`, tone: "success" };
-}
-
 async function Board({
-  base,
+  id,
   view,
 }: {
-  base: string;
+  id: string;
   view: Awaited<ReturnType<typeof applicantBoard>>;
 }) {
   const { timezone } = await loadShell();
-  const rejected = view.byStage.rejected ?? 0;
   return (
-    <>
-      <div className="board">
-        {(Object.keys(STAGES) as Stage[])
-          .filter((stage) => stage !== "rejected")
-          .map((stage) => {
-            const count = view.byStage[stage] ?? 0;
-            return (
-              <section
-                key={stage}
-                className={stage === "passed" ? "goal" : undefined}
-                aria-labelledby={`board-${stage}`}
-              >
-                <h3 id={`board-${stage}`}>
-                  {STAGES[stage]} <span className="muted">{count}</span>
-                </h3>
-                {count === 0 ? <p className="muted">지원자가 없습니다</p> : null}
-                <ul>
-                  {view.applicants
-                    .filter((a) => a.stage === stage)
-                    .map((a) => {
-                      const state = cardState(a);
-                      return (
-                        <li key={a.id}>
-                          <Link href={`${base}/${a.id}?view=board&stage=${stage}`} prefetch={false}>
-                            <span className="card-top">
-                              <strong>{a.name}</strong>{" "}
-                              <span className="muted">
-                                {a.receivedAt
-                                  ? `${formatAt(a.receivedAt, timezone).slice(5, 10)} 접수`
-                                  : ""}
-                              </span>
-                            </span>{" "}
-                            <span className="strips">
-                              {a.unread ? <span className="strip info">읽지 않음</span> : null}{" "}
-                              {state ? (
-                                <span className={`strip ${state.tone}`}>
-                                  {state.text} {state.count ? <span>{state.count}</span> : null}
-                                </span>
-                              ) : null}{" "}
-                              {a.duplicated ? <span className="strip">중복 지원</span> : null}{" "}
-                              {a.emailConfirmed ? null : (
-                                <span className="strip">이메일 미확인</span>
-                              )}
-                            </span>
-                          </Link>
-                        </li>
-                      );
-                    })}
-                </ul>
-                {count > BOARD_MAX ? (
-                  <Link href={`${base}?stage=${stage}`} prefetch={false}>
-                    {count - BOARD_MAX}명 더 보기
-                  </Link>
-                ) : null}
-              </section>
-            );
-          })}
-      </div>
-      <p>
-        {rejected > 0 ? (
-          <Link href={`${base}?stage=rejected`} prefetch={false}>
-            불합격 {rejected}명 보기
-          </Link>
-        ) : null}
-      </p>
-      <p className="field-help">
-        단계는 지원자를 열어 한 명씩, 또는 목록에서 여러 명을 골라 옮깁니다.
-      </p>
-    </>
+    <ApplicantBoard
+      postingId={id}
+      flow={stageFlow(view.stages)}
+      counts={view.byStage}
+      max={BOARD_MAX}
+      cards={view.applicants.map(({ receivedAt, round: _round, ...a }) => ({
+        ...a,
+        received: receivedAt ? `${formatAt(receivedAt, timezone).slice(5, 10)} 접수` : "",
+      }))}
+    />
   );
 }
 
@@ -187,6 +119,7 @@ async function List({
   page: string;
 }) {
   const { timezone } = await loadShell();
+  const flow = stageFlow(view.stages);
   const link = (stage: Stage | null, to = 1, unread = false, id = "") => {
     const q = new URLSearchParams({ view: "list" });
     if (stage) q.set("stage", stage);
@@ -204,14 +137,14 @@ async function List({
         >
           전체 {view.total}
         </Link>
-        {(Object.keys(STAGES) as Stage[]).map((key) => (
+        {[...flow, { id: "rejected", name: FIXED_STAGES.rejected }].map(({ id: key, name }) => (
           <Link
             key={key}
             href={link(key)}
             prefetch={false}
             aria-current={view.stage === key && !view.unread ? "page" : undefined}
           >
-            {STAGES[key]} {view.byStage[key] ?? 0}
+            {name} {view.byStage[key] ?? 0}
           </Link>
         ))}
         <Link
@@ -226,6 +159,7 @@ async function List({
       <MoveForm
         key={`${view.stage}-${view.unread}-${page}`}
         postingId={view.posting.id}
+        flow={flow}
         targets={view.applicants}
       >
         {view.applicants.length === 0 ? (
@@ -269,7 +203,7 @@ async function List({
                       )}
                     </td>
                     <td className="nowrap">
-                      <span className={STAGE_BADGE[a.stage]}>{STAGES[a.stage]}</span>
+                      <span className={stageBadge(a.stage)}>{stageName(view.stages, a.stage)}</span>
                       {a.waiting > 0 ? (
                         <div className="muted">평가 전 면접관 {a.waiting}명</div>
                       ) : null}

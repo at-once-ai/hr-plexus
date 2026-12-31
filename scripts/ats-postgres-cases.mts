@@ -20,7 +20,10 @@ import {
   setCareer,
   setInterviewPlan,
   setRetention,
+  setStages,
+  stageEditor,
   submitEvaluation,
+  undoMove,
   updatePosting,
   viewPosting,
 } from "@/modules/ats";
@@ -314,7 +317,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
     guests.push(guest);
     await c.as("hrAll", (tx) => moveApplicants(tx, talk, [{ id: guest, version: 0 }], "interview"));
   }
-  const plan = { rounds: ["실무"], items: [{ name: "직무", guide: "" }] };
+  const plan = { items: [{ name: "직무", guide: "" }] };
   await c.as("hrAll", (tx) => setInterviewPlan(tx, talk, 0, plan));
   const assign = (tx: Tx, person: string, applicationId?: string, planVersion = 1) =>
     assignInterviewer(tx, talk, { planVersion, round: 1, person, applicationId });
@@ -322,22 +325,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
     assert.equal(result.status, "rejected");
     assert.match(String((result as PromiseRejectedResult).reason), pattern);
   };
-  // 배정이 먼저 끝나면 기다리던, 그 면접의 이름 변경은 막힌다.
-  const planRace = await blockedRace(
-    (ready, gate) =>
-      c.as("hrAll", async (tx) => {
-        await assign(tx, "나영업", guests[0]);
-        ready();
-        await gate;
-      }),
-    (mark) =>
-      c.as("hrSales", async (tx) => {
-        await mark(tx);
-        await setInterviewPlan(tx, talk, 1, { ...plan, rounds: ["늦은 변경"] });
-      }),
-  );
-  assert.equal(planRace[0].status, "fulfilled");
-  rejected(planRace[1], /이름과 순서/);
+  await c.as("hrAll", (tx) => assign(tx, "나영업", guests[0]));
   // 단계 이동이 먼저 끝나면 기다리던 배정은 막힌다.
   const moveRace = await blockedRace(
     (ready, gate) =>
@@ -354,6 +342,49 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
   );
   assert.equal(moveRace[0].status, "fulfilled");
   rejected(moveRace[1], /그사이/);
+  // 지원자 이동이 먼저 끝나면 기다리던, 그 단계 지우기는 막힌다.
+  const editStages = async (tx: Tx, task: boolean) => {
+    const { version, stages } = await stageEditor(tx, talk);
+    const rest = stages.filter((s) => s.kind !== "task");
+    await setStages(tx, talk, version, [
+      ...rest,
+      ...(task ? [{ id: "", name: "과제", kind: "task" }] : []),
+    ]);
+  };
+  await c.as("hrAll", (tx) => editStages(tx, true));
+  const task = (await c.as("hrAll", (tx) => stageEditor(tx, talk))).stages.at(-1)?.id ?? "";
+  const stageRace = await blockedRace(
+    (ready, gate) =>
+      c.as("hrAll", async (tx) => {
+        await moveApplicants(tx, talk, [{ id: guests[1], version: 2 }], task);
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      c.as("hrSales", async (tx) => {
+        await mark(tx);
+        await editStages(tx, false);
+      }),
+  );
+  assert.equal(stageRace[0].status, "fulfilled");
+  rejected(stageRace[1], /그사이/);
+  // 단계 지우기가 먼저 끝나면 기다리던, 그 단계로의 이동은 막힌다.
+  await c.as("hrAll", (tx) => undoMove(tx, talk, { id: guests[1], version: 3 }, false));
+  const removeRace = await blockedRace(
+    (ready, gate) =>
+      c.as("hrAll", async (tx) => {
+        await editStages(tx, false);
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      c.as("hrSales", async (tx) => {
+        await mark(tx);
+        await moveApplicants(tx, talk, [{ id: guests[1], version: 4 }], task);
+      }),
+  );
+  assert.equal(removeRace[0].status, "fulfilled");
+  rejected(removeRace[1], /그사이/);
   // 두 HR이 같은 사람을 함께 배정해도 배정은 하나다.
   const both = await Promise.allSettled([
     c.as("hrAll", (tx) => assign(tx, "나영업", guests[2])),
@@ -568,6 +599,36 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
   );
   assert.equal(alive.rows.length, 0);
 
+  // 내는 중인 평가가 있으면 되돌리기가 기다렸다가, 이유가 없다고 거절된다.
+  const lateGuest = { ...entry(34), postingId: talk };
+  await intake.apply(slug, "192.0.2.34", lateGuest);
+  await submit(lateGuest);
+  const [fresh] = (
+    await db.execute(
+      sql`select id from ats_applications where posting_id = ${talk} order by created_at desc limit 1`,
+    )
+  ).rows as { id: string }[];
+  await c.as("hrAll", async (tx) => {
+    await moveApplicants(tx, talk, [{ id: fresh.id, version: 0 }], "interview");
+    await assign(tx, "나영업", fresh.id, 2);
+  });
+  const [freshId] = await assignmentOf(fresh.id);
+  const undoRace = await blockedRace(
+    (ready, gate) =>
+      c.as("a1", async (tx) => {
+        await evaluate(tx, freshId);
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      c.as("hrAll", async (tx) => {
+        await mark(tx);
+        await undoMove(tx, talk, { id: fresh.id, version: 1 }, false);
+      }),
+  );
+  assert.equal(undoRace[0].status, "fulfilled");
+  rejected(undoRace[1], /이유/);
+
   // 9) 보관 점검 역할은 회사 ID만 읽는다.
   const asOwner = (statement: ReturnType<typeof sql>) =>
     db.transaction(async (tx) => {
@@ -581,6 +642,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
     sql`ats_applications`,
     sql`ats_career_slugs`,
     sql`ats_application_events`,
+    sql`ats_posting_stages`,
     sql`ats_interview_plans`,
     sql`ats_interview_assignments`,
     sql`ats_evaluations`,
@@ -597,6 +659,6 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
     );
   }
   console.log(
-    "채용 공고 실제 잠금 경합4종(게시·삭제·마감·보관 기간)·접수 경합4종(중복 저장·중복 제출과 확인·종료 선후)·지원자 단계 동시 이동·면접 경합8종(기준·항목·단계 선후·중복 배정·평가 선후)·임시 저장 경합3종(제출 선후·배정 종료)·보관 역할 최소 권한 통과",
+    "채용 공고 실제 잠금 경합4종(게시·삭제·마감·보관 기간)·접수 경합4종(중복 저장·중복 제출과 확인·종료 선후)·지원자 단계 동시 이동·면접 경합11종(항목·단계 이동·단계 지우기 선후·되돌리기·중복 배정·평가 선후)·임시 저장 경합3종(제출 선후·배정 종료)·보관 역할 최소 권한 통과",
   );
 }

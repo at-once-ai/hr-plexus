@@ -71,7 +71,7 @@ export function EvaluationTable({
 
 const NoPlan = ({ postingId }: { postingId: string }) => (
   <p>
-    면접 이름과 평가 항목을 아직 정하지 않았습니다.{" "}
+    평가 항목을 아직 정하지 않았습니다.{" "}
     <Link href={`/ats/${postingId}/interview`} prefetch={false}>
       면접 준비로 가기
     </Link>
@@ -82,7 +82,7 @@ const NoPlan = ({ postingId }: { postingId: string }) => (
 export function EvaluationsPane({
   postingId,
   canAssign,
-  interviews: { rounds, items, assignments },
+  interviews: { version, interviews, items, assignments },
   at,
 }: {
   postingId: string;
@@ -90,7 +90,7 @@ export function EvaluationsPane({
   interviews: Interviews;
   at: (value: Date | null) => string;
 }) {
-  if (rounds.length === 0) return <NoPlan postingId={postingId} />;
+  if (version === 0) return <NoPlan postingId={postingId} />;
   // 평가 없이 배정이 끝난 사람은 면접관 탭에만 보인다.
   const shown = assignments.filter((x) => x.submittedAt || !x.ended);
   if (shown.length === 0) {
@@ -104,18 +104,18 @@ export function EvaluationsPane({
   }
   return (
     <>
-      {rounds.map((round, i) => {
-        const people = shown.filter((x) => x.round === i + 1);
+      {interviews.map(({ round, name }) => {
+        const people = shown.filter((x) => x.round === round);
         if (people.length === 0) return null;
         return (
           <div key={round}>
-            <h3>{round}</h3>
+            <h3>{name}</h3>
             <p className="muted">
               {people.length}명 가운데 {people.filter((x) => x.submittedAt).length}명 냄
             </p>
             <EvaluationTable
-              label={`${round} 평가`}
-              items={roundItems(items, i + 1)}
+              label={`${name} 평가`}
+              items={roundItems(items, round)}
               people={people.map((x) => ({
                 id: x.id,
                 head: (
@@ -145,23 +145,25 @@ export function EvaluationsPane({
 export function InterviewersPane({
   postingId,
   applicationId,
-  canAssign,
-  interviews: { version, rounds, assignments },
+  round: now,
+  interviews: { version, interviews, assignments },
 }: {
   postingId: string;
   applicationId: string;
-  canAssign: boolean;
+  // 지원자가 지금 있는 면접. 면접 단계가 아니면 없다.
+  round: number | null;
   interviews: Interviews;
 }) {
-  if (rounds.length === 0) return <NoPlan postingId={postingId} />;
+  const current = interviews.find((x) => x.round === now);
+  if (version === 0) return <NoPlan postingId={postingId} />;
   return (
     <>
       {assignments.length === 0 ? <p className="empty">배정한 면접관이 없습니다.</p> : null}
-      {rounds.map((round, i) => {
-        const people = assignments.filter((x) => x.round === i + 1);
+      {interviews.map(({ round, name }) => {
+        const people = assignments.filter((x) => x.round === round);
         return people.length === 0 ? null : (
           <div key={round}>
-            <h3>{round}</h3>
+            <h3>{name}</h3>
             <ul className="interviewers">
               {people.map((x) => (
                 <li key={x.id}>
@@ -192,14 +194,14 @@ export function InterviewersPane({
           </div>
         );
       })}
-      {canAssign ? (
+      {current ? (
         <>
-          <h3>면접관 배정하기</h3>
+          <h3>{current.name} 면접관 배정하기</h3>
           <AssignForm
             postingId={postingId}
             planVersion={version}
             applicationId={applicationId}
-            rounds={rounds}
+            interviews={[current]}
           />
         </>
       ) : (

@@ -3,17 +3,21 @@ import { eq, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { loadOrgNames } from "@/modules/core-hr";
 import { submittedCount, waitingCount } from "./applicants";
+import { activeStages } from "./labels";
 import { atsApplications, atsInterviewPlans, atsPostings } from "./schema";
 import { AtsError, applicantCounts, jobNames, readCareer, requireRead, UUID_RE } from "./service";
+import { readStages } from "./stages";
 
 async function todoCounts(tx: Tx, postingId: string) {
+  // 합격은 마지막 단계에서 정한다(S1). 결과를 정할 지원자는 그 단계에 있는 사람이다.
+  const last = activeStages((await readStages(tx, postingId)).stages).at(-1);
   const [counts] = await tx
     .select({
       unread: sql<number>`(count(*) filter (where first_viewed_at is null))::int`,
-      unassigned: sql<number>`(count(*) filter (where stage = 'interview' and ${waitingCount} + ${submittedCount} = 0))::int`,
-      waiting: sql<number>`(count(*) filter (where stage = 'interview' and ${waitingCount} > 0))::int`,
-      evaluated: sql<number>`(count(*) filter (where stage = 'interview' and ${waitingCount} = 0 and ${submittedCount} > 0))::int`,
-      decide: sql<number>`(count(*) filter (where stage = 'final'))::int`,
+      unassigned: sql<number>`(count(*) filter (where interview_round is not null and ${waitingCount} + ${submittedCount} = 0))::int`,
+      waiting: sql<number>`(count(*) filter (where interview_round is not null and ${waitingCount} > 0))::int`,
+      evaluated: sql<number>`(count(*) filter (where interview_round is not null and ${waitingCount} = 0 and ${submittedCount} > 0))::int`,
+      decide: sql<number>`(count(*) filter (where stage = ${last?.id ?? null}::text and interview_round is null))::int`,
     })
     .from(atsApplications)
     .where(eq(atsApplications.postingId, postingId));
@@ -21,7 +25,7 @@ async function todoCounts(tx: Tx, postingId: string) {
     .select({ version: atsInterviewPlans.version })
     .from(atsInterviewPlans)
     .where(eq(atsInterviewPlans.postingId, postingId));
-  return { ...counts, planMissing: plan === undefined };
+  return { ...counts, decideStage: last?.id ?? null, planMissing: plan === undefined };
 }
 
 export async function postingHead(tx: Tx, id: string) {

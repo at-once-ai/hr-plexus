@@ -10,27 +10,35 @@ export function AssignForm({
   postingId,
   planVersion,
   applicationId,
-  rounds,
+  interviews,
   people,
-  total,
 }: {
   postingId: string;
   planVersion: number;
   applicationId?: string;
-  rounds: string[];
-  people?: { id: string; label: string }[];
-  total?: number;
+  // count: 지금 그 면접에 있는 지원자 수
+  interviews: { round: number; name: string; count?: number }[];
+  people?: { id: string; round: number; label: string }[];
 }) {
   const { state, pending, form } = useAtsForm(assignInterviewerAction);
   const [person, setPerson] = useState("");
   // 현황표의 "배정하기"가 주소의 who로 대상을 알려 준다.
   const who = useSearchParams().get("who") ?? "";
   const [picked, setPicked] = useState(who);
+  // 지원자가 지금 있는 면접에만 배정한다. 지원자를 고르면 면접도 맞춘다.
+  const [chosen, setChosen] = useState(
+    () => people?.find((x) => x.id === who)?.round ?? interviews[0].round,
+  );
+  const round = interviews.some((x) => x.round === chosen) ? chosen : interviews[0].round;
+  const here = people?.filter((x) => x.round === round);
   useEffect(() => {
-    if (who) setPicked(who);
-  }, [who]);
+    if (!who) return;
+    setPicked(who);
+    const found = people?.find((x) => x.id === who);
+    if (found) setChosen(found.round);
+  }, [who, people]);
   // 고른 사람이 그사이 목록에서 빠지면 다시 고르게 한다. "모두"로 넘어가면 안 된다.
-  const target = picked === "all" || people?.some((x) => x.id === picked) ? picked : "";
+  const target = picked === "all" || here?.some((x) => x.id === picked) ? picked : "";
   // 배정한 뒤에는 다음 사람을 적을 수 있게 비운다.
   useEffect(() => {
     if (state.message) setPerson("");
@@ -40,7 +48,29 @@ export function AssignForm({
       <input type="hidden" name="postingId" value={postingId} />
       <input type="hidden" name="planVersion" value={planVersion} />
       {applicationId ? <input type="hidden" name="applicationId" value={applicationId} /> : null}
-      {people ? (
+      {interviews.length > 1 ? (
+        <label>
+          면접
+          <select
+            name="round"
+            required
+            value={round}
+            onChange={(e) => {
+              setChosen(Number(e.target.value));
+              setPicked("");
+            }}
+          >
+            {interviews.map((x) => (
+              <option key={x.round} value={x.round}>
+                {x.name}({x.count ?? 0}명)
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <input type="hidden" name="round" value={round} />
+      )}
+      {here ? (
         <label>
           지원자
           <select
@@ -54,8 +84,10 @@ export function AssignForm({
             }}
           >
             <option value="">지원자를 고르세요</option>
-            <option value="all">면접 단계 모두({total}명)</option>
-            {people.map((x) => (
+            <option value="all">
+              이 면접의 지원자 모두({interviews.find((x) => x.round === round)?.count ?? 0}명)
+            </option>
+            {here.map((x) => (
               <option key={x.id} value={x.id}>
                 {x.label}
               </option>
@@ -63,16 +95,6 @@ export function AssignForm({
           </select>
         </label>
       ) : null}
-      <label>
-        면접
-        <select name="round" required defaultValue={1}>
-          {rounds.map((name, i) => (
-            <option key={name} value={i + 1}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </label>
       <label>
         면접관의 사번 또는 이름
         <input

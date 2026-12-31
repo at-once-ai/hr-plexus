@@ -29,9 +29,9 @@
 
 이 절은 덧붙이지 않고 **바꿔 쓴다**. 지난 내용은 README 진행 기록과 계획서에 남긴다.
 
-- 마지막 작업일: 2026-12-31. PRD: v1.30.111 확정.
-- **이어서 할 일:** PR99(새 디자인)와 PR100(규칙 문서 정리)까지 main에 병합했고, 새 디자인은 사용자가 확인했다. 2-3h-2를 `feat/ats-stages-2-3h2-20261231`에서 개발하는 중이다. 기준은 `docs/phase2-3h-2-plan.md` S1~S6(승인됨).
+- 마지막 작업일: 2026-12-31. PRD: v1.30.112 확정.
+- **이어서 할 일:** 2-3h-2(전형 단계 편집·끌어서 옮기기·되돌리기)를 `feat/ats-stages-2-3h2-20261231`에서 다 만들고 PR을 올렸다. 사용자의 화면 확인, `docs/phase2-3h-2-plan.md`의 "확인 필요" 1건, 병합 지시를 기다린다.
 - **지금 단계:** 채용(2-3). 기준 N1~N15와 결과는 `docs/phase2-3h-ats-modern-proposal.md`.
-- **다음 순서:** 2-3h-2(전형 단계 편집·끌어서 옮기기, DB 변경) → 2-3h-3(면접관 자동 배정·교체, 평가표) → 2-3h-4(공고 꾸미기) → 2-3d(안내 메일·면접 시간) → 2-3e → 2-3f. 그다음 협업은 `docs/phase-collab-proposal.md`의 "시작할 때 정할 것"부터.
-- **확인 서버:** `node .data/ats-apply-run.cjs npx next dev -p 3100`, DB `.data/pglite-ats-modern-20261230-h1`, 계정 `hr|hr-sales|exec|leader|member|admin@f4212aad.example.com`, 비밀번호 `sample1234`. 새 디자인 시안은 `node .data/mock2-20261230/server.cjs`(3102).
+- **다음 순서:** 2-3h-3(면접관 자동 배정·교체, 평가표) → 2-3h-4(공고 꾸미기) → 2-3d(안내 메일·면접 시간) → 2-3e → 2-3f. 그다음 협업은 `docs/phase-collab-proposal.md`의 "시작할 때 정할 것"부터.
+- **확인 서버:** `node .data/ats-apply-run.cjs npx next dev -p 3100`, DB `.data/pglite-ats-stages-20261231-h3`, 계정 `hr|hr-sales|exec|leader|member|admin@f4212aad.example.com`, 비밀번호 `sample1234`. 새 디자인 시안은 `node .data/mock2-20261230/server.cjs`(3102).
 - **출시 전에 남은 것:** 위치정보 사업 등록·신고 등 법무 확인, 실제 메일·본인인증·AI 승인, 운영 키 책임자와 보관·파기 기준. 지원자 자동 삭제는 2-3e에서 만든다.

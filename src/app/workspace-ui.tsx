@@ -34,11 +34,14 @@ export function WorkspaceDialog({
   title,
   busy,
   close,
+  sheet = false,
   children,
 }: {
   title: string;
   busy: boolean;
   close: () => void;
+  // 휴대폰에서 화면 아래에 붙여 올린다
+  sheet?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -54,7 +57,7 @@ export function WorkspaceDialog({
   return (
     <dialog
       ref={ref}
-      className="workspace-dialog"
+      className={sheet ? "workspace-dialog sheet" : "workspace-dialog"}
       aria-label={title}
       onCancel={(event) => {
         if (busy) event.preventDefault();

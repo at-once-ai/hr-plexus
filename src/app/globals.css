@@ -2100,8 +2100,13 @@ details > summary {
 
 .board {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-auto-columns: minmax(170px, 1fr);
+  grid-auto-flow: column;
   gap: 12px;
+  overflow-x: auto;
+  /* 넘치는 부분을 감추면서 초점 테두리가 잘리지 않게 한다. */
+  margin: -4px;
+  padding: 4px 4px 8px;
 }
 
 .board > section {
@@ -2127,6 +2132,243 @@ details > summary {
   margin: 0;
   padding: 56px 0;
   text-align: center;
+}
+
+/* 끄는 동안 놓을 수 있는 칸과 없는 칸(N5) */
+.board > [data-drop="yes"],
+.reject-zone[data-drop="yes"] {
+  border: 1px dashed var(--select-line);
+}
+
+.board > [data-drop="yes"][data-over],
+.reject-zone[data-drop="yes"][data-over] {
+  background: var(--accent-soft);
+  border-style: solid;
+}
+
+.board > [data-drop="no"] {
+  opacity: 0.6;
+}
+
+.board > .drop-note,
+.board .drop-note {
+  margin: 0 5px var(--space-2);
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+
+.board li {
+  position: relative;
+}
+
+.board li[draggable="true"] a {
+  cursor: grab;
+}
+
+.board li[data-dragged],
+.stage-rows li[data-dragged] {
+  opacity: 0.45;
+}
+
+.board .card-top {
+  padding-right: 30px;
+}
+
+.card-date {
+  font-size: var(--text-xs);
+}
+
+.card-date + .strips:not(:empty) {
+  margin-top: 10px;
+}
+
+.board .card-menu {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  min-width: 32px;
+  min-height: 32px;
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  font-weight: 700;
+  background: transparent;
+  border: 0;
+}
+
+.board .card-menu:hover:not(:disabled) {
+  color: var(--fg);
+  background: var(--surface-2);
+}
+
+.reject-zone {
+  display: grid;
+  place-items: center;
+  min-height: 52px;
+  margin: var(--space-3) 0;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+}
+
+.stage-menu,
+.stage-rows {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stage-menu button {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  text-align: left;
+}
+
+.stage-menu .reject {
+  color: var(--danger);
+}
+
+.ask {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.workspace-dialog .button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.workspace-dialog .button-row button {
+  margin: 0;
+}
+
+.applicant-head .undo-move {
+  margin-top: var(--space-3);
+}
+
+/* 결과 안내와 되돌리기. 스스로 닫을 때까지 남는다. */
+.toast-area {
+  position: fixed;
+  z-index: 60;
+  right: 16px;
+  bottom: 16px;
+  left: 16px;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  max-width: 640px;
+  padding: 12px 16px;
+  color: var(--bg);
+  background: var(--fg);
+  border: 1px solid transparent;
+  border-radius: 12px;
+  pointer-events: auto;
+  animation: toast-in 160ms ease-out;
+}
+
+.toast.failed {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: currentColor;
+}
+
+.toast button {
+  min-height: 36px;
+  margin: 0;
+  padding: 0 12px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}
+
+.stage-form {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+}
+
+.stage-rows {
+  width: 100%;
+}
+
+.stage-rows li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 120px 90px auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.stage-rows .fixed {
+  display: flex;
+  min-height: 48px;
+  background: var(--surface-2);
+}
+
+.stage-rows label,
+.stage-rows button,
+.stage-rows input,
+.stage-rows select {
+  margin: 0;
+}
+
+.stage-rows input,
+.stage-rows select {
+  width: 100%;
+}
+
+.grip {
+  color: var(--muted);
+  text-align: center;
+  cursor: grab;
+}
+
+.row-tools {
+  display: flex;
+  gap: var(--space-1);
+}
+
+@media (max-width: 760px) {
+  .stage-rows li:not(.fixed) {
+    grid-template-columns: minmax(0, 1fr) 110px;
+  }
+
+  .grip {
+    display: none;
+  }
+
+  .row-tools {
+    grid-column: 1 / -1;
+  }
 }
 
 .board li + li {
@@ -2205,7 +2447,9 @@ details > summary {
 
 @media (max-width: 1000px) {
   .board {
-    grid-template-columns: 1fr;
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .board > section {
@@ -2372,7 +2616,8 @@ details > summary {
 
 .stage-steps {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
   gap: var(--space-1);
   margin: var(--space-4) 0;
   padding: 0;

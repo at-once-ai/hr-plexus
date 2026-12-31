@@ -17,11 +17,13 @@ import {
   moveApplicants,
   movePosting,
   setCareer,
+  setStages,
+  stageEditor,
   updatePosting,
   viewApplicant,
   viewPosting,
 } from ".";
-import { DEFAULT_FORM, NOTICE_VERSION, needsReason } from "./labels";
+import { DEFAULT_FORM, NOTICE_VERSION, needsReason, stageFlow } from "./labels";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let c: Awaited<ReturnType<typeof setupAuthCompany>>;
@@ -119,7 +121,7 @@ const move = (
   to: string,
   reason?: string,
   who = "hrAll",
-) => as(who, (tx) => moveApplicants(tx, posting, [{ id, version }], to, reason));
+) => as(who, (tx) => moveApplicants(tx, posting, [{ id, version }], to, reason, false));
 
 beforeAll(async () => {
   vi.stubEnv("ATS_ACTIVE_KEY_VERSION", "v1");
@@ -348,17 +350,21 @@ describe("지원자 보기", () => {
 
 describe("단계", () => {
   it("되돌리거나 결과를 바꿀 때만 이유가 필요하다", () => {
-    expect(needsReason("new", "interview")).toBe(false);
-    expect(needsReason("interview", "rejected")).toBe(false);
-    expect(needsReason("interview", "document")).toBe(true);
-    expect(needsReason("passed", "rejected")).toBe(true);
-    expect(needsReason("rejected", "new")).toBe(true);
+    const flow = stageFlow([
+      { id: "document", name: "서류", kind: "document" },
+      { id: "interview", name: "면접", kind: "interview", round: 1 },
+    ]);
+    expect(needsReason(flow, "new", "interview")).toBe(false);
+    expect(needsReason(flow, "interview", "rejected")).toBe(false);
+    expect(needsReason(flow, "interview", "document")).toBe(true);
+    expect(needsReason(flow, "passed", "rejected")).toBe(true);
+    expect(needsReason(flow, "rejected", "new")).toBe(true);
   });
 
   it("순서와 이유를 지키고 이력과 결과 날짜를 남긴다", async () => {
     const posting = await publish();
     const id = await receive(posting);
-    await expect(move(posting, id, 0, "passed")).rejects.toThrow("최종 단계");
+    await expect(move(posting, id, 0, "passed")).rejects.toThrow('마지막 단계("최종")');
     await expect(move(posting, id, 0, "new")).rejects.toThrow("이미");
     await expect(move(posting, id, 0, "없음")).rejects.toThrow("선택해");
     await expect(move(posting, id, 1, "document")).rejects.toThrow("그사이");
@@ -391,7 +397,7 @@ describe("단계", () => {
     const posting = await publish();
     const id = await receive(posting);
     await move(posting, id, 0, "rejected");
-    await expect(move(posting, id, 1, "passed", "착오")).rejects.toThrow("먼저 최종으로");
+    await expect(move(posting, id, 1, "passed", "착오")).rejects.toThrow('먼저 "최종"');
     const direct = c.as("hrAll", (tx) =>
       tx.execute(
         sql`insert into ats_application_events (application_id, version, from_stage, to_stage, reason) values (${id}, 2, 'final', 'passed', '{}')`,
@@ -468,5 +474,150 @@ describe("단계", () => {
     expect(await raw(sql`select first_viewed_at from ats_applications where id = ${id}`)).toEqual([
       { first_viewed_at: null },
     ]);
+  });
+});
+
+describe("전형 단계 고치기(2-3h-2)", () => {
+  type Row = { id: string; name: string; kind: string };
+  const editor = (posting: string, who = "hrAll") => as(who, (tx) => stageEditor(tx, posting));
+  const save = async (posting: string, change: (rows: Row[]) => Row[], who = "hrAll") => {
+    const { version, stages } = await editor(posting);
+    return as(who, (tx) => setStages(tx, posting, version, change(stages)));
+  };
+  const added = (name: string, kind = "interview"): Row => ({ id: "", name, kind });
+
+  it("더하고, 이름과 순서를 바꾸고, 지운다", async () => {
+    const posting = await publish();
+    expect((await editor(posting)).stages.map((s) => s.name)).toEqual(["서류", "면접", "최종"]);
+    expect(
+      await save(posting, ([doc, one, last]) => [
+        { ...one, name: "1차 면접" },
+        doc,
+        added("2차 면접"),
+        added("과제", "task"),
+        last,
+      ]),
+    ).toEqual({ published: true });
+    const { stages, version } = await editor(posting);
+    expect(version).toBe(2);
+    expect(stages.map((s) => [s.name, s.kind])).toEqual([
+      ["1차 면접", "interview"],
+      ["서류", "document"],
+      ["2차 면접", "interview"],
+      ["과제", "task"],
+      ["최종", "other"],
+    ]);
+    // 마지막 단계를 지우면 그 앞 단계에서 합격을 정한다.
+    await save(posting, (rows) => rows.slice(0, 4));
+    const id = await receive(posting);
+    await expect(move(posting, id, 0, "passed")).rejects.toThrow('마지막 단계("과제")');
+    await move(posting, id, 0, stages[3].id);
+    await move(posting, id, 1, "passed");
+    await expect(as("hrAll", (tx) => setStages(tx, posting, 1, stages))).rejects.toThrow("그사이");
+  });
+
+  it("잘못된 값과 권한 없는 사람을 막는다", async () => {
+    const posting = await publish();
+    for (const [change, message] of [
+      [() => [], "하나 이상"],
+      [(r: Row[]) => [...r, added(" ")], "이름이 없는"],
+      [(r: Row[]) => [...r, added("합격")], "늘 있는"],
+      [(r: Row[]) => [...r, added("서류")], "서로 달라야"],
+      [(r: Row[]) => [...r, added("가", "없음")], "종류를 선택"],
+      [(r: Row[]) => [...r, added("가".repeat(31))], "30자"],
+      [(r: Row[]) => [...r, ...[1, 2, 3, 4, 5].map((n) => added(`${n}차`))], "5개까지"],
+      [(r: Row[]) => [...r, ...[1, 2, 3, 4, 5, 6].map((n) => added(`${n}`, "task"))], "8개까지"],
+      [(r: Row[]) => [...r, { id: "s-none", name: "가", kind: "task" }], "그사이"],
+      [(r: Row[]) => [...r, { ...r[0], name: "가" }], "그사이"],
+      [(r: Row[]) => r, "바뀐 내용이 없"],
+    ] as const) {
+      await expect(save(posting, change)).rejects.toThrow(message);
+    }
+    await expect(save(posting, (r) => r.slice(1), "exec")).rejects.toThrow("맡은 HR");
+    await expect(save(posting, (r) => r.slice(1), "a1")).rejects.toThrow("HR 담당자와 경영진만");
+    const far = await publish(c.orgs.marketing);
+    await expect(editor(far, "hrSales")).rejects.toThrow("찾을 수 없");
+    await expect(other.as("hrAll", (tx) => stageEditor(tx, posting))).rejects.toThrow("찾을 수 없");
+    const direct = (who: string) =>
+      as(who, (tx) => tx.execute(sql`select 1 from ats_posting_stages where posting_id = ${far}`));
+    expect((await direct("hrAll")).rows).toHaveLength(1);
+    for (const who of ["hrSales", "exec", "admin", "a1"]) {
+      expect((await direct(who)).rows).toEqual([]);
+    }
+  });
+
+  it("지원자가 있는 단계는 지울 수 없고, 거쳐 간 단계는 지워도 이력에 이름이 남는다", async () => {
+    const posting = await publish();
+    const id = await receive(posting);
+    await move(posting, id, 0, "document");
+    const without = (rows: Row[]) => rows.filter((s) => s.id !== "document");
+    await expect(save(posting, without)).rejects.toThrow("지원자가 1명 있어");
+    await expect(
+      save(posting, (rows) => rows.map((s, i) => (i === 0 ? { ...s, kind: "task" } : s))),
+    ).rejects.toThrow("종류를 바꿀 수 없습니다");
+    await move(posting, id, 1, "final");
+    await save(posting, without);
+    expect((await editor(posting)).stages.map((s) => s.name)).toEqual(["면접", "최종"]);
+    const seen = await as("hrAll", (tx) => viewApplicant(tx, id));
+    expect(seen.stages.find((s) => s.id === "document")).toMatchObject({
+      name: "서류",
+      retired: true,
+    });
+    // 지운 단계로는 옮기거나 되돌릴 수 없다.
+    expect(seen.undoTo).toBeNull();
+    await expect(move(posting, id, 2, "document", "착오")).rejects.toThrow("선택해");
+    // 거쳐 간 단계가 마지막에 있어도 지울 수 있다.
+    await move(posting, id, 2, "interview", "다시 면접");
+    await save(posting, (rows) => rows.slice(0, -1));
+    expect((await editor(posting)).stages.map((s) => s.name)).toEqual(["면접"]);
+    // 지운 이름을 다시 써도 새 단계다.
+    await save(posting, (rows) => [added("서류", "document"), ...rows]);
+    expect((await editor(posting)).stages[0].id).not.toBe("document");
+  });
+
+  it("화면을 거치지 않아도 DB가 같은 규칙을 지킨다", async () => {
+    const posting = await publish();
+    const id = await receive(posting);
+    await move(posting, id, 0, "interview");
+    const [row] = await raw<{ stages: Record<string, unknown>[] }>(
+      sql`select stages from ats_posting_stages where posting_id = ${posting}`,
+    );
+    const [doc, one, last] = row.stages;
+    const put = (stages: unknown[], version = 2, who = "hrAll") =>
+      code(
+        as(who, (tx) =>
+          tx.execute(
+            sql`update ats_posting_stages set stages = ${JSON.stringify(stages)}::jsonb, version = ${version} where posting_id = ${posting}`,
+          ),
+        ),
+      );
+    for (const stages of [
+      [],
+      [doc, last],
+      [doc, { ...one, retired: true }, last],
+      [doc, { id: "interview", name: "면접", kind: "task" }, last],
+      [doc, { ...one, round: 2 }, last],
+      [doc, one, last, { id: "x", name: "서류", kind: "task" }],
+      [doc, one, last, { id: "passed", name: "가", kind: "task" }],
+      [doc, one, last, { id: "x", name: "가", kind: "interview" }],
+      [doc, one, last, { id: "x", name: "가", kind: "interview", round: 1 }],
+      [doc, one, last, { id: "x", name: "가", kind: "task", extra: 1 }],
+      [doc, one, last, "가"],
+    ]) {
+      expect([JSON.stringify(stages), await put(stages)]).toEqual([
+        JSON.stringify(stages),
+        "23514",
+      ]);
+    }
+    expect(await put([doc, one, last], 5)).toBe("23514");
+    expect(await put([last, one, doc])).toBe("성공");
+    // 맡지 않은 사람에게는 줄이 보이지 않아 아무것도 바뀌지 않는다.
+    await put([doc, one, last], 3, "exec");
+    expect(
+      await raw(sql`select version from ats_posting_stages where posting_id = ${posting}`),
+    ).toEqual([{ version: 2 }]);
+    expect(await code(as("hrAll", (tx) => tx.execute(sql`delete from ats_posting_stages`)))).toBe(
+      "42501",
+    );
   });
 });
