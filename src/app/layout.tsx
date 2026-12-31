@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import "./pretendard.css";
 import "./globals.css";
 import "./workspace.css";
 

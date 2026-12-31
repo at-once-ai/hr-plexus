@@ -74,7 +74,7 @@ function Revert({ history, onDone }: { history: NonNullable<History>; onDone: ()
         과거 이력이 반영돼 있습니다({history.from}부터 조회할 수 있음). 작은 실수는 정정으로 고치고,
         다시 올리려면 먼저 되돌리세요.
       </p>
-      <h2>되돌리기</h2>
+      <h3>되돌리기</h3>
       <p>
         이 파일로 넣은 조직 이력·발령 이력·퇴사자·과거 코드를 모두 지웁니다.
         {history.corrections > 0 && (
@@ -204,7 +204,7 @@ export function HistoryForm({
 
       {step.kind === "checked" && !step.result.ok && (
         <section aria-live="polite">
-          <h2>오류 {step.result.errors.length}건</h2>
+          <h3>오류 {step.result.errors.length}건</h3>
           <p>고친 파일 전체를 다시 올리세요. 오류 표시 파일을 고쳐 그대로 올려도 됩니다.</p>
           {step.errorFile && (
             <button
@@ -225,7 +225,7 @@ export function HistoryForm({
 
       {step.kind === "checked" && step.result.ok && (
         <section aria-live="polite">
-          <h2>검증 통과</h2>
+          <h3>검증 통과</h3>
           <SummaryList result={step.result} />
           <div className="consent">
             <input

@@ -14,12 +14,8 @@ export default async function MigrationPage() {
     (await myRoles(tx)).includes("sysadmin") ? migrationStatus(tx) : null,
   );
   return (
-    <main className="card wide">
-      <p className="muted">
-        <a href="/">← 처음으로</a> · <a href="/migration/guide">이관 가이드</a> ·{" "}
-        <a href="/migration/result">이관 결과 확인</a>
-      </p>
-      <h1>데이터 이관</h1>
+    <section className="panel">
+      <h2>표준 이관</h2>
       {!state && <p>시스템 관리자만 데이터 이관을 할 수 있습니다.</p>}
       {state?.baseDate && (
         <p className="notice" role="status">
@@ -39,6 +35,6 @@ export default async function MigrationPage() {
         </p>
       )}
       {state?.canMigrate && <MigrationForm today={state.today} />}
-    </main>
+    </section>
   );
 }

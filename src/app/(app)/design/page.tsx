@@ -5,7 +5,9 @@ export const metadata = { title: "디자인 기준 · HR 플랫폼" };
 
 // 디자인 기준 견본(PRD 14.7 1-1b). 개발 모드에서만 열린다(운영에서는 없는 주소).
 const COLORS = [
-  ["--brand", "브랜드(주요 색)"],
+  ["--action", "주요 단추"],
+  ["--point", "왼쪽 메뉴 강조"],
+  ["--accent-soft", "선택 바탕"],
   ["--bg", "바탕"],
   ["--surface", "패널"],
   ["--fg", "본문 글자"],
@@ -47,11 +49,11 @@ export default function DesignPage() {
 
       <section className="panel" aria-labelledby="type">
         <h2 id="type">글자</h2>
-        <h1>제목 1 (26px)</h1>
-        <h2>제목 2 (19px)</h2>
-        <h3>제목 3 (16px 굵게)</h3>
+        <h1>제목 1 (22px)</h1>
+        <h2>제목 2 (17px)</h2>
+        <h3>제목 3 (14px 굵게)</h3>
         <p>
-          본문 16px. 날짜를 고르면 그날의 조직도와 인원을 봅니다. <a href="#type">링크</a>
+          본문 14px. 날짜를 고르면 그날의 조직도와 인원을 봅니다. <a href="#type">링크</a>
         </p>
         <p className="muted">보조 글자: 설명과 부가 정보</p>
         <p className="hint">도움말: 입력 칸 아래의 짧은 안내</p>

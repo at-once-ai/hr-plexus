@@ -5,6 +5,7 @@ import { formatAt, loadShell } from "../../../../shell";
 import { ApplicationBody } from "../../../application-body";
 import { EvaluationsPane, InterviewersPane } from "../../../interview-section";
 import { Split, Tabs } from "../../../split";
+import { AtsUnavailable } from "../../../unavailable";
 import { loadAts } from "../../../view";
 import { MoveForm } from "../move-form";
 
@@ -31,7 +32,7 @@ export default async function ApplicantPage({
       }),
     };
   });
-  if (!result.ok) return <p className="alert">{result.message}</p>;
+  if (!result.ok) return <AtsUnavailable message={result.message} />;
   const a = result.value;
   const { near } = a;
   const { timezone } = await loadShell();
@@ -79,10 +80,10 @@ export default async function ApplicantPage({
       </div>
 
       <section className="panel applicant-head" aria-labelledby="applicant-heading">
-        <h2 id="applicant-heading">
+        <h1 id="applicant-heading">
           {a.answers.name} <span className={STAGE_BADGE[a.stage]}>{STAGES[a.stage]}</span>{" "}
           {a.emailConfirmed ? null : <span className="badge warning">이메일 미확인</span>}
-        </h2>
+        </h1>
         <p className="muted">
           {a.posting.title} · {at(a.receivedAt)} 접수
           {a.decidedAt ? ` · ${at(a.decidedAt)} 결과 정함` : ""}

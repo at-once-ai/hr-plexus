@@ -23,7 +23,11 @@ const cells = (line: string) =>
     .map((c) => c.trim());
 
 export function Markdown({ source }: { source: string }) {
-  const lines = source.replace(/\r\n/g, "\n").split("\n");
+  // 목록 안에 들여 쓴 표도 표로 그린다
+  const lines = source
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((line) => line.replace(/^ +\|/, "|"));
   const blocks: ReactNode[] = [];
   let i = 0;
   while (i < lines.length) {
@@ -36,11 +40,11 @@ export function Markdown({ source }: { source: string }) {
       const text = inline(line.slice(level).trim());
       blocks.push(
         level === 1 ? (
-          <h1 key={key}>{text}</h1>
-        ) : level === 2 ? (
           <h2 key={key}>{text}</h2>
-        ) : (
+        ) : level === 2 ? (
           <h3 key={key}>{text}</h3>
+        ) : (
+          <h4 key={key}>{text}</h4>
         ),
       );
       i++;

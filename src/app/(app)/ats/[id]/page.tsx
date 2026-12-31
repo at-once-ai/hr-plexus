@@ -3,6 +3,7 @@ import { postingHead, viewPosting } from "@/modules/ats";
 import { PostingBody } from "../../../posting-body";
 import { DeleteDraftForm, StepForm } from "../forms";
 import { PostingHead } from "../posting-head";
+import { AtsUnavailable } from "../unavailable";
 import { loadAts } from "../view";
 
 const DONE: Record<string, string> = {
@@ -27,7 +28,7 @@ export default async function PostingPage({
     head: await postingHead(tx, id),
     posting: await viewPosting(tx, id),
   }));
-  if (!result.ok) return <p className="alert">{result.message}</p>;
+  if (!result.ok) return <AtsUnavailable message={result.message} />;
   const { head, posting: p } = result.value;
   const c = p.content;
   const target = { id: p.id, version: p.version };
