@@ -331,4 +331,4 @@ AI 엔진:   규정 Q&A · 데이터 질의 · 문서 생성 · 보상·인건�
 | [`CLAUDE.md`](CLAUDE.md) | AI 개발 보조 도구용 작업 규칙과 현재 상태 |
 | [`docs/dev-notes.md`](docs/dev-notes.md) | 코드·시험·확인 서버 메모 |
 | [`docs/ui-tech-notes.md`](docs/ui-tech-notes.md) | 화면 기술을 고르는 기준과 쓸 곳 |
-| [`docs/phase2-3h-2-plan.md`](docs/phase2-3h-2-plan.md) | 2-3h-2 전형 단계 결정안과 확인할 것 (확인 전) |
+| [`docs/phase2-3h-2-plan.md`](docs/phase2-3h-2-plan.md) | 2-3h-2 전형 단계 세부 기준과 확인할 것 (PRD v1.30.111) |
