@@ -16,6 +16,7 @@ import type {
   ApplicationForm,
   EmploymentType,
   InterviewItem,
+  PostingStage,
   PostingStatus,
   RevisionContent,
   Stage,
@@ -81,6 +82,20 @@ export const atsPostingRevisions = pgTable(
   (t) => [primaryKey({ columns: [t.tenantId, t.postingId, t.version] })],
 );
 
+// 2-3h-2 접수와 합격 사이의 전형 단계. 공고를 만들면 DB(0067)가 기본 단계를 넣는다.
+export const atsPostingStages = pgTable(
+  "ats_posting_stages",
+  {
+    tenantId: tenantId(),
+    postingId: uuid("posting_id").notNull(),
+    stages: jsonb("stages").$type<PostingStage[]>().notNull(),
+    version: integer("version").notNull().default(1),
+    updatedBy: uuid("updated_by"),
+    updatedAt: at("updated_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.postingId] })],
+);
+
 // 2-3b 지원서. 접수 처리만 읽고 쓰며(0063) 이름·연락처·답변은 sealed 안에만 있다.
 export const atsApplications = pgTable("ats_applications", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -101,6 +116,8 @@ export const atsApplications = pgTable("ats_applications", {
   expiresAt: at("expires_at").notNull().default(sql`now() + interval '1 day'`),
   receivedAt: at("received_at"),
   stage: text("stage").$type<Stage>().notNull().default("new"),
+  // 지금 있는 면접의 번호. 면접 단계가 아니면 비어 있다.
+  interviewRound: integer("interview_round"),
   stageVersion: integer("stage_version").notNull().default(0),
   firstViewedAt: at("first_viewed_at"),
   decidedAt: at("decided_at"),
@@ -143,19 +160,21 @@ export const atsApplicationEvents = pgTable(
     fromStage: text("from_stage").$type<Stage>().notNull(),
     toStage: text("to_stage").$type<Stage>().notNull(),
     reason: jsonb("reason").$type<Envelope>(),
+    undo: boolean("undo").notNull().default(false),
+    // 되돌리거나 결과를 바꿀 때 "안내가 나갔나요?"에 답한 값(S4)
+    notified: boolean("notified"),
     createdBy: uuid("created_by"),
     createdAt: at("created_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.tenantId, t.applicationId, t.version] })],
 );
 
-// 2-3c-2 면접 차수와 평가 항목. 첫 평가가 나오면 DB(0065)가 모두 잠그고, 배정한 면접의 이름은 그 전에도 잠근다.
+// 2-3c-2 평가 항목. 첫 평가가 나오면 DB(0065)가 잠근다. 면접 이름은 전형 단계에 있다.
 export const atsInterviewPlans = pgTable(
   "ats_interview_plans",
   {
     tenantId: tenantId(),
     postingId: uuid("posting_id").notNull(),
-    rounds: text("rounds").array().notNull(),
     items: jsonb("items").$type<InterviewItem[]>().notNull(),
     version: integer("version").notNull().default(1),
     itemsVersion: integer("items_version").notNull().default(1),

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { interviewPlan, listTemplates, postingHead } from "@/modules/ats";
-import { INTERVIEW } from "@/modules/ats/client";
+import { fitTemplate, INTERVIEW } from "@/modules/ats/client";
 import { formatAt, loadShell } from "../../../shell";
 import { AssignForm } from "../../interview-forms";
 import { PlanForm, PlanSummary, SaveTemplateForm } from "../../plan-form";
@@ -26,13 +26,9 @@ export default async function InterviewPlanPage({
   const { head, plan: p, templates } = result.value;
   // 고른 서식은 양식에만 채운다. 저장해야 공고에 들어간다.
   const template = p.locked ? undefined : templates.find((x) => x.id === templateId);
-  // 면접관을 배정했으면 면접 이름은 두고 항목만 가져온다. 이때 항목은 모든 면접에서 쓴다.
-  const keepRounds = p.usedRounds.length > 0;
-  const content = !template
-    ? { rounds: p.rounds, items: p.items }
-    : keepRounds
-      ? { rounds: p.rounds, items: template.items.map(({ skip: _skip, ...item }) => item) }
-      : { rounds: template.rounds, items: template.items };
+  // 면접 이름은 전형 단계에서 정하므로 서식에서는 평가 항목만 가져온다.
+  const items = template ? fitTemplate(template, p.interviews) : p.items;
+  const filled = p.interviews.filter((x) => x.count > 0);
   const { timezone } = await loadShell();
   const received = (at: Date | null) =>
     at ? `${formatAt(at, timezone).slice(0, 16)} 접수` : "접수일 없음";
@@ -40,16 +36,25 @@ export default async function InterviewPlanPage({
     <>
       <PostingHead head={head} tab="interview" />
       <section className="panel" aria-labelledby="plan-heading">
-        <h2 id="plan-heading">1. 면접과 평가표</h2>
-        {p.version === 0 ? (
+        <h2 id="plan-heading">1. 평가표</h2>
+        <p className="muted">
+          면접의 이름과 순서는{" "}
+          <Link href={`/ats/${p.posting.id}/stages`} prefetch={false}>
+            전형 단계
+          </Link>
+          에서 정합니다.
+        </p>
+        {p.interviews.length === 0 ? (
+          <p className="notice">이 공고에는 면접 단계가 없습니다.</p>
+        ) : p.version === 0 ? (
           <p className="muted">
             면접관은 여기서 정한 항목마다 1~5점과 근거를 적습니다. 먼저 정해야 면접관을 배정할 수
             있습니다.
           </p>
         ) : (
-          <PlanSummary rounds={p.rounds} items={p.items} />
+          <PlanSummary interviews={p.interviews} items={p.items} />
         )}
-        {p.locked ? (
+        {p.interviews.length === 0 ? null : p.locked ? (
           <p className="notice">이 공고에 평가가 나와서 바꿀 수 없습니다.</p>
         ) : (
           <>
@@ -77,11 +82,10 @@ export default async function InterviewPlanPage({
             {template ? (
               <p className="alert warning" role="status">
                 "{template.name}" 서식을 아래에 채웠습니다. 아직 저장하지 않았습니다. 확인한 뒤
-                "면접 기준 저장"을 눌러야 이 공고에 들어갑니다.
-                {keepRounds
-                  ? " 면접관을 배정한 공고라 면접 이름은 그대로 두고 평가 항목만 가져왔습니다."
+                "평가 항목 저장"을 눌러야 이 공고에 들어갑니다.
+                {template.rounds.length !== p.interviews.length && p.interviews.length > 1
+                  ? " 서식과 면접 수가 달라 모든 면접에서 쓰게 두었습니다. 항목마다 쓰는 면접을 골라 주세요."
                   : ""}
-                {keepRounds && p.rounds.length > 1 ? " 항목마다 쓰는 면접을 다시 골라 주세요." : ""}
               </p>
             ) : null}
             <PlanForm
@@ -89,22 +93,20 @@ export default async function InterviewPlanPage({
               postingId={p.posting.id}
               version={p.version}
               fromTemplate={template?.name}
-              rounds={content.rounds}
-              usedRounds={p.usedRounds}
-              lockedRounds={p.rounds}
-              saved={done === "plan" ? "면접 이름과 평가 항목을 저장했습니다." : undefined}
-              items={content.items}
+              interviews={p.interviews}
+              saved={done === "plan" ? "평가 항목을 저장했습니다." : undefined}
+              items={items}
             />
           </>
         )}
-        {p.version > 0 ? (
+        {p.version > 0 && p.interviews.length > 0 ? (
           <SaveTemplateForm postingId={p.posting.id} planVersion={p.version} />
         ) : null}
       </section>
       <section className="panel" aria-labelledby="status">
         <h2 id="status">2. 면접관 배정과 진행 상황</h2>
         {p.version === 0 ? (
-          <p>면접 이름과 평가 항목을 먼저 저장해 주세요.</p>
+          <p>평가 항목을 먼저 저장해 주세요.</p>
         ) : p.interviewing === 0 ? (
           <p>
             지금 면접 단계인 지원자가 없습니다.{" "}
@@ -119,8 +121,9 @@ export default async function InterviewPlanPage({
                 <thead>
                   <tr>
                     <th>지원자</th>
-                    {p.rounds.map((name) => (
-                      <th key={name}>{name}</th>
+                    <th>지금 면접</th>
+                    {p.interviews.map((r) => (
+                      <th key={r.round}>{r.name}</th>
                     ))}
                     <th>배정</th>
                   </tr>
@@ -130,21 +133,24 @@ export default async function InterviewPlanPage({
                     <tr key={x.id}>
                       <td className="nowrap">
                         <Link
-                          href={`/ats/${p.posting.id}/applicants/${x.id}?view=list&stage=interview`}
+                          href={`/ats/${p.posting.id}/applicants/${x.id}?view=list`}
                           prefetch={false}
                         >
                           {x.name}
                         </Link>{" "}
-                        {x.interviewers.every((r) => r.ended) ? (
+                        {x.interviewers.every((r) => r.ended || r.round !== x.round) ? (
                           <span className="badge danger">면접관 없음</span>
                         ) : null}
                         {/* 이름이 같은 지원자와 중복 지원을 구분한다. */}
                         <div className="muted">{received(x.receivedAt)}</div>
                       </td>
-                      {p.rounds.map((name, i) => {
-                        const here = x.interviewers.filter((r) => r.round === i + 1);
+                      <td className="nowrap">
+                        {p.interviews.find((r) => r.round === x.round)?.name}
+                      </td>
+                      {p.interviews.map(({ round }) => {
+                        const here = x.interviewers.filter((r) => r.round === round);
                         return (
-                          <td key={name}>
+                          <td key={round}>
                             {here.length === 0 ? <span className="muted">-</span> : null}
                             {here.map((r) => (
                               <div key={r.id} className="nowrap">
@@ -181,11 +187,8 @@ export default async function InterviewPlanPage({
               <p className="muted">
                 면접 단계 {p.interviewing}명 가운데 할 일이 있는 사람부터 {INTERVIEW.status}명만
                 보입니다.{" "}
-                <Link
-                  href={`/ats/${p.posting.id}/applicants?view=list&stage=interview`}
-                  prefetch={false}
-                >
-                  면접 단계 지원자 모두 보기
+                <Link href={`/ats/${p.posting.id}/applicants?view=list`} prefetch={false}>
+                  지원자 목록에서 보기
                 </Link>
               </p>
             ) : null}
@@ -193,17 +196,17 @@ export default async function InterviewPlanPage({
             <AssignForm
               postingId={p.posting.id}
               planVersion={p.version}
-              rounds={p.rounds}
+              interviews={filled}
               people={p.people.map((x) => ({
                 id: x.id,
+                round: x.round,
                 label: `${x.name} (${received(x.receivedAt)})`,
               }))}
-              total={p.interviewing}
             />
           </>
         )}
         <p className="field-help">
-          나중에 면접 단계로 온 지원자는 따로 배정해야 합니다. 지원자가 면접 단계를 벗어나면 배정이
+          나중에 면접 단계로 온 지원자는 따로 배정해야 합니다. 지원자가 그 면접을 벗어나면 배정이
           끝나고 면접관은 지원서를 볼 수 없습니다. 휴직한 면접관도 볼 수 없습니다.
         </p>
       </section>

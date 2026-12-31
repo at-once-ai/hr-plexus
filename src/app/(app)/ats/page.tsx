@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { listPostings } from "@/modules/ats";
-import { POSTING_STATUS, STAGES } from "@/modules/ats/client";
+import { POSTING_STATUS } from "@/modules/ats/client";
 import { formatAt, loadShell } from "../shell";
 import { loadAts } from "./view";
 
@@ -112,12 +112,7 @@ export default async function PostingsPage({
                       )}
                       {p.byStage.length > 0 ? (
                         <div className="muted">
-                          {(Object.keys(STAGES) as (keyof typeof STAGES)[])
-                            .flatMap((key) => {
-                              const n = p.byStage.find((s) => s.stage === key)?.n;
-                              return n ? [`${STAGES[key]} ${n}`] : [];
-                            })
-                            .join(" · ")}
+                          {p.byStage.map((s) => `${s.name} ${s.n}`).join(" · ")}
                         </div>
                       ) : null}
                       {p.unread > 0 ? (

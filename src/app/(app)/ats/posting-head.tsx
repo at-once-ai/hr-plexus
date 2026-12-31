@@ -4,7 +4,7 @@ import { EMPLOYMENT_TYPES, POSTING_STATUS } from "@/modules/ats/client";
 import { formatAt, loadShell } from "../shell";
 
 export type Head = Awaited<ReturnType<typeof postingHead>>;
-type Tab = "applicants" | "interview" | "content" | "history";
+type Tab = "applicants" | "stages" | "interview" | "content" | "history";
 
 // 공고 화면 공통 머리와 탭(W1). 쓸 수 없는 탭은 만들지 않는다.
 export async function PostingHead({ head: p, tab }: { head: Head; tab: Tab }) {
@@ -21,7 +21,10 @@ export async function PostingHead({ head: p, tab }: { head: Head; tab: Tab }) {
         ]
       : []),
     ...(p.canWrite && p.status !== "ended"
-      ? [{ key: "interview" as const, href: `${base}/interview`, label: "면접 준비" }]
+      ? [
+          { key: "stages" as const, href: `${base}/stages`, label: "전형 단계" },
+          { key: "interview" as const, href: `${base}/interview`, label: "면접 준비" },
+        ]
       : []),
     { key: "content", href: base, label: "공고 내용" },
     ...(p.status !== "draft"
@@ -95,7 +98,7 @@ export function PostingTodo({ head }: { head: Head }) {
     { n: t.unassigned, label: "면접관이 없는 지원자", href: `${base}/interview#status` },
     { n: t.waiting, label: "평가를 기다리는 지원자", href: `${base}/interview#status` },
     { n: t.evaluated, label: "평가가 모두 들어온 지원자", href: `${base}/interview#status` },
-    { n: t.decide, label: "결과를 정할 지원자", href: `${base}/applicants?stage=final` },
+    { n: t.decide, label: "결과를 정할 지원자", href: `${base}/applicants?stage=${t.decideStage}` },
   ].filter((x) => x.n > 0);
   return (
     <section className="todo-section" aria-labelledby="todo-heading">
@@ -116,7 +119,7 @@ export function PostingTodo({ head }: { head: Head }) {
           {t.planMissing ? (
             <li>
               <Link href={`${base}/interview`} prefetch={false}>
-                면접 이름과 평가 항목 정하기
+                평가 항목 정하기
               </Link>
             </li>
           ) : null}

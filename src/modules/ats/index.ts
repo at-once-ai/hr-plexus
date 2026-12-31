@@ -5,6 +5,7 @@ export {
   applicantPage,
   listApplicants,
   moveApplicants,
+  undoMove,
   viewApplicant,
 } from "./applicants";
 export { CareerIntake, clientKey, purgeUnconfirmedApplications } from "./applications";
@@ -41,3 +42,4 @@ export {
   updatePosting,
   viewPosting,
 } from "./service";
+export { setStages, stageEditor } from "./stages";

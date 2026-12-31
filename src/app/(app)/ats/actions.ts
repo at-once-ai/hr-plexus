@@ -16,6 +16,8 @@ import {
   setCareer,
   setInterviewPlan,
   setRetention,
+  setStages,
+  undoMove,
   updatePosting,
 } from "@/modules/ats";
 import {
@@ -24,6 +26,7 @@ import {
   FORM_FIELD_KEYS,
   INTERVIEW,
   MAX_QUESTIONS,
+  STAGE_LIMITS,
 } from "@/modules/ats/client";
 import { withSession } from "@/modules/auth";
 import { requireSession } from "../../session";
@@ -154,6 +157,53 @@ export async function careerAction(_prev: AtsState, data: FormData): Promise<Ats
   };
 }
 
+// "안내가 나갔나요?"의 답. 고르지 않았으면 null이다.
+const answer = (data: FormData) => {
+  const value = trimmed(data, "notified");
+  return value === "yes" ? true : value === "no" ? false : null;
+};
+
+export async function undoMoveAction(_prev: AtsState, data: FormData): Promise<AtsState> {
+  const notified = answer(data);
+  const result = await run((tx) =>
+    undoMove(
+      tx,
+      trimmed(data, "postingId"),
+      { id: trimmed(data, "applicant"), version: whole(trimmed(data, "version")) },
+      notified,
+      text(data, "reason"),
+    ),
+  );
+  if (result.error !== undefined) return { error: result.error };
+  revalidatePath("/ats", "layout");
+  return {
+    message: `"${result.value.to}"(으)로 되돌렸습니다.${notified ? " 바뀐 내용을 지원자와 면접관에게 다시 알려 주세요." : ""}`,
+  };
+}
+
+export async function stagesAction(_prev: AtsState, data: FormData): Promise<AtsState> {
+  const names = data.getAll("stageName").slice(0, STAGE_LIMITS.count + 1);
+  const ids = data.getAll("stageId");
+  const kinds = data.getAll("stageKind");
+  const result = await run((tx) =>
+    setStages(
+      tx,
+      trimmed(data, "postingId"),
+      whole(trimmed(data, "version")),
+      names.map((name, i) => ({
+        id: String(ids[i] ?? ""),
+        name: String(name),
+        kind: String(kinds[i] ?? ""),
+      })),
+    ),
+  );
+  if (result.error !== undefined) return { error: result.error };
+  revalidatePath("/ats", "layout");
+  return {
+    message: `전형 단계를 저장했습니다.${result.value.published ? " 이미 지원한 사람에게 바뀐 전형을 알려 주세요." : ""}`,
+  };
+}
+
 export async function moveApplicantsAction(_prev: AtsState, data: FormData): Promise<AtsState> {
   // 고른 지원자는 "지원서:단계 버전"으로 온다.
   const targets = data.getAll("applicant").map((value) => {
@@ -167,6 +217,7 @@ export async function moveApplicantsAction(_prev: AtsState, data: FormData): Pro
       targets,
       trimmed(data, "stage"),
       text(data, "reason"),
+      answer(data),
     ),
   );
   if (result.error !== undefined) return { error: result.error };
@@ -178,7 +229,6 @@ export async function interviewPlanAction(_prev: AtsState, data: FormData): Prom
   const postingId = trimmed(data, "postingId");
   const result = await run((tx) =>
     setInterviewPlan(tx, postingId, whole(trimmed(data, "version")), {
-      rounds: Array.from({ length: INTERVIEW.rounds }, (_, i) => text(data, `round${i}`)),
       items: Array.from({ length: INTERVIEW.items }, (_, i) => ({
         name: text(data, `item${i}`),
         guide: text(data, `guide${i}`),
@@ -196,7 +246,7 @@ export async function interviewPlanAction(_prev: AtsState, data: FormData): Prom
   if (data.get("fromTemplate") === "on") {
     redirect(`/ats/${encodeURIComponent(postingId)}/interview?done=plan`);
   }
-  return { message: "면접 이름과 평가 항목을 저장했습니다." };
+  return { message: "평가 항목을 저장했습니다." };
 }
 
 export async function saveTemplateAction(_prev: AtsState, data: FormData): Promise<AtsState> {

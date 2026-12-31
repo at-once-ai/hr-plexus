@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { applicantInterviews, applicantNeighbors, viewApplicant } from "@/modules/ats";
-import { MOVE_MAX, STAGE_BADGE, STAGES, type Stage } from "@/modules/ats/client";
+import { isDecided, MOVE_MAX, stageBadge, stageFlow, stageName } from "@/modules/ats/client";
 import { formatAt, loadShell } from "../../../../shell";
 import { ApplicationBody } from "../../../application-body";
 import { EvaluationsPane, InterviewersPane } from "../../../interview-section";
@@ -8,8 +8,7 @@ import { Split, Tabs } from "../../../split";
 import { AtsUnavailable } from "../../../unavailable";
 import { loadAts } from "../../../view";
 import { MoveForm } from "../move-form";
-
-const FLOW: Stage[] = ["new", "document", "interview", "final", "passed"];
+import { UndoButton } from "../move-parts";
 
 export default async function ApplicantPage({
   params,
@@ -61,7 +60,10 @@ export default async function ApplicantPage({
         {label}
       </span>
     );
-  const unassigned = !a.interviews.assignments.some((x) => !x.ended);
+  const flow = stageFlow(a.stages);
+  const place = flow.findIndex((s) => s.id === a.stage);
+  const here = a.interviews.assignments.filter((x) => x.round === a.round && !x.ended);
+  const moved = a.history[0];
   return (
     <>
       <div className="applicant-nav">
@@ -73,7 +75,7 @@ export default async function ApplicantPage({
           <span className="muted">
             {near.unread
               ? `읽지 않은 지원서 ${near.total - 1}명 남음`
-              : `${near.stage ? `${STAGES[near.stage]} 단계` : "전체"} ${near.position} / ${near.total}`}
+              : `${near.stage ? `${stageName(a.stages, near.stage)} 단계` : "전체"} ${near.position} / ${near.total}`}
           </span>
           {step(near.next, "다음")}
         </nav>
@@ -81,7 +83,8 @@ export default async function ApplicantPage({
 
       <section className="panel applicant-head" aria-labelledby="applicant-heading">
         <h1 id="applicant-heading">
-          {a.answers.name} <span className={STAGE_BADGE[a.stage]}>{STAGES[a.stage]}</span>{" "}
+          {a.answers.name}{" "}
+          <span className={stageBadge(a.stage)}>{stageName(a.stages, a.stage)}</span>{" "}
           {a.emailConfirmed ? null : <span className="badge warning">이메일 미확인</span>}
         </h1>
         <p className="muted">
@@ -93,27 +96,45 @@ export default async function ApplicantPage({
         </p>
         {a.stage === "rejected" ? null : (
           <ol className="stage-steps" aria-label="채용 단계">
-            {FLOW.map((key) => (
+            {flow.map((s, i) => (
               <li
-                key={key}
-                aria-current={key === a.stage ? "step" : undefined}
-                data-done={FLOW.indexOf(key) <= FLOW.indexOf(a.stage) ? "" : undefined}
+                key={s.id}
+                aria-current={i === place ? "step" : undefined}
+                data-done={i <= place ? "" : undefined}
               >
-                {STAGES[key]}
+                {s.name}
               </li>
             ))}
           </ol>
         )}
         <MoveForm
           postingId={a.posting.id}
+          flow={flow}
           targets={[
             {
               id: a.id,
               version: a.version,
               stage: a.stage,
-              waiting: a.interviews.assignments.filter((x) => !x.ended && !x.submittedAt).length,
+              waiting: here.filter((x) => !x.submittedAt).length,
             },
           ]}
+        />
+        <UndoButton
+          postingId={a.posting.id}
+          to={a.undoTo ? stageName(a.stages, a.undoTo) : ""}
+          target={
+            a.undoTo
+              ? {
+                  id: a.id,
+                  version: a.version,
+                  name: a.answers.name,
+                  decided: isDecided(a.stage),
+                  evaluated: a.interviews.assignments.some(
+                    (x) => x.submittedAt !== null && x.submittedAt >= moved.at,
+                  ),
+                }
+              : null
+          }
         />
         {a.duplicates.length > 0 ? (
           <div className="alert warning">
@@ -152,14 +173,14 @@ export default async function ApplicantPage({
         right={
           <Tabs
             label="평가와 면접관"
-            initial={a.stage === "interview" && unassigned ? 1 : 0}
+            initial={a.round !== null && here.length === 0 ? 1 : 0}
             tabs={[
               {
                 label: "평가",
                 content: (
                   <EvaluationsPane
                     postingId={a.posting.id}
-                    canAssign={a.stage === "interview"}
+                    canAssign={a.round !== null}
                     interviews={a.interviews}
                     at={at}
                   />
@@ -171,7 +192,7 @@ export default async function ApplicantPage({
                   <InterviewersPane
                     postingId={a.posting.id}
                     applicationId={a.id}
-                    canAssign={a.stage === "interview"}
+                    round={a.round}
                     interviews={a.interviews}
                   />
                 ),
@@ -184,9 +205,14 @@ export default async function ApplicantPage({
                       {a.history.map((h) => (
                         <li key={h.version}>
                           <strong>
-                            {STAGES[h.from]} → {STAGES[h.to]}
+                            {stageName(a.stages, h.from)} → {stageName(a.stages, h.to)}
                           </strong>{" "}
-                          {at(h.at)}
+                          {h.undo ? <span className="badge">되돌림</span> : null} {at(h.at)}
+                          {h.notified === null ? null : (
+                            <div className="muted">
+                              {h.notified ? "안내가 나간 뒤 바꿈" : "안내가 나가기 전에 바꿈"}
+                            </div>
+                          )}
                           {h.reason ? <div className="helpdesk-text">이유: {h.reason}</div> : null}
                         </li>
                       ))}

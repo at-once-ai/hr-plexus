@@ -1,16 +1,17 @@
 "use client";
 
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { MOVE_MAX, needsReason, STAGES, type Stage } from "@/modules/ats/client";
+import {
+  FIXED_STAGES,
+  type FlowStage,
+  isDecided,
+  MOVE_MAX,
+  needsReason,
+  type Stage,
+} from "@/modules/ats/client";
 import { moveApplicantsAction } from "../../actions";
 import { Result, useAtsForm } from "../../forms";
-
-const NEXT: Partial<Record<Stage, { to: Stage; label: string }>> = {
-  new: { to: "document", label: "서류로 옮기기" },
-  document: { to: "interview", label: "면접으로 옮기기" },
-  interview: { to: "final", label: "최종으로 옮기기" },
-  final: { to: "passed", label: "합격으로 표시" },
-};
+import { NotifiedQuestion } from "./move-parts";
 
 // waiting: 아직 평가를 내지 않은 면접관 수
 type Target = { id: string; version: number; stage: Stage; waiting: number };
@@ -20,16 +21,19 @@ type Target = { id: string; version: number; stage: Stage; waiting: number };
 // 보이는 사람을 모두 옮겨 목록이 비어도 결과 안내는 남는다.
 export function MoveForm({
   postingId,
+  flow,
   targets,
   children,
 }: {
   postingId: string;
+  flow: FlowStage[];
   targets: Target[];
   children?: ReactNode;
 }) {
   const many = children !== undefined;
   const { state, pending, form } = useAtsForm(moveApplicantsAction);
   const [stage, setStage] = useState("");
+  const [notified, setNotified] = useState("");
   const [open, setOpen] = useState(many);
   // 단추 묶음과 고르는 칸이 서로 바뀔 때 키보드 자리를 이어 준다.
   const warning = useId();
@@ -45,6 +49,7 @@ export function MoveForm({
   useEffect(() => {
     if (!state.message) return;
     setStage("");
+    setNotified("");
     setOpen(many);
   }, [state, many]);
   const pick = (checked: boolean) => {
@@ -54,12 +59,15 @@ export function MoveForm({
       box.checked = checked;
     }
   };
-  const reason = stage !== "" && targets.some((x) => needsReason(x.stage, stage as Stage));
+  const reason = stage !== "" && targets.some((x) => needsReason(flow, x.stage, stage));
   // 면접 단계를 벗어나면 면접관 배정이 끝난다(V5). 평가를 못 받게 되므로 옮기기 전에 알린다.
   const unfinished = targets.filter((x) => x.waiting > 0);
-  const losing = stage !== "" && stage !== "interview" && unfinished.length > 0;
+  const losing = stage !== "" && unfinished.length > 0;
+  // 이미 정한 결과를 바꿀 때는 알렸는지 묻는다(S4).
+  const decided = stage !== "" && targets.some((x) => isDecided(x.stage));
   const now = targets[0]?.stage;
-  const next = now ? NEXT[now] : undefined;
+  const next = flow[flow.findIndex((s) => s.id === now) + 1];
+  const forward = now !== undefined && !isDecided(now) && next !== undefined;
   const choose = (to: Stage | "") => {
     setStage(to);
     setOpen(true);
@@ -84,9 +92,9 @@ export function MoveForm({
           ))}
       {open ? null : (
         <div className="button-row">
-          {next ? (
-            <button type="button" onClick={() => choose(next.to)}>
-              {next.label}
+          {forward ? (
+            <button type="button" onClick={() => choose(next.id)}>
+              {next.id === "passed" ? "합격으로 표시" : `다음 단계로: ${next.name}`}
             </button>
           ) : null}
           <button ref={other} type="button" className="secondary" onClick={() => choose("")}>
@@ -112,19 +120,32 @@ export function MoveForm({
               onChange={(e) => setStage(e.target.value)}
             >
               <option value="">선택</option>
-              {(Object.keys(STAGES) as Stage[])
-                .filter((key) => many || key !== targets[0]?.stage)
-                .map((key) => (
-                  <option key={key} value={key}>
-                    {STAGES[key]}
+              {[...flow, { id: "rejected", name: FIXED_STAGES.rejected }]
+                .filter((s) => many || s.id !== now)
+                .map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
                   </option>
                 ))}
             </select>
             <span className="field-help">
-              {many ? `한 번에 ${MOVE_MAX}명까지 옮깁니다. ` : ""}합격은 최종 단계에서만 표시할 수
-              있습니다. 단계를 옮겨도 지원자에게 알리지 않습니다.
+              {many ? `한 번에 ${MOVE_MAX}명까지 옮깁니다. ` : ""}합격은 마지막 단계(
+              {flow[flow.length - 2]?.name})에서만 표시할 수 있습니다. 단계를 옮겨도 지원자에게
+              알리지 않습니다.
             </span>
           </label>
+          {decided ? (
+            <NotifiedQuestion
+              legend={
+                many
+                  ? "결과를 정한 지원자에게 안내가 나갔나요?"
+                  : "지원자에게 결과 안내가 나갔나요?"
+              }
+              value={notified}
+              onChange={setNotified}
+              required={!many}
+            />
+          ) : null}
           {reason ? (
             <label>
               이유{many ? "(되돌리거나 결과를 바꾸는 지원자가 있을 때)" : ""}
@@ -148,7 +169,10 @@ export function MoveForm({
                 type="button"
                 className="secondary"
                 disabled={pending}
-                onClick={() => setOpen(false)}
+                onClick={() => {
+                  setOpen(false);
+                  setNotified("");
+                }}
               >
                 취소
               </button>

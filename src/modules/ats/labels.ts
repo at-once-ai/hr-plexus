@@ -119,32 +119,52 @@ export const NOTICE_VERSION = "2026-12-29-2";
 
 // ---- 지원자(2-3c) ----
 
-export const STAGES = {
+// 단계 번호. 고정 단계의 이름이거나 공고에서 만든 단계의 id다.
+export type Stage = string;
+export const FIXED_STAGES: Record<Stage, string> = {
   new: "접수",
-  document: "서류",
-  interview: "면접",
-  final: "최종",
   passed: "합격",
   rejected: "불합격",
-} as const;
-export type Stage = keyof typeof STAGES;
-export const STAGE_BADGE: Record<Stage, string> = {
-  new: "badge",
-  document: "badge",
-  interview: "badge",
-  final: "badge",
-  passed: "badge success",
-  rejected: "badge warning",
 };
+export const isDecided = (stage: Stage) => stage === "passed" || stage === "rejected";
+export const STAGE_KINDS = {
+  document: "서류",
+  interview: "면접",
+  task: "과제",
+  other: "기타",
+} as const;
+export type StageKind = keyof typeof STAGE_KINDS;
+export type PostingStage = {
+  id: Stage;
+  name: string;
+  kind: StageKind;
+  // 면접만 있다. 평가표와 배정이 쓰는 번호로, 순서나 이름을 바꿔도 그대로다.
+  round?: number;
+  // 더 쓰지 않지만 거쳐 간 이력이 있어 이름을 남긴 단계
+  retired?: true;
+};
+export const STAGE_LIMITS = { count: 8, interviews: 5, name: 30, kept: 60 } as const;
+export const activeStages = (stages: PostingStage[]) => stages.filter((s) => !s.retired);
+export type FlowStage = { id: Stage; name: string; round?: number };
+// 접수부터 합격까지 지금 쓰는 단계
+export const stageFlow = (stages: PostingStage[]): FlowStage[] => [
+  { id: "new", name: FIXED_STAGES.new },
+  ...activeStages(stages).map(({ id, name, round }) => ({ id, name, round })),
+  { id: "passed", name: FIXED_STAGES.passed },
+];
+export const stageName = (stages: PostingStage[], id: Stage) =>
+  FIXED_STAGES[id] ?? stages.find((s) => s.id === id)?.name ?? "지운 단계";
+export const stageBadge = (stage: Stage) =>
+  stage === "passed" ? "badge success" : stage === "rejected" ? "badge warning" : "badge";
 // 한 번에 옮길 수 있는 인원이자 목록 한 쪽의 인원
 export const MOVE_MAX = 50;
 // 보드에서 단계마다 보이는 인원. 나머지는 목록에서 본다(W3).
 export const BOARD_MAX = 20;
-// 앞 단계로 되돌리거나 정한 결과를 바꾸는 이동(G8)
-export function needsReason(from: Stage, to: Stage) {
-  const order: Stage[] = ["new", "document", "interview", "final", "passed"];
-  if (from === "passed" || from === "rejected") return true;
-  return to !== "rejected" && order.indexOf(to) < order.indexOf(from);
+// 앞 단계로 되돌리거나 정한 결과를 바꾸는 이동(G8). flow는 stageFlow의 순서다.
+export function needsReason(flow: { id: Stage }[], from: Stage, to: Stage) {
+  if (isDecided(from)) return true;
+  const at = (id: Stage) => flow.findIndex((s) => s.id === id);
+  return to !== "rejected" && at(to) < at(from);
 }
 
 // ---- 면접(2-3c-2) ----
@@ -156,9 +176,23 @@ export type InterviewItem = {
   questions?: string[];
   // ANCHOR_SCORES 순서. 적지 않은 자리는 빈 글이다.
   anchors?: string[];
-  // 이 항목을 쓰지 않는 면접의 번호(1부터)
+  // 이 항목을 쓰지 않는 면접의 번호(전형 단계의 round). 서식에서는 몇 번째 면접인지(1부터)다.
   skip?: number[];
 };
+export type Interview = { round: number; name: string };
+// 지금 쓰는 면접 단계
+export const interviewsOf = (stages: PostingStage[]): Interview[] =>
+  activeStages(stages).flatMap(({ round, name }) => (round === undefined ? [] : [{ round, name }]));
+// 서식의 항목을 이 공고의 면접에 맞춘다. 면접 수가 다르면 모든 면접에서 쓰게 둔다.
+export function fitTemplate(
+  template: { rounds: string[]; items: InterviewItem[] },
+  interviews: Interview[],
+) {
+  const same = template.rounds.length === interviews.length;
+  return template.items.map(({ skip, ...item }) =>
+    same && skip ? { ...item, skip: skip.map((n) => interviews[n - 1].round) } : item,
+  );
+}
 // 점수 기준을 적는 점수
 export const ANCHOR_SCORES = [1, 3, 5] as const;
 export const roundItems = (items: InterviewItem[], round: number) =>
@@ -167,8 +201,6 @@ export const roundItems = (items: InterviewItem[], round: number) =>
 export const SUBMITTED = "이미 평가를 냈습니다.";
 
 export const INTERVIEW = {
-  rounds: 5,
-  roundName: 30,
   items: 10,
   itemName: 50,
   guide: 300,
