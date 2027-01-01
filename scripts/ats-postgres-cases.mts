@@ -18,7 +18,9 @@ import {
   retentionSetting,
   saveDraft,
   saveTemplate,
+  setBrand,
   setCareer,
+  setCover,
   setInterviewPlan,
   setPostingInterviewers,
   setRetention,
@@ -52,6 +54,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
     orgId: c.orgs.team1,
     jobCodeId: null,
     title: "경합 공고",
+    tagline: "",
     employmentType: "regular",
     headcount: 1,
     workLocation: "서울",
@@ -132,6 +135,37 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
   assert.match(String((saved[1] as PromiseRejectedResult).reason), /그사이/);
   assert.equal((await c.as("exec", (tx) => retentionSetting(tx))).days, 60);
 
+  // 2-3h-4) 대표 이미지와 회사 꾸미기를 처음 저장하는 두 요청이 겹쳐도 한 번만 반영된다.
+  const { id: dressed } = await c.as("hrAll", (tx) => createPosting(tx, input));
+  await loses(
+    (tx) => setCover(tx, dressed, 0, { preset: 2 }),
+    (tx) => setCover(tx, dressed, 0, { preset: 3 }),
+  );
+  const dressing = await blockedRace(
+    (ready, gate) =>
+      c.as("hrAll", async (tx) => {
+        await setBrand(tx, { color: "#2f5bea", workplace: ["시차 출퇴근"], version: 0 });
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      c.as("hrAll", async (tx) => {
+        await mark(tx);
+        await setBrand(tx, { color: "#0f7b5f", workplace: [], version: 0 });
+      }),
+  );
+  assert.equal(dressing[0].status, "fulfilled");
+  assert.match(String((dressing[1] as PromiseRejectedResult).reason), /그사이/);
+  // 화면에서 본 회사 꾸미기가 옛것이면 게시하지 않고, 게시하면 그때의 일하는 환경을 고정한다.
+  await assert.rejects(
+    c.as("hrAll", (tx) => movePosting(tx, dressed, 1, "publish", 60, 0)),
+    /일하는 환경 설정이 바뀌었습니다/,
+  );
+  await c.as("hrAll", (tx) => movePosting(tx, dressed, 1, "publish", 60, 1));
+  const look = await c.as("exec", (tx) => viewPosting(tx, dressed));
+  assert.deepEqual([look.workplace, look.cover.preset], [["시차 출퇴근"], 2]);
+  assert.deepEqual(look.flow, ["서류", "면접", "최종", "최종 합격"]);
+
   // 5) 접수(2-3b): 접수와 공고 종료, 두 번 누른 확인이 겹쳐도 결과가 하나다.
   const keys = atsKeys({
     ATS_ACTIVE_KEY_VERSION: "v1",
@@ -142,7 +176,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
   await c.as("hrAll", (tx) => setCareer(tx, { slug, open: true, version: 1, confirmed: false }));
   const intake = new CareerIntake(db, { today: TODAY, sender: async () => "mocked", keys });
   const { id: open } = await c.as("hrAll", (tx) => createPosting(tx, input));
-  await c.as("hrAll", (tx) => movePosting(tx, open, 1, "publish", 60));
+  await c.as("hrAll", (tx) => movePosting(tx, open, 1, "publish", 60, 1));
   const entry = (n: number) => ({
     postingId: open,
     version: 2,
@@ -191,7 +225,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
 
   // 종료가 먼저 끝나면 기다리던 제출은 접수되지 않는다.
   const { id: ending } = await c.as("hrAll", (tx) => createPosting(tx, input));
-  await c.as("hrAll", (tx) => movePosting(tx, ending, 1, "publish", 60));
+  await c.as("hrAll", (tx) => movePosting(tx, ending, 1, "publish", 60, 1));
   const late = { ...entry(3), postingId: ending };
   await intake.apply(slug, "192.0.2.3", late);
   await c.as("hrAll", (tx) => movePosting(tx, ending, 2, "close"));
@@ -223,7 +257,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
   // 실제 제출과 종료를 함께 보내도 하나만 되고, 진 쪽은 알아볼 수 있는 안내를 받는다.
   for (let n = 5; n < 9; n++) {
     const { id: both } = await c.as("hrAll", (tx) => createPosting(tx, input));
-    await c.as("hrAll", (tx) => movePosting(tx, both, 1, "publish", 60));
+    await c.as("hrAll", (tx) => movePosting(tx, both, 1, "publish", 60, 1));
     const one = { ...entry(n), postingId: both };
     await intake.apply(slug, `192.0.2.${n}`, one);
     await c.as("hrAll", (tx) => movePosting(tx, both, 2, "close"));
@@ -238,7 +272,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
 
   // 제출이 먼저 끝나면 기다리던 종료는 막힌다.
   const { id: kept } = await c.as("hrAll", (tx) => createPosting(tx, input));
-  await c.as("hrAll", (tx) => movePosting(tx, kept, 1, "publish", 60));
+  await c.as("hrAll", (tx) => movePosting(tx, kept, 1, "publish", 60, 1));
   const early = { ...entry(4), postingId: kept };
   await intake.apply(slug, "192.0.2.4", early);
   await c.as("hrAll", (tx) => movePosting(tx, kept, 2, "close"));
@@ -269,7 +303,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
 
   // 7) 두 HR이 같은 지원자들을 서로 다른 순서로 함께 옮겨도 멈추지 않고 한쪽만 된다.
   const { id: busy } = await c.as("hrAll", (tx) => createPosting(tx, input));
-  await c.as("hrAll", (tx) => movePosting(tx, busy, 1, "publish", 60));
+  await c.as("hrAll", (tx) => movePosting(tx, busy, 1, "publish", 60, 1));
   for (let n = 20; n < 26; n++) {
     const one = { ...entry(n), postingId: busy };
     await intake.apply(slug, `192.0.2.${n}`, one);
@@ -305,7 +339,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
 
   // 8) 면접(2-3c-2): 배정·기준 변경·단계 이동·평가가 겹쳐도 규칙이 깨지지 않는다.
   const { id: talk } = await c.as("hrAll", (tx) => createPosting(tx, input));
-  await c.as("hrAll", (tx) => movePosting(tx, talk, 1, "publish", 60));
+  await c.as("hrAll", (tx) => movePosting(tx, talk, 1, "publish", 60, 1));
   const guests: string[] = [];
   for (let n = 30; n < 33; n++) {
     const one = { ...entry(n), postingId: talk };
@@ -456,7 +490,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
   assert.equal(stale.cause?.constraint ?? stale.constraint, "ats_evaluation_items_changed");
   // 평가가 먼저 끝나면 기다리던 항목 변경은 저장하지 않고 먼저 묻는다.
   const { id: solo } = await c.as("hrAll", (tx) => createPosting(tx, input));
-  await c.as("hrAll", (tx) => movePosting(tx, solo, 1, "publish", 60));
+  await c.as("hrAll", (tx) => movePosting(tx, solo, 1, "publish", 60, 1));
   const last = { ...entry(33), postingId: solo };
   await intake.apply(slug, "192.0.2.33", last);
   await submit(last);
@@ -636,7 +670,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
 
   // 2-3h-3 명단·교체·항목 변경이 겹쳐도 면접관이 사라지거나 옛 항목의 평가가 남지 않는다.
   const { id: duo } = await c.as("hrAll", (tx) => createPosting(tx, input));
-  await c.as("hrAll", (tx) => movePosting(tx, duo, 1, "publish", 60));
+  await c.as("hrAll", (tx) => movePosting(tx, duo, 1, "publish", 60, 1));
   const duoEntry = { ...entry(35), postingId: duo };
   await intake.apply(slug, "192.0.2.35", duoEntry);
   await submit(duoEntry);
@@ -794,6 +828,8 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
     sql`ats_career_slugs`,
     sql`ats_application_events`,
     sql`ats_posting_stages`,
+    sql`ats_brand`,
+    sql`ats_posting_looks`,
     sql`ats_interview_plans`,
     sql`ats_interview_assignments`,
     sql`ats_evaluations`,
@@ -813,6 +849,6 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
     );
   }
   console.log(
-    "채용 공고 실제 잠금 경합4종(게시·삭제·마감·보관 기간)·접수 경합4종(중복 저장·중복 제출과 확인·종료 선후)·지원자 단계 동시 이동·면접 경합11종(항목·단계 이동·단계 지우기 선후·되돌리기·중복 배정·평가 선후)·임시 저장 경합3종(제출 선후·배정 종료)·면접관 경합7종(명단과 이동·배정 끝내기와 빠지기·반대 순서 배정·함께 빠지기·쓰기와 교체·항목 바꾸기와 임시 저장·교체와 제출)·보관 역할 최소 권한 통과",
+    "채용 공고 실제 잠금 경합4종(게시·삭제·마감·보관 기간)·꾸미기 경합2종(대표 이미지·회사 공통)·접수 경합4종(중복 저장·중복 제출과 확인·종료 선후)·지원자 단계 동시 이동·면접 경합11종(항목·단계 이동·단계 지우기 선후·되돌리기·중복 배정·평가 선후)·임시 저장 경합3종(제출 선후·배정 종료)·면접관 경합7종(명단과 이동·배정 끝내기와 빠지기·반대 순서 배정·함께 빠지기·쓰기와 교체·항목 바꾸기와 임시 저장·교체와 제출)·보관 역할 최소 권한 통과",
   );
 }

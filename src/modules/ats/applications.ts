@@ -23,6 +23,7 @@ import {
   MAX_MAILS,
   NOTICE_VERSION,
 } from "./labels";
+import { type PictureKind, readBrand, readCover, readFlow, readPicture } from "./looks";
 import { atsApplicationFiles, atsApplicationPages, atsApplications, atsPostings } from "./schema";
 import { AtsError, clean, contentOf, invalid } from "./service";
 
@@ -123,6 +124,12 @@ function inTurn<T>(fn: () => Promise<T>) {
   const run = converting.then(fn);
   converting = run.catch(() => {});
   return run;
+}
+
+// 일하는 환경은 공고마다 게시할 때 고정한 것을 쓰므로 지금 설정값은 내보내지 않는다.
+async function publicBrand(tx: Tx) {
+  const { color, hasLogo, version } = await readBrand(tx);
+  return { color, hasLogo, version };
 }
 
 const phoneDigits = (value: string) => value.replace(/\D/g, "");
@@ -249,6 +256,7 @@ export class CareerIntake {
       id: row.id,
       version: row.version,
       content: contentOf(row),
+      workplace: row.workplace,
       retentionDays: row.retentionDays ?? 0,
     }));
   }
@@ -256,9 +264,11 @@ export class CareerIntake {
   page(slug: string) {
     return this.inside(slug, async (tx) => ({
       company: (await getTenant(tx)).name,
+      brand: await publicBrand(tx),
       postings: (await this.openPostings(tx)).map(({ id, content }) => ({
         id,
         title: content.title,
+        tagline: content.tagline,
         employmentType: content.employmentType,
         workLocation: content.workLocation,
         closesOn: content.closesOn,
@@ -270,7 +280,24 @@ export class CareerIntake {
     return this.inside(slug, async (tx) => {
       const [posting] = UUID_RE.test(id) ? await this.openPostings(tx, id) : [];
       if (!posting) throw closedPosting();
-      return { company: (await getTenant(tx)).name, posting };
+      return {
+        company: (await getTenant(tx)).name,
+        brand: await publicBrand(tx),
+        cover: await readCover(tx, posting.id),
+        flow: await readFlow(tx, posting.id),
+        posting,
+      };
+    });
+  }
+
+  // 로고와 대표 이미지. 채용 페이지나 공고가 보이는 동안에만 준다.
+  picture(slug: string, kind: PictureKind, id: string) {
+    return this.inside(slug, async (tx) => {
+      if (kind === "cover" && (!UUID_RE.test(id) || (await this.openPostings(tx, id)).length === 0))
+        throw closedPosting();
+      const image = await readPicture(tx, kind, id);
+      if (!image) throw closedPosting();
+      return image;
     });
   }
 

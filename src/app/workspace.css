@@ -1755,3 +1755,384 @@ html {
   margin: 4px 0 12px;
   accent-color: var(--accent);
 }
+
+/* 2-3h-4 채용 페이지와 공고 꾸미기. 미리 보기의 좁은 폭에서도 같게 보이도록 화면이 아니라 상자 폭을 기준으로 한다.
+ * --brand, --on-brand는 career-brand.tsx가 넣는다. 회사 색은 바탕으로만 쓰고 글자색으로 쓰지 않는다. */
+.career-page {
+  max-width: 1020px;
+  padding: 20px 16px 48px;
+}
+.career-view {
+  --brand: #1b1d22;
+  --on-brand: #ffffff;
+  container-type: inline-size;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  overflow-wrap: anywhere;
+}
+.career-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 60px;
+  padding: 12px 34px;
+}
+.career-head img {
+  max-width: 140px;
+  height: 32px;
+  object-fit: contain;
+}
+.career-head a {
+  margin-left: auto;
+  color: var(--muted);
+}
+.career-hero {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  min-height: 270px;
+  color: #ffffff;
+  background: var(--brand);
+}
+/* 기본 그림의 바탕은 서버가 바로 그리므로 글자색도 스크립트를 기다리지 않게 클래스로 정한다. */
+.ink-dark .career-hero {
+  color: #000000;
+}
+.career-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.career-hero-text {
+  position: relative;
+  width: 100%;
+  padding: 34px;
+}
+/* 어떤 사진 위에서도 흰 글자가 4.5:1을 넘도록 글자 뒤를 어둡게 한다. */
+.career-hero.photo .career-hero-text {
+  padding: 22px 34px;
+  color: #ffffff;
+  background: rgb(0 0 0 / 62%);
+}
+.career-hero-text p {
+  margin: 8px 0 0;
+  font-size: 16px;
+}
+.career-view .career-title {
+  margin: 0;
+  color: inherit;
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.03em;
+}
+.career-band {
+  padding: 34px;
+  color: var(--on-brand);
+  background: var(--brand);
+}
+.career-open {
+  padding: 26px 34px 34px;
+}
+.career-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0 16px;
+  margin: 0 34px;
+  border-bottom: 1px solid var(--line);
+}
+.career-facts > div {
+  padding: 22px 0;
+}
+.career-facts svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  margin-bottom: 6px;
+  color: var(--muted);
+}
+.career-facts dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+.career-facts dd {
+  margin: 2px 0 0;
+  font-weight: 700;
+}
+.career-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 250px;
+  gap: 34px;
+  align-items: start;
+  padding: 30px 34px 40px;
+}
+.career-main {
+  display: grid;
+  gap: 30px;
+  min-width: 0;
+}
+.career-main h2,
+.career-main h3 {
+  margin: 0 0 12px;
+  font-size: 19px;
+}
+.career-main p,
+.career-main ul {
+  margin: 0;
+}
+.career-lines {
+  display: grid;
+  gap: 8px;
+}
+.career-steps,
+.career-perks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.career-steps li {
+  padding: 13px 15px;
+  background: var(--surface-2);
+  border-radius: 10px;
+}
+.career-steps small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.career-steps + p {
+  margin-top: 12px;
+}
+.career-perks li {
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-weight: 600;
+}
+.career-apply {
+  position: sticky;
+  top: 16px;
+  display: grid;
+  gap: 10px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+.career-apply p {
+  margin: 0;
+}
+.career-go {
+  display: block;
+  padding: 12px 16px;
+  color: var(--on-brand);
+  background: var(--brand);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+}
+/* 링크 공통의 마우스 올림 색이 회사 색 위에 겹치지 않게 한다. */
+a.career-go:hover {
+  color: var(--on-brand);
+  text-decoration: underline;
+}
+.career-go:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+@container (max-width: 700px) {
+  .career-head,
+  .career-open {
+    padding-right: 20px;
+    padding-left: 20px;
+  }
+  .career-hero {
+    min-height: 220px;
+  }
+  .career-hero-text,
+  .career-hero.photo .career-hero-text,
+  .career-band {
+    padding: 20px;
+  }
+  .career-view .career-title {
+    font-size: 26px;
+  }
+  .career-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 0 20px;
+  }
+  .career-facts > div {
+    padding: 14px 0;
+  }
+  .career-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+    padding: 24px 20px 30px;
+  }
+  .career-apply {
+    position: static;
+    order: -1;
+  }
+}
+.career-frame.phone {
+  max-width: 390px;
+  margin: 0 auto;
+}
+.looks {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.looks-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.looks-bar h2 {
+  margin: 0;
+}
+.looks-bar fieldset {
+  display: inline-flex;
+  margin: 0;
+  border: 0;
+}
+.cover-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+}
+.cover-choices label {
+  position: relative;
+  display: block;
+  height: 58px;
+  overflow: hidden;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.cover-choices input {
+  position: absolute;
+  opacity: 0;
+}
+.cover-choices label:has(:checked) {
+  outline: 3px solid var(--fg);
+  outline-offset: 2px;
+}
+.cover-choices label:has(:focus-visible) {
+  outline: 3px dashed var(--fg);
+  outline-offset: 2px;
+}
+.posting-address {
+  display: grid;
+  grid-template-columns: minmax(0, 480px) auto;
+  gap: 4px 8px;
+  align-items: end;
+  justify-content: start;
+  margin: 0 0 16px;
+}
+.posting-address p {
+  grid-column: 1 / -1;
+  min-height: 1.5em;
+  margin: 0;
+}
+.brand-sample {
+  max-width: 560px;
+  margin: 16px 0;
+}
+.brand-sample .career-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 24px 34px;
+}
+.brand-sample .career-title {
+  font-size: 22px;
+}
+.brand-colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.brand-colors label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.brand-colors svg {
+  width: 28px;
+  height: 28px;
+}
+.brand-custom {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.brand-custom input[type="color"] {
+  width: 64px;
+  height: 40px;
+  padding: 3px;
+}
+.brand-logo {
+  margin-top: 20px;
+}
+@media (max-width: 900px) {
+  .looks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.looks .panel {
+  margin: 0;
+}
+.looks-tools > label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin-bottom: 16px;
+}
+.looks-tools input[type="file"],
+.brand-logo input[type="file"] {
+  width: 100%;
+  max-width: 720px;
+  min-width: 0;
+}
+.looks-bar button {
+  white-space: nowrap;
+}
+.cover-choices legend,
+.brand-colors legend {
+  margin-bottom: 8px;
+  padding: 0;
+}
+.brand-logo .button-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+.brand-logo .button-row form {
+  width: auto;
+  margin: 0;
+}
+/* 좁은 화면에서는 미리 보기가 이미 휴대폰 폭이다. */
+@media (max-width: 600px) {
+  .looks-bar fieldset {
+    display: none;
+  }
+}

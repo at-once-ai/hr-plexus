@@ -1,18 +1,22 @@
-import { atsAccess, listTemplates, retentionSetting } from "@/modules/ats";
+import { atsAccess, listTemplates, readBrand, retentionSetting } from "@/modules/ats";
 import { retentionText } from "@/modules/ats/client";
+import { getTenant } from "@/modules/core-hr";
 import { formatAt, loadShell } from "../../shell";
 import { CareerForm, RetentionForm } from "../forms";
+import { BrandForm } from "../looks-form";
 import { DeleteTemplateForm } from "../plan-form";
 import { loadAts } from "../view";
 
 export default async function AtsSettingsPage() {
   const result = await loadAts(async (tx) => ({
     ...(await retentionSetting(tx)),
+    brand: await readBrand(tx),
+    company: (await getTenant(tx)).name,
     // 서식은 HR 담당자에게만 보인다.
     templates: (await atsAccess(tx)).canWrite ? await listTemplates(tx) : null,
   }));
   if (!result.ok) return <p className="alert">{result.message}</p>;
-  const { days, version, canEdit, career, templates } = result.value;
+  const { days, version, canEdit, career, templates, brand, company } = result.value;
   const { timezone } = await loadShell();
   return (
     <>
@@ -41,6 +45,24 @@ export default async function AtsSettingsPage() {
           <p className="field-help">이 환경에서는 아직 채용 페이지를 열 수 없습니다.</p>
         ) : canEdit ? (
           <CareerForm key={version} slug={career.slug} open={career.open} version={version} />
+        ) : (
+          <p className="field-help">전사 범위 HR 담당자만 바꿀 수 있습니다.</p>
+        )}
+      </section>
+      <section className="panel" aria-labelledby="brand-heading">
+        <h2 id="brand-heading">회사 꾸미기</h2>
+        <p className="muted">
+          로고, 회사 색, 일하는 환경을 한 번 정하면 모든 공고에 함께 쓰입니다. 대표 이미지는 공고의
+          "공고 꾸미기"에서 정합니다.
+        </p>
+        {canEdit ? (
+          <BrandForm
+            company={company}
+            color={brand.color}
+            workplace={brand.workplace}
+            logo={brand.hasLogo ? `/api/ats/picture?kind=logo&v=${brand.version}` : null}
+            version={brand.version}
+          />
         ) : (
           <p className="field-help">전사 범위 HR 담당자만 바꿀 수 있습니다.</p>
         )}

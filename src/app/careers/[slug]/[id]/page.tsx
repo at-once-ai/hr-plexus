@@ -1,6 +1,6 @@
-import Link from "next/link";
-import { PostingBody } from "../../../posting-body";
+import { CareerView } from "../../../career-view";
 import { careerMetadata, loadCareer } from "../load";
+import { coverUrl, logoUrl } from "../pictures";
 import { ApplyForm } from "./apply-form";
 
 export const dynamic = "force-dynamic";
@@ -12,22 +12,23 @@ export default async function CareerPostingPage({
   params: Promise<{ slug: string; id: string }>;
 }) {
   const { slug, id } = await params;
-  const { company, posting } = await loadCareer((intake) => intake.posting(slug, id));
+  const { company, brand, cover, flow, posting } = await loadCareer((intake) =>
+    intake.posting(slug, id),
+  );
   return (
-    <main className="page sign-page">
-      <p>
-        <Link href={`/careers/${slug}`}>← {company} 채용 공고</Link>
-      </p>
-      <h1>{posting.content.title}</h1>
+    <main className="page career-page">
       <p className="alert warning">시험용 채용 페이지입니다. 실제 개인정보를 입력하지 마세요.</p>
-      <p>
-        <a className="btn" href="#apply">
-          지원서 쓰기
-        </a>
-      </p>
-      <section className="panel" aria-label="공고 내용">
-        <PostingBody content={posting.content} retentionDays={posting.retentionDays} />
-      </section>
+      <CareerView
+        company={company}
+        color={brand.color}
+        logo={logoUrl(slug, brand)}
+        cover={{ preset: cover.preset, src: coverUrl(slug, posting.id, cover) }}
+        content={posting.content}
+        workplace={posting.workplace}
+        flow={flow}
+        retentionDays={posting.retentionDays}
+        links={{ list: `/careers/${slug}`, apply: "#apply" }}
+      />
       <ApplyForm
         slug={slug}
         company={company}

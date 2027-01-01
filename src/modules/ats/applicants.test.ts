@@ -37,6 +37,7 @@ const content = (orgId: string) => ({
   orgId,
   jobCodeId: null,
   title: "영업 담당자",
+  tagline: "",
   employmentType: "regular" as const,
   headcount: 2,
   workLocation: "서울",

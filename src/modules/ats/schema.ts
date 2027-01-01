@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  customType,
   date,
   integer,
   jsonb,
@@ -25,6 +26,10 @@ import type {
 
 // 2-3a 채용 공고(PRD 5.2). 권한·상태 순서·이력은 0062 마이그레이션의 RLS와 트리거가 지킨다.
 const at = (name: string) => timestamp(name, { withTimezone: true });
+const bytea = customType<{ data: Buffer; driverData: Uint8Array }>({
+  dataType: () => "bytea",
+  fromDriver: (value) => Buffer.from(value),
+});
 const lines = (name: string) => text(name).array().notNull().default(sql`ARRAY[]::text[]`);
 
 export const atsSettings = pgTable("ats_settings", {
@@ -45,6 +50,7 @@ export const atsPostings = pgTable("ats_postings", {
   headcountPlanId: uuid("headcount_plan_id"),
   status: text("status").$type<PostingStatus>().notNull().default("draft"),
   title: text("title").notNull(),
+  tagline: text("tagline").notNull().default(""),
   employmentType: text("employment_type").$type<EmploymentType>().notNull(),
   headcount: integer("headcount").notNull(),
   workLocation: text("work_location").notNull().default(""),
@@ -55,6 +61,8 @@ export const atsPostings = pgTable("ats_postings", {
   conditions: text("conditions").notNull().default(""),
   process: text("process").notNull().default(""),
   closesOn: date("closes_on"),
+  // 게시할 때 DB(0069)가 회사의 "일하는 환경"을 옮겨 고정한다.
+  workplace: lines("workplace"),
   form: jsonb("form").$type<ApplicationForm>().notNull(),
   changeReason: text("change_reason"),
   retentionDays: integer("retention_days"),
@@ -81,6 +89,31 @@ export const atsPostingRevisions = pgTable(
     createdAt: at("created_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.tenantId, t.postingId, t.version] })],
+);
+
+// 2-3h-4 회사 공통 꾸미기와 공고의 대표 이미지. 그림은 서버가 새로 저장한 것만 둔다.
+export const atsBrand = pgTable("ats_brand", {
+  tenantId: tenantId().primaryKey(),
+  color: text("color").notNull().default("#1b1d22"),
+  workplace: lines("workplace"),
+  logo: bytea("logo"),
+  version: integer("version").notNull().default(1),
+  updatedBy: uuid("updated_by"),
+  updatedAt: at("updated_at").notNull().defaultNow(),
+});
+
+export const atsPostingLooks = pgTable(
+  "ats_posting_looks",
+  {
+    tenantId: tenantId(),
+    postingId: uuid("posting_id").notNull(),
+    preset: integer("preset").notNull().default(1),
+    image: bytea("image"),
+    version: integer("version").notNull().default(1),
+    updatedBy: uuid("updated_by"),
+    updatedAt: at("updated_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.postingId] })],
 );
 
 // 2-3h-2 접수와 합격 사이의 전형 단계. 공고를 만들면 DB(0067)가 기본 단계를 넣는다.

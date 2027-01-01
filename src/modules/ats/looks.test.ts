@@ -1,0 +1,422 @@
+import { randomBytes } from "node:crypto";
+import { sql } from "drizzle-orm";
+import sharp from "sharp";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { withContext } from "@/modules/auth";
+import type { Tx } from "@/modules/core-hr";
+import { startSubscription } from "@/modules/subscription";
+import { setupAuthCompany, TODAY } from "@/test/auth-fixture";
+import { createTestDb } from "@/test/db";
+import {
+  CareerIntake,
+  createPosting,
+  movePosting,
+  normalizePicture,
+  type PostingInput,
+  readBrand,
+  retentionSetting,
+  setBrand,
+  setCareer,
+  setCover,
+  setLogo,
+  setStages,
+  stageEditor,
+  updatePosting,
+  viewPicture,
+  viewPosting,
+} from ".";
+import { BRAND_COLORS, DEFAULT_FORM, onBrand } from "./labels";
+
+let t: Awaited<ReturnType<typeof createTestDb>>;
+let c: Awaited<ReturnType<typeof setupAuthCompany>>;
+let other: Awaited<ReturnType<typeof setupAuthCompany>>;
+let photo: Buffer;
+let logo: Buffer;
+
+const undo = new Error("되돌림");
+async function trial(user: Parameters<typeof c.as>[0], fn: (tx: Tx) => Promise<void>) {
+  await expect(
+    c.as(user, async (tx) => {
+      await fn(tx);
+      throw undo;
+    }),
+  ).rejects.toBe(undo);
+}
+const as = (tx: Tx, user: keyof typeof c.users) =>
+  tx.execute(sql`select set_config('app.user_id', ${c.users[user]}, true)`);
+async function sqlState(tx: Tx, statement: ReturnType<typeof sql>) {
+  try {
+    const done = await tx.transaction((sp) => sp.execute(statement));
+    return `성공 ${(done as { affectedRows?: number }).affectedRows ?? 0}`;
+  } catch (error) {
+    const e = error as { code?: string; cause?: { code?: string } };
+    return e.cause?.code ?? e.code;
+  }
+}
+const input = (over: Partial<PostingInput> = {}): PostingInput => ({
+  orgId: c.orgs.team1,
+  jobCodeId: null,
+  title: "영업 담당자",
+  tagline: "고객의 문제를 먼저 듣습니다",
+  employmentType: "regular",
+  headcount: 1,
+  workLocation: "서울",
+  summary: "소개",
+  responsibilities: ["상담"],
+  requirements: [],
+  preferred: [],
+  conditions: "연봉 4,000만원",
+  process: "",
+  closesOn: null,
+  form: DEFAULT_FORM,
+  ...over,
+});
+const draft = async (tx: Tx, over: Partial<PostingInput> = {}) =>
+  (await createPosting(tx, input(over))).id;
+const publish = async (tx: Tx, id: string) =>
+  movePosting(
+    tx,
+    id,
+    1,
+    "publish",
+    (await retentionSetting(tx)).days,
+    (await readBrand(tx)).version,
+  );
+const solid = (width: number, height: number) =>
+  sharp({ create: { width, height, channels: 3, background: "#336699" } });
+
+beforeAll(async () => {
+  vi.stubEnv("ATS_ACTIVE_KEY_VERSION", "v1");
+  vi.stubEnv("ATS_ENCRYPTION_KEYS", JSON.stringify({ v1: randomBytes(32).toString("base64") }));
+  vi.stubEnv("ATS_LOOKUP_KEY", randomBytes(32).toString("base64"));
+  t = await createTestDb();
+  c = await setupAuthCompany(t.db);
+  other = await setupAuthCompany(t.db);
+  for (const company of [c, other]) {
+    await withContext(
+      t.db,
+      company.tenantId,
+      { kind: "system" },
+      (tx) => startSubscription(tx, { module: "ats", startDate: TODAY, basis: "꾸미기 시험" }),
+      { today: TODAY },
+    );
+  }
+  photo = await normalizePicture("cover", await solid(800, 400).jpeg().toBuffer());
+  logo = await normalizePicture("logo", await solid(100, 50).png().toBuffer());
+});
+afterAll(async () => {
+  vi.unstubAllEnvs();
+  await t?.client.close();
+});
+
+describe("그림", () => {
+  it("위치 정보를 지우고 방향을 바로잡아 새로 저장한다", async () => {
+    const source = await solid(3000, 1000)
+      .withExif({
+        IFD0: { Make: "SECRET-CAM" },
+        IFD3: { GPSLatitudeRef: "N", GPSLatitude: "37/1 30/1 0/1" },
+      })
+      .withMetadata({ orientation: 6 })
+      .jpeg()
+      .toBuffer();
+    expect((await sharp(source).metadata()).exif).toBeDefined();
+    const saved = await normalizePicture("cover", source);
+    const meta = await sharp(saved).metadata();
+    expect([meta.format, meta.exif, meta.xmp, meta.iptc, meta.orientation]).toEqual([
+      "jpeg",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    // 옆으로 누운 사진이라 세워서 줄인다.
+    expect([meta.width, meta.height]).toEqual([360, 1080]);
+  });
+
+  it("로고는 투명한 배경을 남기고 줄인다", async () => {
+    const source = await sharp({
+      create: { width: 900, height: 300, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+    })
+      .png()
+      .toBuffer();
+    const meta = await sharp(await normalizePicture("logo", source)).metadata();
+    expect([meta.format, meta.width, meta.hasAlpha]).toEqual(["png", 400, true]);
+  });
+
+  it("색이 복잡한 로고는 더 작게 줄여 저장한다", async () => {
+    const noise = await sharp(randomBytes(800 * 800 * 3), {
+      raw: { width: 800, height: 800, channels: 3 },
+    })
+      .png()
+      .toBuffer();
+    const saved = await normalizePicture("logo", noise);
+    expect((await sharp(saved).metadata()).width).toBeLessThanOrEqual(400);
+    expect(saved.length).toBeLessThanOrEqual(512 * 1024);
+  });
+
+  it("JPG·PNG가 아니거나 깨졌거나 너무 큰 파일은 받지 않는다", async () => {
+    const jpeg = await solid(600, 600).jpeg().toBuffer();
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>');
+    for (const bad of [
+      svg,
+      Buffer.from("<html>"),
+      await solid(10, 10).webp().toBuffer(),
+      await solid(10, 10).gif().toBuffer(),
+      jpeg.subarray(0, jpeg.length / 2),
+      await solid(8000, 6000).png().toBuffer(),
+    ]) {
+      await expect(normalizePicture("cover", bad)).rejects.toThrow("사진을 읽을 수 없습니다");
+    }
+    await expect(normalizePicture("cover", new Uint8Array(5 * 1024 * 1024 + 1))).rejects.toThrow(
+      "5MB까지",
+    );
+  });
+});
+
+describe("회사 공통", () => {
+  it("전사 HR만 바꾸고 지정 범위 HR과 경영진은 읽기만 한다", async () => {
+    await trial("hrAll", async (tx) => {
+      await setBrand(tx, {
+        color: "#2F5BEA",
+        workplace: ["시차 출퇴근", " ", "건강검진"],
+        version: 0,
+      });
+      await setLogo(tx, 1, logo);
+      expect(await readBrand(tx)).toEqual({
+        color: "#2f5bea",
+        workplace: ["시차 출퇴근", "건강검진"],
+        hasLogo: true,
+        version: 2,
+      });
+      await as(tx, "exec");
+      expect((await readBrand(tx)).version).toBe(2);
+      expect(await viewPicture(tx, "logo", "")).toEqual(logo);
+      expect(
+        await sqlState(tx, sql`update ats_brand set color = '#000000', version = version + 1`),
+      ).toBe("성공 0");
+    });
+    for (const user of ["hrSales", "exec", "lead1", "m2", "admin"] as const) {
+      await expect(
+        c.as(user, (tx) => setBrand(tx, { color: "#2f5bea", workplace: [], version: 0 })),
+      ).rejects.toThrow();
+    }
+  });
+
+  it("잘못된 색, 긴 목록, 오래된 화면, 바뀐 것이 없는 저장을 거부한다", async () => {
+    await trial("hrAll", async (tx) => {
+      const save = (over: object) =>
+        setBrand(tx, { color: "#2f5bea", workplace: [], version: 0, ...over });
+      for (const color of ["red", "#fff", "#12345g", "#2f5bea;}", "url(x)"]) {
+        await expect(save({ color })).rejects.toThrow("회사 색은");
+      }
+      await expect(save({ workplace: Array(9).fill("가") })).rejects.toThrow("8줄까지");
+      await expect(save({ workplace: ["가".repeat(41)] })).rejects.toThrow("40자까지");
+      await save({});
+      await expect(save({ color: "#000000" })).rejects.toThrow("그사이");
+      await expect(save({ version: 1 })).rejects.toThrow("바뀐 내용이 없습니다");
+      await expect(setLogo(tx, 1, null)).rejects.toThrow("지울 로고가 없습니다");
+    });
+  });
+
+  it("어떤 회사 색에서도 글자 대비가 4.5:1을 넘는다", () => {
+    const lum = (hex: string) =>
+      [1, 3, 5]
+        .map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255)
+        .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+        .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (a: string, b: string) => {
+      const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+      return (x + 0.05) / (y + 0.05);
+    };
+    const steps = ["00", "33", "66", "77", "88", "99", "cc", "ff"];
+    for (const r of steps)
+      for (const g of steps)
+        for (const b of steps) {
+          const color = `#${r}${g}${b}`;
+          expect(ratio(color, onBrand(color)), color).toBeGreaterThanOrEqual(4.5);
+        }
+    for (const color of Object.keys(BRAND_COLORS)) expect(onBrand(color), color).toBe("#ffffff");
+  });
+});
+
+describe("공고", () => {
+  it("일하는 환경은 게시할 때의 내용으로 고정한다", async () => {
+    await trial("hrAll", async (tx) => {
+      const old = await draft(tx);
+      await publish(tx, old);
+      await setBrand(tx, { color: "#2f5bea", workplace: ["시차 출퇴근"], version: 0 });
+      const id = await draft(tx);
+      expect((await viewPosting(tx, id)).workplace).toEqual(["시차 출퇴근"]);
+      await expect(
+        tx.transaction((sp) => movePosting(sp, id, 1, "publish", 90, 0)),
+      ).rejects.toThrow("일하는 환경 설정이 바뀌었습니다");
+      await setBrand(tx, { color: "#2f5bea", workplace: ["젊은 남성 환영"], version: 1 });
+      expect((await viewPosting(tx, id)).wording.length).toBeGreaterThan(0);
+      await setBrand(tx, { color: "#2f5bea", workplace: ["시차 출퇴근"], version: 2 });
+      await publish(tx, id);
+      await setBrand(tx, { color: "#0f7b5f", workplace: ["건강검진"], version: 3 });
+      const after = await viewPosting(tx, id);
+      expect([after.workplace, after.brand.color]).toEqual([["시차 출퇴근"], "#0f7b5f"]);
+      expect((await viewPosting(tx, old)).workplace).toEqual([]);
+      expect(
+        await sqlState(tx, sql`update ats_postings set workplace = '{}' where id = ${id}`),
+      ).toBe("42501");
+      const kept = await tx.execute<{ w: string[] }>(
+        sql`select content -> 'workplace' as w from ats_posting_revisions where posting_id = ${id}`,
+      );
+      expect(kept.rows[0].w).toEqual(["시차 출퇴근"]);
+    });
+  });
+
+  it("한 줄 소개는 이유가 있어야 고치고 이력에 남는다. 대표 이미지는 이유 없이 바뀐다", async () => {
+    await trial("hrAll", async (tx) => {
+      const id = await draft(tx);
+      await publish(tx, id);
+      const next = input({ tagline: "새 소개" });
+      await expect(updatePosting(tx, id, 2, next)).rejects.toThrow("바꾼 이유");
+      await expect(
+        updatePosting(tx, id, 2, input({ tagline: "가".repeat(101), reason: "x" } as object)),
+      ).rejects.toThrow("100자까지");
+      await updatePosting(tx, id, 2, { ...next, reason: "문구 정리", fairChange: true });
+      await setCover(tx, id, 0, { preset: 2 });
+      await setCover(tx, id, 1, { image: photo });
+      const view = await viewPosting(tx, id);
+      expect(view.version).toBe(3);
+      expect(view.cover).toEqual({ preset: 2, hasImage: true, version: 2 });
+      expect(view.history[0].changes).toEqual([
+        { label: "한 줄 소개", before: "고객의 문제를 먼저 듣습니다", after: "새 소개" },
+      ]);
+      expect(await viewPicture(tx, "cover", id)).toEqual(photo);
+      await expect(setCover(tx, id, 1, { preset: 1 })).rejects.toThrow("그사이");
+      await expect(setCover(tx, id, 2, { preset: 4 })).rejects.toThrow("다시 선택");
+      await setCover(tx, id, 2, { preset: 2 });
+      expect(await viewPicture(tx, "cover", id)).toBeNull();
+      await movePosting(tx, id, 3, "close");
+      await expect(setCover(tx, id, 3, { preset: 1 })).rejects.toThrow("꾸밀 수 없습니다");
+      expect(
+        await sqlState(
+          tx,
+          sql`update ats_posting_looks set preset = 1, version = 4 where posting_id = ${id}`,
+        ),
+      ).toBe("23514");
+    });
+  });
+
+  it("한 줄 소개가 생기기 전의 이력은 바뀐 것으로 보이지 않는다", async () => {
+    let id = "";
+    await c.as("hrAll", async (tx) => {
+      id = await draft(tx, { tagline: "" });
+      await publish(tx, id);
+    });
+    await t.db.execute(
+      sql`update ats_posting_revisions set content = content - 'tagline' where posting_id = ${id}`,
+    );
+    await trial("hrAll", async (tx) => {
+      await updatePosting(tx, id, 2, {
+        ...input({ tagline: "", title: "새 제목" }),
+        reason: "제목",
+        fairChange: true,
+      });
+      const { history } = await viewPosting(tx, id);
+      expect(history[0].changes.map((x) => x.label)).toEqual(["공고 제목"]);
+    });
+  });
+
+  it("공고를 고칠 수 없는 사람과 다른 회사는 대표 이미지를 바꾸지 못한다", async () => {
+    const id = await c.as("hrAll", (tx) => draft(tx));
+    await c.as("hrAll", (tx) => setCover(tx, id, 0, { image: photo }));
+    await expect(c.as("exec", (tx) => setCover(tx, id, 1, { preset: 1 }))).rejects.toThrow();
+    await expect(c.as("m2", (tx) => viewPicture(tx, "cover", id))).rejects.toThrow();
+    await trial("exec", async (tx) => {
+      expect(await viewPicture(tx, "cover", id)).toEqual(photo);
+      expect(
+        await sqlState(
+          tx,
+          sql`update ats_posting_looks set preset = 3, version = 2 where posting_id = ${id}`,
+        ),
+      ).toBe("성공 0");
+    });
+    await expect(other.as("hrAll", (tx) => setCover(tx, id, 0, { preset: 1 }))).rejects.toThrow(
+      "찾을 수 없습니다",
+    );
+    expect(await other.as("hrAll", (tx) => viewPicture(tx, "cover", id))).toBeNull();
+    const flow = await other.as("hrAll", (tx) =>
+      tx.execute<{ f: string[] }>(sql`select app_ats_posting_flow(${id}::uuid) as f`),
+    );
+    expect(flow.rows[0].f).toEqual([]);
+  });
+
+  it("DB는 서버가 저장한 형식이 아닌 그림을 받지 않는다", async () => {
+    await trial("hrAll", async (tx) => {
+      const id = await draft(tx);
+      const html = Buffer.from("<html>");
+      expect(
+        await sqlState(
+          tx,
+          sql`insert into ats_posting_looks (posting_id, image) values (${id}, ${html})`,
+        ),
+      ).toBe("23514");
+      expect(await sqlState(tx, sql`insert into ats_brand (logo) values (${html})`)).toBe("23514");
+    });
+  });
+});
+
+describe("채용 페이지", () => {
+  it("게시한 공고의 그림과 전형 절차만 밖에서 보인다", async () => {
+    const intake = new CareerIntake(t.db, { today: TODAY });
+    const ids = await c.as("hrAll", async (tx) => {
+      const hidden = await draft(tx);
+      const shown = await draft(tx);
+      for (const id of [hidden, shown]) await setCover(tx, id, 0, { image: photo });
+      await publish(tx, shown);
+      await setLogo(tx, 0, logo);
+      await setCareer(tx, {
+        slug: "looks-co",
+        open: true,
+        version: (await retentionSetting(tx)).version,
+        confirmed: true,
+      });
+      return { hidden, shown };
+    });
+    const page = await intake.posting("looks-co", ids.shown);
+    expect(page.flow).toEqual(["서류", "면접", "최종", "최종 합격"]);
+    expect(page.brand).toEqual({ color: "#1b1d22", hasLogo: true, version: 1 });
+    expect(Object.keys(page.posting).sort()).toEqual(
+      ["content", "id", "retentionDays", "version", "workplace"].sort(),
+    );
+    expect(await intake.picture("looks-co", "cover", ids.shown)).toEqual(photo);
+    expect(await intake.picture("looks-co", "logo", "")).toEqual(logo);
+    for (const id of [ids.hidden, "없음", ""]) {
+      await expect(intake.picture("looks-co", "cover", id)).rejects.toThrow("없는 공고");
+    }
+
+    await c.as("hrAll", async (tx) => {
+      const editor = await stageEditor(tx, ids.shown);
+      await setStages(tx, ids.shown, editor.version, [
+        ...editor.stages.slice(0, 1).map((s) => ({ ...s, name: "서류 검토" })),
+        { id: "", name: "1차 실무면접", kind: "interview" },
+        { id: "", name: "최종 합격", kind: "other" },
+      ]);
+    });
+    expect((await intake.posting("looks-co", ids.shown)).flow).toEqual([
+      "서류 검토",
+      "1차 실무면접",
+      "최종 합격",
+    ]);
+    expect((await c.as("exec", (tx) => viewPosting(tx, ids.shown))).flow).toHaveLength(3);
+
+    await c.as("hrAll", async (tx) =>
+      setCareer(tx, {
+        slug: "looks-co",
+        open: false,
+        version: (await retentionSetting(tx)).version,
+        confirmed: true,
+      }),
+    );
+    for (const kind of ["cover", "logo"] as const) {
+      await expect(intake.picture("looks-co", kind, ids.shown)).rejects.toThrow(
+        "채용 페이지를 찾을 수 없습니다",
+      );
+    }
+  });
+});

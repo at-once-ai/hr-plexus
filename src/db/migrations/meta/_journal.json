@@ -484,6 +484,13 @@
       "when": 1799002200000,
       "tag": "0068_ats_interviewers",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1799003300000,
+      "tag": "0069_ats_looks",
+      "breakpoints": true
     }
   ]
 }

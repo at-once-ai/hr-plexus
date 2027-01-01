@@ -7,7 +7,7 @@ import { atsApplyMode } from "@/config/env";
 import type { Tx } from "@/db/client";
 import { hasOption, isCalendarDate } from "@/lib/input";
 import { AccessDeniedError, recordAudit } from "@/modules/auth";
-import { loadOrgNames, orgChartOrder } from "@/modules/core-hr";
+import { getTenant, loadOrgNames, orgChartOrder } from "@/modules/core-hr";
 import { codes } from "@/modules/core-hr/schema";
 import { headcountVacancies, listJobProfiles } from "@/modules/hris";
 import { isSubscribed, requireSubscribed } from "@/modules/subscription";
@@ -27,7 +27,9 @@ import {
   type PostingContent,
   RETENTION,
   stageFlow,
+  TAGLINE_MAX,
 } from "./labels";
+import { readBrand, readCover, readFlow } from "./looks";
 import {
   atsApplications,
   atsPostingRevisions,
@@ -170,6 +172,7 @@ function checkContent(input: PostingContent): PostingContent {
   }
   return {
     title,
+    tagline: clean(input.tagline, "한 줄 소개", TAGLINE_MAX),
     employmentType: input.employmentType,
     headcount: input.headcount,
     workLocation: clean(input.workLocation, "근무지", 200),
@@ -178,7 +181,7 @@ function checkContent(input: PostingContent): PostingContent {
     requirements: cleanLines(input.requirements, "자격요건"),
     preferred: cleanLines(input.preferred, "우대사항"),
     conditions: clean(input.conditions, "근로조건", 2000, true),
-    process: clean(input.process, "전형 절차", 1000, true),
+    process: clean(input.process, "전형 안내", 1000, true),
     closesOn,
     form: checkForm(input.form),
   };
@@ -210,9 +213,10 @@ const changedKeys = (a: PostingContent, b: PostingContent) =>
       : JSON.stringify(a[key]) !== JSON.stringify(b[key]),
   );
 
-export const postingWording = (content: PostingContent) =>
+export const postingWording = (content: PostingContent, workplace: string[] = []) =>
   checkWording([
     content.title,
+    content.tagline,
     content.workLocation,
     content.summary,
     ...content.responsibilities,
@@ -221,6 +225,7 @@ export const postingWording = (content: PostingContent) =>
     content.conditions,
     content.process,
     ...content.form.questions.map((q) => q.label),
+    ...workplace,
   ]);
 
 // ---- 공고 쓰기 ----
@@ -363,13 +368,14 @@ const hasApplicants = () =>
     "접수한 지원자가 있어 종료할 수 없습니다. 결과를 알리는 기능이 만들어진 뒤 모두에게 알리고 종료합니다.",
   );
 
-// 게시할 때는 화면에서 확인한 보관 기간(seenDays)을 함께 받는다. 게시하면 그 기간이 고정된다.
+// 게시할 때는 화면에서 확인한 보관 기간과 회사 꾸미기의 버전을 함께 받는다. 게시하면 기간과 일하는 환경이 고정된다.
 export async function movePosting(
   tx: Tx,
   id: string,
   version: number,
   step: PostingStep,
   seenDays?: number,
+  seenBrand = 0,
 ) {
   const action = `ats.posting.${step}`;
   const { row, today } = await openPosting(tx, id, version, action);
@@ -392,6 +398,12 @@ export async function movePosting(
     throw new AtsError(
       "CONFLICT",
       `그사이 보관 기간 설정이 ${retentionDays}일로 바뀌었습니다. 새로 고쳐 확인한 뒤 게시해 주세요.`,
+    );
+  }
+  if (step === "publish" && (await readBrand(tx)).version !== seenBrand) {
+    throw new AtsError(
+      "CONFLICT",
+      "그사이 로고, 회사 색, 일하는 환경 설정이 바뀌었습니다. 새로 고쳐 확인한 뒤 게시해 주세요.",
     );
   }
   await recordAudit(tx, {
@@ -583,6 +595,7 @@ export async function newPosting(tx: Tx, from: { planId?: string; jobCodeId?: st
       : undefined;
   const content: PostingContent = {
     title: options.jobs.find((j) => j.id === jobCodeId)?.name ?? "",
+    tagline: "",
     employmentType: "regular",
     headcount: Math.min(plan?.vacancyCount ?? 1, 1000),
     workLocation: "",
@@ -618,8 +631,10 @@ export async function viewPosting(tx: Tx, id: string) {
     .from(atsPostingRevisions)
     .where(eq(atsPostingRevisions.postingId, id))
     .orderBy(asc(atsPostingRevisions.version));
+  // 한 줄 소개가 생기기 전의 이력에는 그 값이 없다.
+  const contents = revisions.map((r) => ({ ...r.content, tagline: r.content.tagline ?? "" }));
   const history = revisions.map((r, i) => {
-    const before = revisions[i - 1]?.content;
+    const before = contents[i - 1];
     return {
       version: r.version,
       kind: r.kind,
@@ -627,15 +642,16 @@ export async function viewPosting(tx: Tx, id: string) {
       at: r.createdAt,
       changes:
         r.kind === "edit" && before
-          ? changedKeys(before, r.content).map((key) => ({
+          ? changedKeys(before, contents[i]).map((key) => ({
               label: CONTENT_LABELS[key],
               before: contentText(before, key),
-              after: contentText(r.content, key),
+              after: contentText(contents[i], key),
             }))
           : [],
     };
   });
   const canWrite = access.writes(row.orgId);
+  const { workplace, ...brand } = await readBrand(tx);
   return {
     id: row.id,
     status: row.status,
@@ -650,8 +666,14 @@ export async function viewPosting(tx: Tx, id: string) {
     overdue: row.status === "published" && row.closesOn !== null && row.closesOn < access.today,
     ...(await applicantCounts(tx))(id),
     career: await readCareer(tx),
+    company: (await getTenant(tx)).name,
+    brand,
+    cover: await readCover(tx, id),
+    flow: await readFlow(tx, id),
+    // 게시 전에는 지금 설정값을 미리 보여 준다.
+    workplace: row.status === "draft" ? workplace : row.workplace,
     missing: missingForPublish(content),
-    wording: postingWording(content),
+    wording: postingWording(content, row.status === "draft" ? workplace : row.workplace),
     history: history.reverse(),
     canWrite,
     options: canWrite && row.status === "draft" ? await editorOptions(tx, access) : null,

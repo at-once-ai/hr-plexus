@@ -20,8 +20,11 @@ import {
   type PostingInput,
   type Staff,
   saveTemplate,
+  setBrand,
   setCareer,
+  setCover,
   setInterviewPlan,
+  setLogo,
   setPostingInterviewers,
   setRetention,
   setStages,
@@ -65,6 +68,7 @@ function posting(data: FormData): PostingInput {
     orgId: trimmed(data, "orgId"),
     jobCodeId: trimmed(data, "jobCodeId") || null,
     title: text(data, "title"),
+    tagline: text(data, "tagline"),
     // 허용된 값인지는 서비스가 확인한다.
     employmentType: trimmed(data, "employmentType") as PostingInput["employmentType"],
     headcount: whole(trimmed(data, "headcount")),
@@ -130,6 +134,7 @@ export async function movePostingAction(_prev: AtsState, data: FormData): Promis
       whole(trimmed(data, "version")),
       step,
       whole(trimmed(data, "retentionDays")),
+      whole(trimmed(data, "brandVersion")),
     ),
   );
   if (result.error !== undefined) return { error: result.error };
@@ -381,4 +386,31 @@ export async function endAssignmentAction(_prev: AtsState, data: FormData): Prom
   if (result.error !== undefined) return { error: result.error };
   revalidatePath("/ats", "layout");
   return { message: "배정을 끝냈습니다. 이 면접관은 더 이상 지원서를 볼 수 없습니다." };
+}
+
+export async function coverAction(id: string, version: number, preset: number): Promise<AtsState> {
+  const result = await run((tx) => setCover(tx, String(id), Number(version), { preset }));
+  if (result.error !== undefined) return { error: result.error };
+  revalidatePath("/ats", "layout");
+  return {};
+}
+
+export async function brandAction(_prev: AtsState, data: FormData): Promise<AtsState> {
+  const result = await run((tx) =>
+    setBrand(tx, {
+      color: text(data, "color"),
+      workplace: lines(data, "workplace"),
+      version: whole(trimmed(data, "version")),
+    }),
+  );
+  if (result.error !== undefined) return { error: result.error };
+  revalidatePath("/ats", "layout");
+  return { message: "저장했습니다. 색은 모든 공고에 바로 보입니다." };
+}
+
+export async function removeLogoAction(_prev: AtsState, data: FormData): Promise<AtsState> {
+  const result = await run((tx) => setLogo(tx, whole(trimmed(data, "version")), null));
+  if (result.error !== undefined) return { error: result.error };
+  revalidatePath("/ats", "layout");
+  return { message: "로고를 지웠습니다." };
 }

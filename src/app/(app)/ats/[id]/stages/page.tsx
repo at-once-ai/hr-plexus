@@ -18,12 +18,13 @@ export default async function StagesPage({ params }: { params: Promise<{ id: str
       <section className="panel" aria-labelledby="stages-heading">
         <h2 id="stages-heading">전형 단계</h2>
         <p className="muted">
-          이 공고에만 적용됩니다. 지원자 보드의 칸이 여기서 정한 순서대로 놓입니다.
+          이 공고에만 적용됩니다. 지원자 보드의 칸이 여기서 정한 순서대로 놓이고, 채용 페이지의 전형
+          절차에도 단계 이름이 그대로 보입니다.
         </p>
         {head.status === "published" || head.status === "closed" ? (
           <p className="alert warning">
             이미 게시한 공고입니다. 전형을 바꾸면 지원자에게 알려야 합니다. 앱에서 알리는 기능은
-            아직 없으니 직접 알리고, 공고 내용의 "전형 절차"도 맞춰 고쳐 주세요.
+            아직 없으니 직접 알려 주세요. 채용 페이지의 전형 절차는 저장하면 바로 바뀝니다.
           </p>
         ) : null}
         {head.status === "ended" ? (

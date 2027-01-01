@@ -56,6 +56,7 @@ const input = (over: Partial<PostingInput> = {}): PostingInput => ({
   orgId: c.orgs.team1,
   jobCodeId: null,
   title: "영업 담당자",
+  tagline: "",
   employmentType: "regular",
   headcount: 2,
   workLocation: "서울 본사",
@@ -298,7 +299,7 @@ describe("작성과 게시", () => {
       const edit = { ...input({ process: "" }), reason: "정리", fairChange: true };
       await updatePosting(tx, id, 2, edit);
       const [last] = (await viewPosting(tx, id)).history;
-      expect(last.changes.map((x) => x.label)).toEqual(["우대사항", "전형 절차"]);
+      expect(last.changes.map((x) => x.label)).toEqual(["우대사항", "전형 안내"]);
     });
   });
 
