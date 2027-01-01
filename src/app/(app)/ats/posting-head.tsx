@@ -4,7 +4,7 @@ import { EMPLOYMENT_TYPES, POSTING_STATUS } from "@/modules/ats/client";
 import { formatAt, loadShell } from "../shell";
 
 export type Head = Awaited<ReturnType<typeof postingHead>>;
-type Tab = "applicants" | "stages" | "interview" | "looks" | "content" | "history";
+type Tab = "applicants" | "stages" | "interview" | "notices" | "looks" | "content" | "history";
 
 // 공고 화면 공통 머리와 탭(W1). 쓸 수 없는 탭은 만들지 않는다.
 export async function PostingHead({ head: p, tab }: { head: Head; tab: Tab }) {
@@ -18,6 +18,7 @@ export async function PostingHead({ head: p, tab }: { head: Head; tab: Tab }) {
             href: `${base}/applicants`,
             label: `지원자 ${p.received}`,
           },
+          { key: "notices" as const, href: `${base}/notices`, label: "안내 메일" },
         ]
       : []),
     ...(p.canWrite && p.status !== "ended"
@@ -108,6 +109,16 @@ export function PostingTodo({ head }: { head: Head }) {
     { n: t.away, label: "확인이 필요한 면접관", href: `${base}/interview#staff` },
     { n: t.waiting, label: "평가를 기다리는 지원자", href: `${base}/interview#status` },
     { n: t.evaluated, label: "평가가 모두 들어온 지원자", href: `${base}/interview#status` },
+    {
+      n: t.untoldPassed,
+      label: "합격을 알리지 않은 지원자",
+      href: `${base}/notices?kind=passed`,
+    },
+    {
+      n: t.untoldRejected,
+      label: "불합격을 알리지 않은 지원자",
+      href: `${base}/notices?kind=rejected`,
+    },
     { n: t.decide, label: "결과를 정할 지원자", href: `${base}/applicants?stage=${t.decideStage}` },
   ].filter((x) => x.n > 0);
   return (

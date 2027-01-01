@@ -22,7 +22,8 @@ export function NotifiedQuestion({
     <fieldset className="form ask">
       <legend>{legend}</legend>
       <p className="field-help">
-        이 앱은 아직 단계 이동을 알리지 않습니다. 메일, 전화, 문자로 직접 알렸는지 확인해 주세요.
+        앱은 전화나 문자, 다른 메일로 알린 것을 알 수 없습니다. 직접 알렸는지 확인해 주세요. 안내
+        메일 탭에서 알린 결과는 바꿀 수 없습니다.
       </p>
       {[
         ["no", "아니요, 알리지 않았습니다"],

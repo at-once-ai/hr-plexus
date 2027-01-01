@@ -20,7 +20,9 @@ import {
   purgeUnconfirmedApplications,
   retentionSetting,
   saveDraft,
+  saveNoticeTemplate,
   saveTemplate,
+  sendNotices,
   setBrand,
   setCareer,
   setCover,
@@ -875,6 +877,71 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
   assert.deepEqual(crossed.map((x) => x.status).sort(), ["fulfilled", "rejected"]);
   rejected(crossed.find((x) => x.status === "rejected") as PromiseRejectedResult, /모두 이미/);
 
+  // 8-2) 안내 메일(2-3d-1): 두 HR이 반대 순서로 함께 보내도 교착 없이 한 번만 나가고, 보내는 결과는 바뀌지 않는다.
+  const { id: told } = await c.as("hrAll", (tx) => createPosting(tx, input));
+  await c.as("hrAll", (tx) => movePosting(tx, told, 1, "publish", 60, 2));
+  for (const n of [90, 91]) {
+    const one = { ...entry(n), postingId: told };
+    await intake.apply(slug, `192.0.2.${n}`, one);
+    await submit(one);
+  }
+  const losers = (
+    await db.execute<{ id: string }>(
+      sql`select id from ats_applications where posting_id = ${told} order by id`,
+    )
+  ).rows.map((x) => ({ id: x.id, version: 0 }));
+  await c.as("hrAll", (tx) => moveApplicants(tx, told, losers, "rejected"));
+  const targets = losers.map((x) => ({ ...x, version: 1, seen: "" }));
+  let mails = 0;
+  const tell = (who: "hrAll" | "hrSales", list: typeof targets) =>
+    sendNotices(
+      (fn) => c.as(who, fn),
+      told,
+      { kind: "rejected", targets: list, subject: "결과", body: "{이름} 님", unconfirmed: true },
+      async () => {
+        mails++;
+        return "mocked";
+      },
+      keys,
+    );
+  const twoSends = await Promise.allSettled([
+    tell("hrAll", targets),
+    tell("hrSales", [...targets].reverse()),
+  ]);
+  assert.deepEqual(twoSends.map((x) => x.status).sort(), ["fulfilled", "rejected"]);
+  rejected(twoSends.find((x) => x.status === "rejected") as PromiseRejectedResult, /그사이/);
+  assert.equal(mails, 2);
+  // 보내는 중인 결과를 바꾸려 하면 기다렸다가 막힌다.
+  const { id: mid } = await c.as("hrAll", (tx) => createPosting(tx, input));
+  await c.as("hrAll", (tx) => movePosting(tx, mid, 1, "publish", 60, 2));
+  const waiting = { ...entry(92), postingId: mid };
+  await intake.apply(slug, "192.0.2.92", waiting);
+  await submit(waiting);
+  const [guest] = (
+    await db.execute<{ id: string }>(sql`select id from ats_applications where posting_id = ${mid}`)
+  ).rows;
+  await c.as("hrAll", (tx) => moveApplicants(tx, mid, [{ id: guest.id, version: 0 }], "rejected"));
+  const held = await blockedRace(
+    (ready, gate) =>
+      c.as("hrAll", async (tx) => {
+        await tx.execute(
+          sql`insert into ats_notices (application_id, kind, stage_version, sealed) values (${guest.id}, 'rejected', 1, '{}')`,
+        );
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      c.as("hrAll", async (tx) => {
+        await mark(tx);
+        await undoMove(tx, mid, { id: guest.id, version: 1 }, false);
+      }),
+  );
+  assert.equal(held[0].status, "fulfilled");
+  rejected(held[1] as PromiseRejectedResult, /이미 알린 결과/);
+  await c.as("hrAll", (tx) =>
+    saveNoticeTemplate(tx, "delay", { subject: "지연", body: "안내", version: 0 }),
+  );
+
   // 9) 보관 점검 역할은 회사 ID만 읽는다.
   const asOwner = (statement: ReturnType<typeof sql>) =>
     db.transaction(async (tx) => {
@@ -900,6 +967,8 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
     sql`ats_posting_interviewers`,
     sql`ats_interviewer_changes`,
     sql`ats_interview_plan_revisions`,
+    sql`ats_notice_templates`,
+    sql`ats_notices`,
   ]) {
     const found = await asOwner(
       sql`select 1 from public.${table} where tenant_id = ${c.tenantId}::uuid`,
@@ -911,6 +980,6 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
     );
   }
   console.log(
-    "채용 공고 실제 잠금 경합4종(게시·삭제·마감·보관 기간)·꾸미기 경합2종(대표 이미지·회사 공통)·접수 경합4종(중복 저장·중복 제출과 확인·종료 선후)·지원자 단계 동시 이동·면접 경합11종(항목·단계 이동·단계 지우기 선후·되돌리기·중복 배정·평가 선후)·임시 저장 경합3종(제출 선후·배정 종료)·면접관 경합7종(명단과 이동·배정 끝내기와 빠지기·반대 순서 배정·함께 빠지기·쓰기와 교체·항목 바꾸기와 임시 저장·교체와 제출)·보관 역할 최소 권한 통과",
+    "채용 공고 실제 잠금 경합4종(게시·삭제·마감·보관 기간)·꾸미기 경합2종(대표 이미지·회사 공통)·접수 경합4종(중복 저장·중복 제출과 확인·종료 선후)·지원자 단계 동시 이동·면접 경합11종(항목·단계 이동·단계 지우기 선후·되돌리기·중복 배정·평가 선후)·임시 저장 경합3종(제출 선후·배정 종료)·면접관 경합7종(명단과 이동·배정 끝내기와 빠지기·반대 순서 배정·함께 빠지기·쓰기와 교체·항목 바꾸기와 임시 저장·교체와 제출)·안내 메일 경합2종(함께 보내기·보내는 중 결과 바꾸기)·보관 역할 최소 권한 통과",
   );
 }

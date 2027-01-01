@@ -2009,6 +2009,7 @@ details > summary {
   margin-bottom: var(--space-4);
 }
 
+nav.button-row,
 .posting-head .button-row {
   display: flex;
   flex-wrap: wrap;

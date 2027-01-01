@@ -109,10 +109,10 @@ export default async function PostingPage({
           <h2 id="step-heading">다음 단계</h2>
           {next === "publish" && p.missing.length > 0 ? (
             <p className="alert warning">게시하려면 {p.missing.join(", ")}을(를) 채워 주세요.</p>
-          ) : next === "end" && p.received > 0 ? (
+          ) : next === "end" && (head.todo?.untold ?? 0) > 0 ? (
             <p className="alert warning">
-              접수한 지원자가 있어 종료할 수 없습니다. 결과를 알리는 기능을 만든 뒤 모두에게 알리고
-              종료합니다.
+              결과를 알리지 않은 지원자가 {head.todo?.untold}명 있어 종료할 수 없습니다. 모두의
+              결과를 정한 뒤 <Link href={`/ats/${p.id}/notices`}>안내 메일</Link>에서 알려 주세요.
             </p>
           ) : (
             <StepForm

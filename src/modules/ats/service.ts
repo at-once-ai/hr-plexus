@@ -456,7 +456,7 @@ export type PostingStep = keyof typeof STEPS;
 const hasApplicants = () =>
   new AtsError(
     "CONFLICT",
-    "접수한 지원자가 있어 종료할 수 없습니다. 결과를 알리는 기능이 만들어진 뒤 모두에게 알리고 종료합니다.",
+    "결과를 알리지 않은 지원자가 있어 종료할 수 없습니다. 안내 메일에서 모두에게 결과를 알린 뒤 종료해 주세요.",
   );
 
 const brandMoved = (then: string) =>
@@ -483,11 +483,8 @@ export async function movePosting(
     // 작성한 뒤 조직이 없어졌을 수 있다.
     await checkPlacement(tx, row, today);
   }
-  if (step === "end" && (await applicantCounts(tx))(id).received > 0) {
-    throw hasApplicants();
-  }
   const { retentionDays } = await change(tx, row, { status: to }).catch((error) => {
-    // 종료하는 사이 접수가 끝났으면 DB가 막는다.
+    // 결과를 알리지 않은 지원자가 있으면 DB(0072)가 막는다.
     const e = error as { code?: string; cause?: { code?: string } };
     throw step === "end" && (e.cause?.code ?? e.code) === "23514" ? hasApplicants() : error;
   });

@@ -505,6 +505,13 @@
       "when": 1799004401000,
       "tag": "0071_ats_criteria",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1799004402000,
+      "tag": "0072_ats_notices",
+      "breakpoints": true
     }
   ]
 }
