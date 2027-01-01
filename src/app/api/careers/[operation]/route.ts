@@ -1,6 +1,6 @@
 import { getDb } from "@/db/client";
 import { readJsonRequest } from "@/lib/json-request";
-import { AtsError, CareerIntake, clientKey } from "@/modules/ats";
+import { AtsError, CareerIntake, clientKey, InterviewLink } from "@/modules/ats";
 import type { ApplicationInput } from "@/modules/ats/client";
 import { failed, refuse, reply, sameSite } from "../shared";
 
@@ -9,6 +9,10 @@ const FIELDS: Record<string, readonly string[]> = {
   apply: ["slug", "postingId", "version", "ticket", "consent", "notice", "application"],
   finish: ["slug", "ticket", "email", "files"],
   confirm: ["slug", "token"],
+  // 면접 시간(2-3d-2). 회사는 링크 값으로 찾는다.
+  times: ["token"],
+  book: ["token", "start"],
+  ask: ["token", "text"],
 };
 const inputError = (message: string) => new AtsError("INVALID_INPUT", message);
 
@@ -23,6 +27,12 @@ export async function POST(
     if (!sameSite(request)) return refuse("같은 사이트에서 다시 요청하세요.", 403);
     const max = operation === "apply" ? 256 * 1024 : 4 * 1024;
     const input = await readJsonRequest(request, FIELDS[operation], max, inputError);
+    if (operation === "times" || operation === "book" || operation === "ask") {
+      const link = new InterviewLink(getDb());
+      if (operation === "times") return reply(await link.view(input.token));
+      if (operation === "book") return reply(await link.book(input.token, input.start));
+      return reply(await link.ask(input.token, input.text));
+    }
     const intake = new CareerIntake(getDb());
     if (operation === "confirm") return reply(await intake.confirm(input.slug, input.token));
     if (operation === "finish") {

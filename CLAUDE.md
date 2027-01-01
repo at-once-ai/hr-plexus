@@ -29,8 +29,8 @@
 
 이 절은 덧붙이지 않고 **바꿔 쓴다**. 지난 내용은 README 진행 기록과 계획서에 남긴다.
 
-- 마지막 작업일: 2027-01-01. PRD: v1.30.125 확정.
-- **이어서 할 일:** 2-3d-2(면접 시간과 캘린더 연결). 기준은 PRD 5.2·5.10, `docs/phase2-3d-plan.md` T4와 `docs/phase-calendar-messenger-proposal.md` X1~X4. 2-3d-1(안내 메일, 직접 알렸음, DB 0072·0073)은 PR106으로 마쳤다.
+- 마지막 작업일: 2027-01-01. PRD: v1.30.126 확정.
+- **이어서 할 일:** 2-3d-2 둘째 부분(외부 캘린더에서 바쁜 시간 읽기). 기준은 PRD 5.10, `docs/phase-calendar-messenger-proposal.md` X3·X4. 구글·마이크로소프트에 회사 이름으로 개발자 등록이 필요해 시작 전에 사용자에게 확인한다. 첫 부분(면접 시간 잡기, DB 0074)은 `docs/phase2-3d-plan.md`에 결과가 있고 병합은 사용자 지시를 기다린다.
 - **지금 단계:** 채용(2-3). 기준 N1~N15와 결과는 `docs/phase2-3h-ats-modern-proposal.md`.
 - **다음 순서:** 2-3d(안내 메일·면접 시간, 사내메일·메신저 알림. 먼저 연결할 메신저를 시작 전에 정한다) → 2-3e → 2-3f. 그다음 협업은 `docs/phase-collab-proposal.md`의 "시작할 때 정할 것"부터.
 - **확인 서버:** `node .data/ats-apply-run.cjs npx next dev -p 3100`, DB `.data/pglite-ats-criteria-20270101-i1`, 계정 `hr|hr-sales|exec|leader|member|admin@f4212aad.example.com`, 비밀번호 `sample1234`. 새 디자인 시안은 `node .data/mock2-20261230/server.cjs`(3102). 메모리가 부족할 수 있어 남은 메모리를 보고 3100만 먼저 켠다.

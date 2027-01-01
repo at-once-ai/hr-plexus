@@ -4,7 +4,8 @@ import { EMPLOYMENT_TYPES, POSTING_STATUS } from "@/modules/ats/client";
 import { formatAt, loadShell } from "../shell";
 
 export type Head = Awaited<ReturnType<typeof postingHead>>;
-type Tab = "applicants" | "stages" | "interview" | "notices" | "looks" | "content" | "history";
+type Tab =
+  "applicants" | "schedule" | "stages" | "interview" | "notices" | "looks" | "content" | "history";
 
 // 공고 화면 공통 머리와 탭(W1). 쓸 수 없는 탭은 만들지 않는다.
 export async function PostingHead({ head: p, tab }: { head: Head; tab: Tab }) {
@@ -25,6 +26,9 @@ export async function PostingHead({ head: p, tab }: { head: Head; tab: Tab }) {
       ? [
           { key: "stages" as const, href: `${base}/stages`, label: "전형 단계" },
           { key: "interview" as const, href: `${base}/interview`, label: "면접 준비" },
+          ...(p.status === "draft"
+            ? []
+            : [{ key: "schedule" as const, href: `${base}/schedule`, label: "면접 시간" }]),
         ]
       : []),
     ...(p.canWrite && (p.status === "draft" || p.status === "published")

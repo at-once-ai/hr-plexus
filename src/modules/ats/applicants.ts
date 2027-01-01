@@ -1,6 +1,6 @@
 // 2-3c-1 지원자 목록·지원서 보기·단계 이동(PRD 5.2, v1.30.103 G1~G12).
 // 그 공고의 조직을 맡은 HR만 쓴다. DB 정책(0064)이 같은 규칙을 다시 막는다.
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { atsKeys, EnvError } from "@/config/env";
 import type { Tx } from "@/db/client";
 import { AccessDeniedError, recordAudit } from "@/modules/auth";
@@ -28,6 +28,7 @@ import {
   atsInterviewAssignments,
   atsPostingRevisions,
   atsPostings,
+  atsSchedules,
 } from "./schema";
 import { AtsError, clean, invalid, requireRead, UUID_RE } from "./service";
 import { readStages } from "./stages";
@@ -502,9 +503,22 @@ export async function moveApplicants(
     await recordEnded(tx, postingId, id);
     if ((await recordAssigned(tx, postingId, id, "auto")) > 0) assigned++;
   }
+  // 옮기면서 취소된 앞날의 면접 시간
+  const [{ lost }] = await tx
+    .select({ lost: sql<number>`count(*)::int` })
+    .from(atsSchedules)
+    .where(
+      and(
+        inArray(atsSchedules.applicationId, ids),
+        ne(atsSchedules.status, "canceled"),
+        sql`${atsSchedules.startsAt} > now()`,
+        sql`(${atsSchedules.applicationId}, ${atsSchedules.stageVersion} + 1) in (select id, stage_version from ats_applications)`,
+      ),
+    );
   // interview: 옮긴 곳이 면접인지, assigned: 정해 둔 면접관이 배정된 지원자 수(N8)
   return {
     count: ids.length,
+    lost,
     assigned,
     interview: flow.find((x) => x.id === stage)?.round !== undefined,
   };
@@ -568,6 +582,8 @@ export async function undoMove(
   if (notified && !why) throw invalid(UNDO_REASON);
   const version = row.version + 1;
   const tenant = (await getTenant(tx)).id;
+  // DB가 면접 시간도 되살리므로 면접 시간의 잠금을 먼저 잡는다(0074의 잠금 순서).
+  await tx.execute(sql`select public.app_ats_schedule_lock()`);
   try {
     await tx.insert(atsApplicationEvents).values({
       applicationId: row.id,
@@ -591,5 +607,20 @@ export async function undoMove(
   });
   await recordEnded(tx, postingId, row.id);
   await recordAssigned(tx, postingId, row.id, "undo");
-  return { to: stageName((await readStages(tx, postingId)).stages, last.fromStage) };
+  // DB가 되살린 앞날의 면접 시간이 있는지
+  const revived = await tx
+    .select({ id: atsSchedules.id })
+    .from(atsSchedules)
+    .where(
+      and(
+        eq(atsSchedules.applicationId, row.id),
+        eq(atsSchedules.stageVersion, version),
+        ne(atsSchedules.status, "canceled"),
+        sql`${atsSchedules.startsAt} > now()`,
+      ),
+    );
+  return {
+    to: stageName((await readStages(tx, postingId)).stages, last.fromStage),
+    revived: revived.length > 0,
+  };
 }

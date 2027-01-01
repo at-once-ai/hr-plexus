@@ -519,6 +519,13 @@
       "when": 1799004403000,
       "tag": "0073_ats_direct_notice",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1799004404000,
+      "tag": "0074_ats_schedules",
+      "breakpoints": true
     }
   ]
 }

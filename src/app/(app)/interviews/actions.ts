@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db/client";
-import { AtsError, openEvaluation, saveDraft, submitEvaluation } from "@/modules/ats";
+import { AtsError, openEvaluation, saveDraft, saveHours, submitEvaluation } from "@/modules/ats";
 import { INTERVIEW } from "@/modules/ats/client";
 import { withSession } from "@/modules/auth";
 import { requireSession } from "../../session";
@@ -77,4 +77,20 @@ export async function submitEvaluationAction(_prev: AtsState, data: FormData): P
   }
   revalidatePath("/", "layout");
   return { message: "평가를 냈습니다." };
+}
+
+export async function saveHoursAction(_prev: AtsState, data: FormData): Promise<AtsState> {
+  const session = await requireSession();
+  try {
+    const { count } = await withSession(getDb(), session, (tx) =>
+      saveHours(tx, {
+        week: String(data.get("week") ?? ""),
+        hours: data.getAll("hour").slice(0, 400).map(String),
+      }),
+    );
+    revalidatePath("/interviews", "layout");
+    return { message: `저장했습니다. 이 주에 가능한 시간은 ${count / 2}시간입니다.` };
+  } catch (error) {
+    return { error: atsMessage(error) ?? "저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요." };
+  }
 }

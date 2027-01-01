@@ -266,6 +266,59 @@ export const atsNotices = pgTable(
   (t) => [primaryKey({ columns: [t.tenantId, t.id] })],
 );
 
+// 2-3d-2 면접관의 가능한 시간과 지원자에게 제안한 면접 시간(0074). 지원자의 답은 DB 함수로만 바뀐다.
+export const atsInterviewHours = pgTable(
+  "ats_interview_hours",
+  {
+    tenantId: tenantId(),
+    userId: uuid("user_id").notNull().default(sql`app_user_id()`),
+    startsAt: at("starts_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.userId, t.startsAt] })],
+);
+
+export const atsSchedules = pgTable(
+  "ats_schedules",
+  {
+    id: uuid("id").notNull().defaultRandom(),
+    tenantId: tenantId(),
+    applicationId: uuid("application_id").notNull(),
+    postingId: uuid("posting_id").notNull(),
+    round: integer("round").notNull(),
+    stageVersion: integer("stage_version").notNull(),
+    minutes: integer("minutes").notNull(),
+    sealed: jsonb("sealed").$type<Envelope>().notNull(),
+    replyBy: at("reply_by").notNull(),
+    linkHash: text("link_hash").notNull(),
+    mail: text("mail")
+      .$type<"sending" | "sent" | "mocked" | "failed">()
+      .notNull()
+      .default("sending"),
+    status: text("status")
+      .$type<"proposed" | "booked" | "asked" | "canceled">()
+      .notNull()
+      .default("proposed"),
+    startsAt: at("starts_at"),
+    endsAt: at("ends_at"),
+    ask: jsonb("ask").$type<Envelope>(),
+    createdBy: uuid("created_by"),
+    createdAt: at("created_at").notNull().defaultNow(),
+    answeredAt: at("answered_at"),
+    bookedMail: text("booked_mail").$type<"sent" | "mocked" | "failed">(),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.id] })],
+);
+
+export const atsScheduleSlots = pgTable(
+  "ats_schedule_slots",
+  {
+    tenantId: tenantId(),
+    scheduleId: uuid("schedule_id").notNull(),
+    startsAt: at("starts_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.scheduleId, t.startsAt] })],
+);
+
 // 2-3c-2 평가 항목. 바뀐 내용은 DB(0068)가 따로 남기고, 이미 낸 평가는 낼 때의 항목으로 보인다. 면접 이름은 전형 단계에 있다.
 export const atsInterviewPlans = pgTable(
   "ats_interview_plans",

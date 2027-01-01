@@ -18,6 +18,7 @@ import {
   PlanConfirm,
   type PlanEffect,
   type PostingInput,
+  proposeTimes,
   recordDirectNotice,
   type Staff,
   saveNoticeTemplate,
@@ -55,6 +56,8 @@ export type AtsState = {
   error?: string;
   // 안내 메일을 처리해 고른 사람을 비워야 하는지
   sent?: boolean;
+  // 시험 환경에서 메일 대신 여는 지원자 링크
+  links?: { name: string; path: string }[];
   // 옮긴 뒤 면접관 배정 결과
   note?: string;
   // 저장하기 전에 확인할, 영향을 받는 평가 수
@@ -220,7 +223,7 @@ export async function undoMoveAction(_prev: AtsState, data: FormData): Promise<A
   if (result.error !== undefined) return { error: result.error };
   revalidatePath("/ats", "layout");
   return {
-    message: `"${result.value.to}"(으)로 되돌렸습니다.${notified ? " 바뀐 내용을 지원자와 면접관에게 다시 알려 주세요." : ""}`,
+    message: `"${result.value.to}"(으)로 되돌렸습니다.${notified ? " 바뀐 내용을 지원자와 면접관에게 다시 알려 주세요." : ""}${result.value.revived ? " 정해져 있던 면접 시간도 되살아났습니다. 취소됐다고 알렸으면 다시 알리고, 면접 시간 탭에서 겹치는 면접이 없는지 확인해 주세요." : ""}`,
   };
 }
 
@@ -265,12 +268,16 @@ export async function moveApplicantsAction(_prev: AtsState, data: FormData): Pro
   );
   if (result.error !== undefined) return { error: result.error };
   revalidatePath("/ats", "layout");
-  const { count, assigned, interview } = result.value;
-  const note = !interview
+  const { count, assigned, interview, lost } = result.value;
+  const staff = !interview
     ? ""
     : assigned === count
       ? " 정해 둔 면접관을 배정했습니다."
       : ` ${count > 1 ? `${count - assigned}명은 ` : ""}배정된 면접관이 없습니다. 면접 준비에서 정해 주세요.`;
+  const note =
+    lost > 0
+      ? `${staff} 정해져 있던 면접 시간 ${lost}건이 취소되었습니다. 지원자에게는 알리지 않았으니 직접 알려 주세요. 잘못 옮겼으면 되돌리기를 누르면 시간도 되살아납니다.`
+      : staff;
   return {
     message: `${count}명의 단계를 옮겼습니다. 지원자에게는 알리지 않았습니다. 안내 메일 탭에서 보낼 수 있습니다.${note}`,
     note,
@@ -547,4 +554,51 @@ export async function removeLogoAction(_prev: AtsState, data: FormData): Promise
   if (result.error !== undefined) return { error: result.error };
   revalidatePath("/ats", "layout");
   return { message: "로고를 지웠습니다." };
+}
+
+export async function proposeTimesAction(_prev: AtsState, data: FormData): Promise<AtsState> {
+  const session = await requireSession();
+  let count: Awaited<ReturnType<typeof proposeTimes>>;
+  try {
+    count = await proposeTimes(
+      (fn) => withSession(getDb(), session, fn),
+      trimmed(data, "postingId"),
+      {
+        round: whole(trimmed(data, "round")),
+        targets: data.getAll("target").map((value) => {
+          const [id, version, seen, status] = String(value).split(":");
+          return { id, version: whole(version ?? ""), seen: seen ?? "", status: status ?? "" };
+        }),
+        minutes: whole(trimmed(data, "minutes")),
+        starts: data.getAll("start").map(String),
+        replyDays: whole(trimmed(data, "replyDays")),
+        place: text(data, "place"),
+        message: text(data, "message"),
+        outside: data.getAll("outside").slice(0, 20).map(String),
+        unconfirmed: data.get("unconfirmed") === "on",
+      },
+    );
+  } catch (error) {
+    return {
+      error:
+        atsMessage(error) ??
+        "제안을 끝까지 처리하지 못했습니다. 새로 고쳐 지금 상태를 먼저 확인해 주세요.",
+    };
+  }
+  revalidatePath("/ats", "layout");
+  const done = [
+    count.sent > 0 ? `${count.sent}명에게 보냈습니다.` : "",
+    count.mocked > 0
+      ? `${count.mocked}명을 시험용으로 처리했습니다. 실제 메일은 나가지 않았습니다.`
+      : "",
+    count.failed > 0 ? `${count.failed}명에게는 보내지 못했습니다. 다시 제안해 주세요.` : "",
+    count.lost.length > 0
+      ? `${count.lost.join(", ")} 지원자는 앞서 정한 시간이 이미 취소되었으니 직접 연락해 주세요.`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return count.failed > 0
+    ? { error: done, sent: true, links: count.links }
+    : { message: done, sent: true, links: count.links };
 }

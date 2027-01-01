@@ -1205,7 +1205,7 @@ describe("되돌리기(2-3h-2)", () => {
     await expect(undo(posting, id, 2, false, undefined, "hrSales")).rejects.toThrow("옮긴 본인");
     await expect(undo(posting, id, 2, null)).rejects.toThrow("골라 주세요");
     await expect(undo(posting, id, 1)).rejects.toThrow("그사이");
-    expect(await undo(posting, id, 2)).toEqual({ to: "실무 면접" });
+    expect(await undo(posting, id, 2)).toEqual({ to: "실무 면접", revived: false });
     expect((await as("a1", (tx) => viewInterview(tx, kept))).id).toBe(kept);
     await expect(as("lead1", (tx) => viewInterview(tx, dropped))).rejects.toThrow(
       "배정이 끝났거나",
@@ -1340,7 +1340,7 @@ describe("면접관 자동 배정과 교체(2-3h-3)", () => {
     await staff(marketing, [], ["바마케"]);
     const [one, two] = [await receive(sales), await receive(marketing)];
     const result = await move(sales, one, 0, "interview");
-    expect(result).toEqual({ count: 1, assigned: 1, interview: true });
+    expect(result).toEqual({ count: 1, lost: 0, assigned: 1, interview: true });
     await move(marketing, two, 0, "interview");
     expect(await live(one)).toEqual(["김일팀", "나영업"]);
     expect(await live(two)).toEqual(["바마케"]);
