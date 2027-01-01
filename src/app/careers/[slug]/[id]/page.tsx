@@ -1,6 +1,6 @@
 import { CareerView } from "../../../career-view";
 import { careerMetadata, loadCareer } from "../load";
-import { coverUrl, logoUrl } from "../pictures";
+import { coverUrl, logoUrl, photoUrl, withPhotos } from "../pictures";
 import { ApplyForm } from "./apply-form";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +12,7 @@ export default async function CareerPostingPage({
   params: Promise<{ slug: string; id: string }>;
 }) {
   const { slug, id } = await params;
-  const { company, brand, cover, flow, posting } = await loadCareer((intake) =>
+  const { company, brand, cover, flow, sections, posting } = await loadCareer((intake) =>
     intake.posting(slug, id),
   );
   return (
@@ -24,7 +24,7 @@ export default async function CareerPostingPage({
         logo={logoUrl(slug, brand)}
         cover={{ preset: cover.preset, src: coverUrl(slug, posting.id, cover) }}
         content={posting.content}
-        workplace={posting.workplace}
+        sections={withPhotos(sections, photoUrl(slug))}
         flow={flow}
         retentionDays={posting.retentionDays}
         links={{ list: `/careers/${slug}`, apply: "#apply" }}

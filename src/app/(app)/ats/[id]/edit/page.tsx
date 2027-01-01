@@ -31,6 +31,11 @@ export default async function EditPostingPage({ params }: { params: Promise<{ id
               jobCodeId={p.jobCodeId}
               content={p.content}
               options={p.options}
+              shared={
+                p.status === "published" && p.sharedOutdated
+                  ? { brandVersion: p.brand.version }
+                  : undefined
+              }
             />
           </>
         ) : (

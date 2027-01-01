@@ -1,17 +1,27 @@
-// 2-3h-4 공고 꾸미기(PRD 5.2 v1.30.116, P1~P6).
-// - 회사 공통(로고, 회사 색, 일하는 환경): 전사 HR. 대표 이미지: 그 공고를 고칠 수 있는 HR.
+// 2-3h-4·5 공고 꾸미기(PRD 5.2 v1.30.116, v1.30.118).
+// - 회사 공통(로고, 회사 색, 회사 소개, 복지): 전사 HR. 대표 이미지와 사진: 그 공고를 고칠 수 있는 HR.
 // - 그림은 여기서 새로 저장한 것만 둔다. 원본과 사진 정보(찍은 곳, 기기)는 남기지 않는다.
-// DB 정책과 트리거(0069)가 같은 규칙을 다시 막는다.
-import { eq, sql } from "drizzle-orm";
+// DB 정책과 트리거(0069, 0070)가 같은 규칙을 다시 막는다.
+import { and, asc, eq, notInArray, sql } from "drizzle-orm";
 import sharp from "sharp";
 import type { Tx } from "@/db/client";
 import { AccessDeniedError, recordAudit } from "@/modules/auth";
-import { COVER_PRESETS, DEFAULT_COLOR, PICTURE, WORKPLACE } from "./labels";
-import { atsBrand, atsPostingLooks, atsPostings } from "./schema";
+import {
+  BENEFIT,
+  BENEFITS,
+  type Benefit,
+  COVER_PRESETS,
+  DEFAULT_COLOR,
+  INTRO_MAX,
+  PHOTO,
+  PHOTO_SECTIONS,
+  PICTURE,
+} from "./labels";
+import { atsBrand, atsPostingLooks, atsPostingPhotos, atsPostings } from "./schema";
 import { AtsError, clean, invalid, requireRead, UUID_RE } from "./service";
 
 const MAX_PIXELS = 40_000_000;
-const LIMITS = { cover: 2 * 1024 * 1024, logo: 512 * 1024 } as const;
+const LIMITS = { cover: 2 * 1024 * 1024, photo: 1024 * 1024, logo: 512 * 1024 } as const;
 export type PictureKind = keyof typeof LIMITS;
 
 const stale = (what: string) =>
@@ -65,11 +75,14 @@ export async function normalizePicture(kind: PictureKind, input: Uint8Array) {
       }
       const resized = image
         .rotate()
-        .resize(1920, 1080, { fit: "inside", withoutEnlargement: true })
+        .resize(kind === "cover" ? 1920 : 1600, kind === "cover" ? 1080 : 1600, {
+          fit: "inside",
+          withoutEnlargement: true,
+        })
         .flatten({ background: "#ffffff" });
       for (const quality of [82, 65, 45]) {
-        const cover = await resized.clone().jpeg({ quality }).toBuffer();
-        if (cover.length <= LIMITS.cover) return cover;
+        const saved = await resized.clone().jpeg({ quality }).toBuffer();
+        if (saved.length <= LIMITS[kind]) return saved;
       }
       throw new Error();
     } catch {
@@ -85,19 +98,20 @@ export async function readBrand(tx: Tx) {
   const [row] = await tx
     .select({
       color: atsBrand.color,
-      workplace: atsBrand.workplace,
+      intro: atsBrand.intro,
+      benefits: atsBrand.benefits,
       hasLogo: sql<boolean>`${atsBrand.logo} is not null`,
       version: atsBrand.version,
     })
     .from(atsBrand);
-  return row ?? { color: DEFAULT_COLOR, workplace: [], hasLogo: false, version: 0 };
+  return row ?? { color: DEFAULT_COLOR, intro: "", benefits: [], hasLogo: false, version: 0 };
 }
 
 export async function requireBrandEditor(tx: Tx) {
   const access = await requireRead(tx);
   if (!access.canSetRetention) {
     throw new AccessDeniedError(
-      "로고, 회사 색, 일하는 환경은 전사 범위 HR 담당자만 바꿀 수 있습니다.",
+      "로고, 회사 색, 회사 소개, 복지는 전사 범위 HR 담당자만 바꿀 수 있습니다.",
       { action: "ats.brand.update" },
     );
   }
@@ -106,7 +120,7 @@ export async function requireBrandEditor(tx: Tx) {
 async function saveBrand(
   tx: Tx,
   version: number,
-  set: Partial<Pick<typeof atsBrand.$inferInsert, "color" | "workplace" | "logo">>,
+  set: Partial<Pick<typeof atsBrand.$inferInsert, "color" | "intro" | "benefits" | "logo">>,
   changed: string[],
 ) {
   const rows = await tx
@@ -126,29 +140,58 @@ async function saveBrand(
   });
 }
 
+// 기본 항목은 이름을 여기서 정한다. 화면이 보낸 이름은 직접 추가한 항목에만 쓴다(K2).
+function checkBenefits(input: unknown): Benefit[] {
+  const wrong = () => invalid("복지 항목을 다시 선택해 주세요.");
+  if (!Array.isArray(input) || input.length > 100) throw wrong();
+  const used = new Set<string>();
+  const list = input.flatMap((x: unknown): Benefit[] => {
+    const { icon, name, detail } = (x ?? {}) as Record<string, unknown>;
+    if (typeof icon !== "string" || typeof name !== "string" || typeof detail !== "string") {
+      throw wrong();
+    }
+    const note = clean(detail, "복지 설명", BENEFIT.detail);
+    if (icon === "custom") {
+      const label = clean(name, "복지 이름", BENEFIT.name);
+      if (!label && note) throw invalid("직접 추가한 복지의 이름을 적어 주세요.");
+      return label ? [{ icon, name: label, detail: note }] : [];
+    }
+    if (!Object.hasOwn(BENEFITS, icon) || used.has(icon)) throw wrong();
+    used.add(icon);
+    const key = icon as keyof typeof BENEFITS;
+    return [{ icon: key, name: BENEFITS[key], detail: note }];
+  });
+  if (list.filter((b) => b.icon === "custom").length > BENEFIT.custom) {
+    throw invalid(`복지는 ${BENEFIT.custom}개까지 직접 추가할 수 있습니다.`);
+  }
+  return list;
+}
+// DB의 jsonb는 키 순서를 바꿔 돌려주므로 순서를 맞춰 견준다.
+export const sameBenefits = (a: Benefit[], b: Benefit[]) => {
+  const key = (list: Benefit[]) => JSON.stringify(list.map((x) => [x.icon, x.name, x.detail]));
+  return key(a) === key(b);
+};
+
 export async function setBrand(
   tx: Tx,
-  input: { color: string; workplace: string[]; version: number },
+  input: { color: string; intro: string; benefits: unknown; version: number },
 ) {
   await requireBrandEditor(tx);
   const color = input.color.trim().toLowerCase();
   if (!/^#[0-9a-f]{6}$/.test(color)) {
     throw invalid("회사 색은 #2f5bea처럼 #과 여섯 자리(0~9, a~f)로 입력해 주세요.");
   }
-  const workplace = input.workplace
-    .map((line) => clean(line.replace(/\t/g, " "), "일하는 환경 한 줄", WORKPLACE.length))
-    .filter(Boolean);
-  if (workplace.length > WORKPLACE.count) {
-    throw invalid(`일하는 환경은 ${WORKPLACE.count}줄까지 입력할 수 있습니다.`);
-  }
+  const intro = clean(input.intro, "회사 소개", INTRO_MAX, true);
+  const benefits = checkBenefits(input.benefits);
   const before = await readBrand(tx);
   if (before.version !== input.version) throw stale("회사 꾸미기 설정");
   const changed = [
     ...(before.color === color ? [] : ["color"]),
-    ...(JSON.stringify(before.workplace) === JSON.stringify(workplace) ? [] : ["workplace"]),
+    ...(before.intro === intro ? [] : ["intro"]),
+    ...(sameBenefits(before.benefits, benefits) ? [] : ["benefits"]),
   ];
   if (changed.length === 0) throw invalid("바뀐 내용이 없습니다.");
-  await saveBrand(tx, input.version, { color, workplace }, changed);
+  await saveBrand(tx, input.version, { color, intro, benefits }, changed);
 }
 
 // logo는 normalizePicture가 돌려준 그림이다. null이면 로고를 지운다.
@@ -174,7 +217,7 @@ export async function readCover(tx: Tx, postingId: string) {
   return row ?? { preset: 1, hasImage: false, version: 0 };
 }
 
-export async function requireCoverEditor(tx: Tx, id: string) {
+export async function requireCoverEditor(tx: Tx, id: string, action = "ats.posting.cover") {
   const access = await requireRead(tx);
   const [row] = UUID_RE.test(id)
     ? await tx
@@ -186,12 +229,31 @@ export async function requireCoverEditor(tx: Tx, id: string) {
   if (!access.writes(row.orgId)) {
     throw new AccessDeniedError(
       "이 조직의 채용 공고는 전사 HR 또는 담당 범위 HR만 바꿀 수 있습니다.",
-      { action: "ats.posting.cover", targetType: "ats_posting", targetId: id },
+      { action, targetType: "ats_posting", targetId: id },
     );
   }
   if (row.status !== "draft" && row.status !== "published") {
     throw new AtsError("CONFLICT", "마감하거나 종료한 공고는 꾸밀 수 없습니다.");
   }
+}
+
+// 대표 이미지와 사진은 한 version으로 센다. 그사이 누가 바꿨으면 거절한다.
+async function saveLook(
+  tx: Tx,
+  id: string,
+  version: number,
+  set: Partial<Pick<typeof atsPostingLooks.$inferInsert, "preset" | "image">> = {},
+) {
+  const rows = await tx
+    .insert(atsPostingLooks)
+    .values({ postingId: id, ...set })
+    .onConflictDoUpdate({
+      target: [atsPostingLooks.tenantId, atsPostingLooks.postingId],
+      set: { ...set, version: version + 1 },
+      setWhere: eq(atsPostingLooks.version, version),
+    })
+    .returning({ version: atsPostingLooks.version });
+  if (rows[0]?.version !== version + 1) throw stale("대표 이미지나 사진");
 }
 
 // 기본 그림을 고르면 올린 사진은 지운다. 사진은 normalizePicture가 돌려준 그림이다.
@@ -206,27 +268,109 @@ export async function setCover(
     throw invalid("대표 이미지를 다시 선택해 주세요.");
   }
   const before = await readCover(tx, id);
-  if (before.version !== version) throw stale("대표 이미지");
+  if (before.version !== version) throw stale("대표 이미지나 사진");
   if ("preset" in cover && !before.hasImage && before.preset === cover.preset) {
     throw invalid("바뀐 내용이 없습니다.");
   }
   const set = "preset" in cover ? { preset: cover.preset, image: null } : { image: cover.image };
-  const rows = await tx
-    .insert(atsPostingLooks)
-    .values({ postingId: id, ...set })
-    .onConflictDoUpdate({
-      target: [atsPostingLooks.tenantId, atsPostingLooks.postingId],
-      set: { ...set, version: version + 1 },
-      setWhere: eq(atsPostingLooks.version, version),
-    })
-    .returning({ version: atsPostingLooks.version });
-  if (rows[0]?.version !== version + 1) throw stale("대표 이미지");
+  await saveLook(tx, id, version, set);
   await recordAudit(tx, {
     action: "ats.posting.cover",
     targetType: "ats_posting",
     targetId: id,
     detail: { version: version + 1, kind: "preset" in cover ? "preset" : "photo" },
   });
+}
+
+// ---- 공고 사진(K3) ----
+
+export const readPhotos = (tx: Tx, postingId: string) =>
+  tx
+    .select({
+      id: atsPostingPhotos.id,
+      section: atsPostingPhotos.section,
+      caption: atsPostingPhotos.caption,
+    })
+    .from(atsPostingPhotos)
+    .where(eq(atsPostingPhotos.postingId, postingId))
+    .orderBy(asc(atsPostingPhotos.position), asc(atsPostingPhotos.id));
+
+// image는 normalizePicture가 돌려준 그림이다. 맨 뒤에 붙인다.
+export async function addPhoto(
+  tx: Tx,
+  id: string,
+  version: number,
+  { section, image }: { section: string; image: Buffer },
+) {
+  await requireCoverEditor(tx, id, "ats.posting.photos");
+  const target = PHOTO_SECTIONS.find((key) => key === section);
+  if (!target) throw invalid("사진을 넣을 칸을 다시 선택해 주세요.");
+  await saveLook(tx, id, version);
+  const count = (await readPhotos(tx, id)).length;
+  if (count >= PHOTO.count) throw invalid(`사진은 공고마다 ${PHOTO.count}장까지 올릴 수 있습니다.`);
+  await tx
+    .insert(atsPostingPhotos)
+    .values({ postingId: id, section: target, position: count + 1, image });
+  await recordAudit(tx, {
+    action: "ats.posting.photos",
+    targetType: "ats_posting",
+    targetId: id,
+    detail: { version: version + 1, kind: "add", section: target },
+  });
+}
+
+// 남길 사진을 보일 순서대로 받는다. 빠진 사진은 지운다.
+export async function setPhotos(
+  tx: Tx,
+  id: string,
+  version: number,
+  list: { id: string; caption: string }[],
+) {
+  await requireCoverEditor(tx, id, "ats.posting.photos");
+  const next = list.map((p) => ({
+    id: p.id,
+    caption: clean(p.caption, "사진 설명", PHOTO.caption),
+  }));
+  await saveLook(tx, id, version);
+  const before = await readPhotos(tx, id);
+  const ids = new Set(next.map((p) => p.id));
+  if (ids.size !== next.length || next.some((p) => !before.some((b) => b.id === p.id))) {
+    throw invalid("사진 목록을 다시 확인해 주세요.");
+  }
+  if (JSON.stringify(before.map(({ id, caption }) => ({ id, caption }))) === JSON.stringify(next)) {
+    throw invalid("바뀐 내용이 없습니다.");
+  }
+  await tx
+    .delete(atsPostingPhotos)
+    .where(
+      and(
+        eq(atsPostingPhotos.postingId, id),
+        ids.size > 0 ? notInArray(atsPostingPhotos.id, [...ids]) : undefined,
+      ),
+    );
+  for (const [i, { id: photo, caption }] of next.entries()) {
+    await tx
+      .update(atsPostingPhotos)
+      .set({ position: i + 1, caption })
+      .where(and(eq(atsPostingPhotos.postingId, id), eq(atsPostingPhotos.id, photo)));
+  }
+  await recordAudit(tx, {
+    action: "ats.posting.photos",
+    targetType: "ats_posting",
+    targetId: id,
+    detail: { version: version + 1, kind: "edit", removed: before.length - next.length },
+  });
+}
+
+// 밖에 보일 사진인지 가리는 데 쓴다.
+export async function photoPlace(tx: Tx, photoId: string) {
+  const [row] = UUID_RE.test(photoId)
+    ? await tx
+        .select({ postingId: atsPostingPhotos.postingId, section: atsPostingPhotos.section })
+        .from(atsPostingPhotos)
+        .where(eq(atsPostingPhotos.id, photoId))
+    : [];
+  return row ?? null;
 }
 
 // 지원자에게 보일 전형 절차(P3). 접수는 빼고 끝에 최종 합격을 더한다.
@@ -239,21 +383,28 @@ export async function readFlow(tx: Tx, postingId: string) {
   return flow.length === 0 || flow.at(-1) === last ? flow : [...flow, last];
 }
 
-// 볼 수 있는지는 RLS가 정한다. 없으면 null이다.
-export async function readPicture(tx: Tx, kind: PictureKind, postingId?: string) {
+// 볼 수 있는지는 RLS가 정한다. 없으면 null이다. id는 대표 이미지면 공고, 사진이면 사진의 번호다.
+export async function readPicture(tx: Tx, kind: PictureKind, id?: string) {
   if (kind === "logo") {
     const [row] = await tx.select({ image: atsBrand.logo }).from(atsBrand);
     return row?.image ?? null;
   }
-  if (!postingId || !UUID_RE.test(postingId)) return null;
+  if (!id || !UUID_RE.test(id)) return null;
+  if (kind === "photo") {
+    const [row] = await tx
+      .select({ image: atsPostingPhotos.image })
+      .from(atsPostingPhotos)
+      .where(eq(atsPostingPhotos.id, id));
+    return row?.image ?? null;
+  }
   const [row] = await tx
     .select({ image: atsPostingLooks.image })
     .from(atsPostingLooks)
-    .where(eq(atsPostingLooks.postingId, postingId));
+    .where(eq(atsPostingLooks.postingId, id));
   return row?.image ?? null;
 }
 
-export async function viewPicture(tx: Tx, kind: PictureKind, postingId: string) {
+export async function viewPicture(tx: Tx, kind: PictureKind, id: string) {
   await requireRead(tx);
-  return readPicture(tx, kind, postingId);
+  return readPicture(tx, kind, id);
 }

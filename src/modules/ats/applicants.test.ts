@@ -23,7 +23,7 @@ import {
   viewApplicant,
   viewPosting,
 } from ".";
-import { DEFAULT_FORM, NOTICE_VERSION, needsReason, stageFlow } from "./labels";
+import { DEFAULT_FORM, NOTICE_VERSION, needsReason, SECTION_KEYS, stageFlow } from "./labels";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let c: Awaited<ReturnType<typeof setupAuthCompany>>;
@@ -38,6 +38,9 @@ const content = (orgId: string) => ({
   jobCodeId: null,
   title: "영업 담당자",
   tagline: "",
+  sections: SECTION_KEYS,
+  teamIntro: "",
+  spaceIntro: "",
   employmentType: "regular" as const,
   headcount: 2,
   workLocation: "서울",

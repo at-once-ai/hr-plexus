@@ -52,14 +52,15 @@ export default async function AtsSettingsPage() {
       <section className="panel" aria-labelledby="brand-heading">
         <h2 id="brand-heading">회사 꾸미기</h2>
         <p className="muted">
-          로고, 회사 색, 일하는 환경을 한 번 정하면 모든 공고에 함께 쓰입니다. 대표 이미지는 공고의
-          "공고 꾸미기"에서 정합니다.
+          로고, 회사 색, 회사 소개, 복지를 한 번 정하면 모든 공고에 함께 쓰입니다. 대표 이미지는
+          공고의 "공고 꾸미기"에서 정합니다.
         </p>
         {canEdit ? (
           <BrandForm
             company={company}
             color={brand.color}
-            workplace={brand.workplace}
+            intro={brand.intro}
+            benefits={brand.benefits}
             logo={brand.hasLogo ? `/api/ats/picture?kind=logo&v=${brand.version}` : null}
             version={brand.version}
           />

@@ -43,6 +43,8 @@
 
 - 채용: 새 DB에서 `browser-apply` → `browser-applicants` → `browser-interview` 순서로 `<계정 도메인> <캡처 폴더>`를 주고, 전형 단계는 `seed-stages.mts <도메인>`(서버를 끄고 `ats-apply-run`으로)으로 자료를 넣고 `browser-stages <도메인> <캡처 폴더>`. 면접관 배정·교체는 그 DB의 새 복사본에서 `browser-interviewers <도메인> <캡처 폴더>` → `browser-draft <도메인>`(`browser-interview`는 0068 전 화면 기준이라 배정 부분이 맞지 않는다). 캡처 폴더에 `resume.pdf`가 있어야 하고(`.data/ats-g1-shots`에서 복사), 이전 기록 파일은 지우고 시작한다.
 - 공고 꾸미기: `make-photo.cjs`로 위치 정보가 든 시험 사진을 만들고 `browser-looks.cjs <계정 도메인> <캡처 폴더>`. 같은 DB에서 다시 돌려도 된다.
+- 공고 칸·복지·사진·잡포털용 HTML: `browser-sections.cjs`는 `browser-looks.cjs`를 마친 DB의 새 복사본에서 한 번만 돌린다(공고를 마감한다). 사진 편집기와 마감 팝업의 예외는 이어서 `browser-photos.cjs`.
+- 공고 그림은 로그인용(`/api/ats/picture`)과 공개용(`/api/careers/picture`)의 `Cross-Origin-Resource-Policy`가 다르다. 공개용만 다른 사이트에서 보인다.
 - 다른 기능: `browser-ats`, `browser-headcount`, `browser-place`(이어서 `browser-place-stuck`), `browser-ui-polish`. 전자계약은 `dev-browser-*.ps1 <새 이름>`.
 - 모든 화면 점검: `ui-audit.cjs <계정 도메인> <폴더> "" <역할>`을 두 역할씩 나눠 동시에 돌린다. 고른 화면만 찍을 때 `quick.cjs`, 모아 볼 때 `sheet.cjs`. Git Bash에서는 `MSYS_NO_PATHCONV=1`이 필요하다.
 - 새 확인용 DB: `.data/ats-apply-env.json`의 `PGLITE_DATA_DIR`를 새 이름으로 바꾸고 `node .data/ats-apply-run.cjs npm run db:migrate`, `… db:seed`. 계정 도메인은 `db:seed`가 출력한다. 환경 파일의 값은 출력하지 않는다.

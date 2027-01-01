@@ -4,28 +4,44 @@ import { useRouter } from "next/navigation";
 import {
   type ChangeEvent,
   type ComponentProps,
+  type ReactNode,
   useEffect,
   useRef,
   useState,
   useTransition,
 } from "react";
 import {
+  BENEFIT,
+  BENEFITS,
+  type Benefit,
   BRAND_COLORS,
   COVER_PRESETS,
   DEFAULT_COLOR,
+  INTRO_MAX,
   onBrand,
+  PHOTO,
+  PHOTO_SECTIONS,
+  type PhotoSection,
   PICTURE,
-  WORKPLACE,
+  SECTIONS,
+  type SectionKey,
 } from "@/modules/ats/client";
 import { BrandScope } from "../../career-brand";
+import { BenefitMark } from "../../career-sections";
 import { CareerHead, CareerView, CoverArt } from "../../career-view";
 import { ApiFailure, useTask } from "../client-task";
-import { brandAction, coverAction, removeLogoAction } from "./actions";
+import { brandAction, coverAction, photosAction, removeLogoAction } from "./actions";
 import { Result, useAtsForm } from "./forms";
 
 const TYPES = PICTURE.types.split(",");
 
-async function upload(kind: "cover" | "logo", id: string, version: number, file: File) {
+async function upload(
+  kind: "cover" | "logo" | "photo",
+  id: string,
+  version: number,
+  file: File,
+  section = "",
+) {
   const body = new FormData();
   body.set("file", file);
   let response: Response;
@@ -35,7 +51,12 @@ async function upload(kind: "cover" | "logo", id: string, version: number, file:
       method: "POST",
       credentials: "same-origin",
       cache: "no-store",
-      headers: { "X-Ats-Kind": kind, "X-Ats-Id": id, "X-Ats-Version": String(version) },
+      headers: {
+        "X-Ats-Kind": kind,
+        "X-Ats-Id": id,
+        "X-Ats-Version": String(version),
+        "X-Ats-Section": section,
+      },
       body,
     });
     data = await response.json();
@@ -62,6 +83,13 @@ function useSaveTask() {
   };
 }
 
+const problemOf = (file: File) =>
+  !TYPES.includes(file.type)
+    ? "JPG나 PNG 사진만 올릴 수 있습니다. 아이폰의 HEIC 사진은 JPG로 바꿔 주세요."
+    : file.size > PICTURE.mb * 1024 * 1024
+      ? `사진은 ${PICTURE.mb}MB까지 올릴 수 있습니다.`
+      : "";
+
 // 고른 파일을 저장하기 전에 보여 준다. 형식과 크기는 서버가 다시 확인한다.
 function usePicture() {
   const input = useRef<HTMLInputElement>(null);
@@ -76,16 +104,10 @@ function usePicture() {
   const choose = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
-    if (!TYPES.includes(file.type)) {
-      clear();
-      setProblem("JPG나 PNG 사진만 올릴 수 있습니다. 아이폰의 HEIC 사진은 JPG로 바꿔 주세요.");
-    } else if (file.size > PICTURE.mb * 1024 * 1024) {
-      clear();
-      setProblem(`사진은 ${PICTURE.mb}MB까지 올릴 수 있습니다.`);
-    } else {
-      setProblem("");
-      setPicked({ file, url: URL.createObjectURL(file) });
-    }
+    const wrong = problemOf(file);
+    if (wrong) clear();
+    else setPicked({ file, url: URL.createObjectURL(file) });
+    setProblem(wrong);
   };
   return { input, picked, problem, clear, choose };
 }
@@ -93,8 +115,12 @@ function usePicture() {
 export function CoverEditor({
   id,
   version,
+  children,
   ...view
-}: { id: string; version: number } & Omit<ComponentProps<typeof CareerView>, "links">) {
+}: { id: string; version: number; children: ReactNode } & Omit<
+  ComponentProps<typeof CareerView>,
+  "links"
+>) {
   const task = useSaveTask();
   const photo = usePicture();
   const [preset, setPreset] = useState<number | null>(null);
@@ -124,79 +150,82 @@ export function CoverEditor({
     });
   return (
     <div className="looks">
-      <section className="panel looks-tools" aria-labelledby="cover-heading">
-        <h2 id="cover-heading">대표 이미지</h2>
-        <fieldset className="cover-choices">
-          <legend>기본 그림</legend>
-          {COVER_PRESETS.map((n) => (
-            <label key={n}>
-              <input
-                type="radio"
-                name="preset"
-                checked={current === n}
-                onChange={() => {
-                  photo.clear();
-                  setDone("");
-                  setPreset(n);
-                }}
-              />
-              <CoverArt preset={n} color={view.color} />
-              <span className="visually-hidden">기본 그림 {n}</span>
-            </label>
-          ))}
-        </fieldset>
-        <label>
-          사진 올리기
-          <input
-            ref={photo.input}
-            type="file"
-            accept={PICTURE.types}
-            onChange={(event) => {
-              setDone("");
-              photo.choose(event);
-            }}
-          />
-          <span className="field-help">
-            JPG·PNG 한 장, {PICTURE.mb}MB까지. 가로로 긴 사진이 잘 맞습니다. 사진에 든 위치 정보는
-            지우고 저장합니다.
-          </span>
-        </label>
-        <p className="notice">
-          사진을 쓸 권리가 있는지, 사진에 찍힌 사람이 공개에 동의했는지 확인해 주세요.
-        </p>
-        {photo.problem ? (
-          <p className="alert danger" role="alert">
-            {photo.problem}
-          </p>
-        ) : null}
-        {preset && saved.src && !photo.picked ? (
-          <p className="alert warning">저장하면 지금 올려 둔 사진은 지워집니다.</p>
-        ) : null}
-        {task.notice}
-        {done && !changed && !task.busy ? (
-          <p className="alert success" role="status">
-            {done}
-          </p>
-        ) : null}
-        <div className="button-row">
-          <button type="button" disabled={!changed || task.busy} onClick={save}>
-            {task.busy ? "저장 중…" : "대표 이미지 저장"}
-          </button>
-          {changed ? (
-            <button
-              type="button"
-              className="secondary"
-              disabled={task.busy}
-              onClick={() => {
-                photo.clear();
-                setPreset(null);
+      <div className="looks-side">
+        <section className="panel looks-tools" aria-labelledby="cover-heading">
+          <h2 id="cover-heading">대표 이미지</h2>
+          <fieldset className="cover-choices">
+            <legend>기본 그림</legend>
+            {COVER_PRESETS.map((n) => (
+              <label key={n}>
+                <input
+                  type="radio"
+                  name="preset"
+                  checked={current === n}
+                  onChange={() => {
+                    photo.clear();
+                    setDone("");
+                    setPreset(n);
+                  }}
+                />
+                <CoverArt preset={n} color={view.color} />
+                <span className="visually-hidden">기본 그림 {n}</span>
+              </label>
+            ))}
+          </fieldset>
+          <label>
+            사진 올리기
+            <input
+              ref={photo.input}
+              type="file"
+              accept={PICTURE.types}
+              onChange={(event) => {
+                setDone("");
+                photo.choose(event);
               }}
-            >
-              고르기 전으로
-            </button>
+            />
+            <span className="field-help">
+              JPG·PNG 한 장, {PICTURE.mb}MB까지. 가로로 긴 사진이 잘 맞습니다. 사진에 든 위치 정보는
+              지우고 저장합니다.
+            </span>
+          </label>
+          <p className="notice">
+            사진을 쓸 권리가 있는지, 사진에 찍힌 사람이 공개에 동의했는지 확인해 주세요.
+          </p>
+          {photo.problem ? (
+            <p className="alert danger" role="alert">
+              {photo.problem}
+            </p>
           ) : null}
-        </div>
-      </section>
+          {preset && saved.src && !photo.picked ? (
+            <p className="alert warning">저장하면 지금 올려 둔 사진은 지워집니다.</p>
+          ) : null}
+          {task.notice}
+          {done && !changed && !task.busy ? (
+            <p className="alert success" role="status">
+              {done}
+            </p>
+          ) : null}
+          <div className="button-row">
+            <button type="button" disabled={!changed || task.busy} onClick={save}>
+              {task.busy ? "저장 중…" : "대표 이미지 저장"}
+            </button>
+            {changed ? (
+              <button
+                type="button"
+                className="secondary"
+                disabled={task.busy}
+                onClick={() => {
+                  photo.clear();
+                  setPreset(null);
+                }}
+              >
+                고르기 전으로
+              </button>
+            ) : null}
+          </div>
+        </section>
+        {children}
+      </div>
       <section className="looks-preview" aria-labelledby="look-preview">
         <div className="looks-bar">
           <h2 id="look-preview">미리 보기</h2>
@@ -228,16 +257,313 @@ export function CoverEditor({
   );
 }
 
+type Photo = { id: string; section: PhotoSection; caption: string; src: string };
+
+// 공고 사진(K3). 올리면 바로 저장되고, 순서·설명·지우기는 저장 단추로 한꺼번에 저장한다.
+export function PhotoEditor({
+  id,
+  version,
+  photos,
+  shown,
+}: {
+  id: string;
+  version: number;
+  photos: Photo[];
+  shown: SectionKey[];
+}) {
+  const task = useSaveTask();
+  const input = useRef<HTMLInputElement>(null);
+  const [section, setSection] = useState<PhotoSection>("space");
+  const [list, setList] = useState(photos);
+  const [said, setSaid] = useState("");
+  const left = PHOTO.count - photos.length;
+  const pick = (rows: Photo[]) => JSON.stringify(rows.map((p) => [p.id, p.caption.trim()]));
+  // 저장된 사진이 바뀐 때만 목록을 새로 맞춘다. 대표 이미지만 저장하면 고치던 설명을 지우지 않는다.
+  const saved = pick(photos);
+  const [seen, setSeen] = useState(saved);
+  if (saved !== seen) {
+    setSeen(saved);
+    setList(photos);
+  }
+  const changed = pick(list) !== saved;
+  const add = (files: File[]) =>
+    task.run(async () => {
+      setSaid("");
+      const wrong = files.map(problemOf).find(Boolean);
+      if (wrong) throw new Error(wrong);
+      if (files.length > left) throw new Error(`앞으로 ${left}장까지 더 올릴 수 있습니다.`);
+      let done = 0;
+      try {
+        for (const file of files) {
+          setSaid(`${files.length}장 가운데 ${done + 1}번째를 올리는 중입니다.`);
+          await upload("photo", id, version + done, file, section);
+          done += 1;
+        }
+        setSaid(`${done}장을 올렸습니다.`);
+      } catch (error) {
+        setSaid(done > 0 ? `${done}장을 올렸고 나머지는 올리지 못했습니다.` : "");
+        throw error;
+      } finally {
+        if (input.current) input.current.value = "";
+        if (done > 0) task.refresh();
+      }
+    });
+  const save = () =>
+    task.run(async () => {
+      setSaid("");
+      const result = await photosAction(
+        id,
+        version,
+        list.map((p) => ({ id: p.id, caption: p.caption })),
+      );
+      if (result.error) throw new Error(result.error);
+      setSaid("저장했습니다.");
+      task.refresh();
+    });
+  // 같은 칸 안에서 앞뒤 사진과 자리를 바꾼다.
+  const move = (photo: Photo, step: -1 | 1) => {
+    const group = list.filter((p) => p.section === photo.section);
+    const other = group[group.indexOf(photo) + step];
+    if (!other) return;
+    setList(list.map((p) => (p === photo ? other : p === other ? photo : p)));
+  };
+  return (
+    <section className="panel looks-tools" aria-labelledby="photos-heading">
+      <h2 id="photos-heading">
+        공고 사진 {photos.length}/{PHOTO.count}
+      </h2>
+      <label>
+        넣을 칸
+        <select
+          value={section}
+          onChange={(event) => setSection(event.target.value as PhotoSection)}
+        >
+          {PHOTO_SECTIONS.map((key) => (
+            <option key={key} value={key}>
+              {SECTIONS[key]}
+            </option>
+          ))}
+        </select>
+        {shown.includes(section) ? null : (
+          <span className="field-help">
+            이 칸은 지금 보이지 않게 되어 있습니다. "공고 고치기"에서 켜 주세요.
+          </span>
+        )}
+      </label>
+      <label>
+        사진 여러 장 올리기
+        <input
+          ref={input}
+          type="file"
+          multiple
+          accept={PICTURE.types}
+          disabled={task.busy || changed || left === 0}
+          onChange={(event) => add([...(event.target.files ?? [])])}
+        />
+        <span className="field-help">
+          고르면 바로 저장됩니다. JPG·PNG, 한 장에 {PICTURE.mb}MB까지. 사진을 쓸 권리와 찍힌 사람의
+          동의를 먼저 확인해 주세요.
+        </span>
+      </label>
+      {PHOTO_SECTIONS.map((key) => {
+        const group = list.filter((p) => p.section === key);
+        return group.length > 0 ? (
+          <fieldset key={key} className="photo-group" disabled={task.busy}>
+            <legend>{SECTIONS[key]}</legend>
+            <ol>
+              {group.map((p, i) => (
+                <li key={p.id}>
+                  {/* biome-ignore lint/performance/noImgElement: 이미 줄여 저장한 그림이라 다시 줄이지 않는다 */}
+                  <img src={p.src} alt="" />
+                  <label>
+                    사진 {i + 1} 설명
+                    <input
+                      type="text"
+                      maxLength={PHOTO.caption}
+                      value={p.caption}
+                      placeholder="예: 집중해서 일하는 방"
+                      onChange={(event) =>
+                        setList(
+                          list.map((x) => (x === p ? { ...x, caption: event.target.value } : x)),
+                        )
+                      }
+                    />
+                  </label>
+                  <div className="button-row">
+                    <button
+                      type="button"
+                      className="secondary small"
+                      aria-label={`사진 ${i + 1} 앞으로`}
+                      disabled={i === 0}
+                      onClick={() => move(p, -1)}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary small"
+                      aria-label={`사진 ${i + 1} 뒤로`}
+                      disabled={i === group.length - 1}
+                      onClick={() => move(p, 1)}
+                    >
+                      ↓
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary small"
+                      aria-label={`사진 ${i + 1} 빼기`}
+                      onClick={() => setList(list.filter((x) => x !== p))}
+                    >
+                      빼기
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </fieldset>
+        ) : null;
+      })}
+      {task.notice}
+      <p className="field-help" role="status">
+        {changed ? "아직 저장하지 않은 변경이 있습니다. 저장하면 미리 보기에 보입니다." : said}
+      </p>
+      {photos.length > 0 ? (
+        <div className="button-row">
+          <button type="button" disabled={!changed || task.busy} onClick={save}>
+            {task.busy ? "저장 중…" : "사진 순서와 설명 저장"}
+          </button>
+          {changed ? (
+            <button
+              type="button"
+              className="secondary"
+              disabled={task.busy}
+              onClick={() => setList(photos)}
+            >
+              고치기 전으로
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+// 복지 고르기(K2). 기본 항목은 체크하고 설명을 적는다. 고른 결과는 JSON 한 칸으로 보낸다.
+function BenefitFields({ benefits }: { benefits: Benefit[] }) {
+  const [picked, setPicked] = useState<Record<string, string>>(
+    Object.fromEntries(benefits.filter((b) => b.icon !== "custom").map((b) => [b.icon, b.detail])),
+  );
+  const [custom, setCustom] = useState(
+    benefits
+      .filter((b) => b.icon === "custom")
+      .map((b, key) => ({ key, name: b.name, detail: b.detail })),
+  );
+  const base = (Object.keys(BENEFITS) as (keyof typeof BENEFITS)[]).filter((key) => key in picked);
+  const value = [
+    ...base.map((icon) => ({ icon, name: BENEFITS[icon], detail: picked[icon] })),
+    ...custom.map(({ name, detail }) => ({ icon: "custom", name, detail })),
+  ];
+  return (
+    <fieldset className="benefit-picks">
+      <legend>복지</legend>
+      <input type="hidden" name="benefits" value={JSON.stringify(value)} />
+      <p className="field-help">
+        실제로 누릴 수 있는 것만 고르고 설명을 적어 주세요. 바꾸면 앞으로 게시하는 공고부터
+        보입니다. 이미 게시한 공고는 "공고 고치기"에서 새로 가져올 수 있습니다.
+      </p>
+      <ul>
+        {(Object.keys(BENEFITS) as (keyof typeof BENEFITS)[]).map((key) => (
+          <li key={key}>
+            <label className="consent">
+              <input
+                type="checkbox"
+                checked={key in picked}
+                onChange={(event) => {
+                  const { [key]: _, ...rest } = picked;
+                  setPicked(event.target.checked ? { ...picked, [key]: "" } : rest);
+                }}
+              />
+              <BenefitMark icon={key} />
+              {BENEFITS[key]}
+            </label>
+            {key in picked ? (
+              <input
+                type="text"
+                aria-label={`${BENEFITS[key]} 설명(선택)`}
+                placeholder="설명(선택)"
+                maxLength={BENEFIT.detail}
+                value={picked[key]}
+                onChange={(event) => setPicked({ ...picked, [key]: event.target.value })}
+              />
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {custom.map((row, i) => {
+        const set = (next: Partial<typeof row>) =>
+          setCustom(custom.map((x) => (x === row ? { ...x, ...next } : x)));
+        return (
+          <div key={row.key} className="benefit-custom">
+            <label>
+              직접 추가 {i + 1}
+              <input
+                type="text"
+                maxLength={BENEFIT.name}
+                value={row.name}
+                placeholder="예: 반려동물 동반 출근"
+                onChange={(event) => set({ name: event.target.value })}
+              />
+            </label>
+            <label>
+              설명(선택)
+              <input
+                type="text"
+                maxLength={BENEFIT.detail}
+                value={row.detail}
+                onChange={(event) => set({ detail: event.target.value })}
+              />
+            </label>
+            <button
+              type="button"
+              className="secondary"
+              aria-label={`직접 추가 ${i + 1} 빼기`}
+              onClick={() => setCustom(custom.filter((x) => x !== row))}
+            >
+              빼기
+            </button>
+          </div>
+        );
+      })}
+      {custom.length < BENEFIT.custom ? (
+        <button
+          type="button"
+          className="secondary"
+          onClick={() =>
+            setCustom([
+              ...custom,
+              { key: Math.max(-1, ...custom.map((x) => x.key)) + 1, name: "", detail: "" },
+            ])
+          }
+        >
+          없는 복지 직접 추가
+        </button>
+      ) : null}
+    </fieldset>
+  );
+}
+
 // 저장된 값이 바뀌면 key로 새로 그린다. 다른 사람이 바꾼 색이 화면에 옛 값으로 남았다가 되돌려 저장되지 않게 한다.
 function BrandFields({
   company,
   color,
-  workplace,
+  intro,
+  benefits,
   logo,
 }: {
   company: string;
   color: string;
-  workplace: string[];
+  intro: string;
+  benefits: Benefit[];
   logo: string | null;
 }) {
   const [value, setValue] = useState(color);
@@ -294,18 +620,19 @@ function BrandFields({
         이 색 위의 글자는 읽기 쉽게 {onBrand(shown) === "#ffffff" ? "흰색" : "검은색"}으로 보입니다.
       </p>
       <label>
-        일하는 환경
+        회사 소개
         <textarea
-          name="workplace"
-          rows={4}
-          defaultValue={workplace.join("\n")}
-          placeholder={"한 줄에 하나씩 적습니다\n예: 시차 출퇴근"}
+          name="intro"
+          rows={5}
+          maxLength={INTRO_MAX}
+          defaultValue={intro}
+          placeholder="예: 2015년에 시작해 중소기업의 인사 업무를 돕는 소프트웨어를 만듭니다"
         />
         <span className="field-help">
-          {WORKPLACE.count}줄까지, 한 줄에 {WORKPLACE.length}자까지. 실제로 누릴 수 있는 것만 적어
-          주세요. 바꾸면 앞으로 게시하는 공고부터 보이고, 이미 게시한 공고는 그대로입니다.
+          {INTRO_MAX.toLocaleString("ko-KR")}자까지. 앞으로 게시하는 공고부터 보입니다.
         </span>
       </label>
+      <BenefitFields benefits={benefits} />
     </>
   );
 }
@@ -314,13 +641,15 @@ function BrandFields({
 export function BrandForm({
   company,
   color,
-  workplace,
+  intro,
+  benefits,
   logo,
   version,
 }: {
   company: string;
   color: string;
-  workplace: string[];
+  intro: string;
+  benefits: Benefit[];
   logo: string | null;
   version: number;
 }) {
@@ -343,15 +672,16 @@ export function BrandForm({
       <form {...form} action={form.action} className="form">
         <input type="hidden" name="version" value={version} />
         <BrandFields
-          key={JSON.stringify([color, workplace])}
+          key={JSON.stringify([color, intro, benefits])}
           company={company}
           color={color}
-          workplace={workplace}
+          intro={intro}
+          benefits={benefits}
           logo={picture.picked?.url ?? logo}
         />
         <Result state={state} />
         <button type="submit" disabled={pending || task.busy}>
-          {pending ? "저장 중…" : "색과 일하는 환경 저장"}
+          {pending ? "저장 중…" : "색·회사 소개·복지 저장"}
         </button>
       </form>
       <div className="form brand-logo">

@@ -37,6 +37,7 @@ export {
   viewInterview,
 } from "./interviews";
 export {
+  addPhoto,
   normalizePicture,
   type PictureKind,
   readBrand,
@@ -45,6 +46,7 @@ export {
   setBrand,
   setCover,
   setLogo,
+  setPhotos,
   viewPicture,
 } from "./looks";
 export { postingHead } from "./overview";

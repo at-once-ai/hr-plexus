@@ -1,17 +1,22 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import {
   EMPLOYMENT_TYPES,
   FIELD_USES,
   FORM_FIELD_KEYS,
   FORM_FIELDS,
+  INTRO_MAX,
   MAX_QUESTIONS,
   type PostingContent,
   RETENTION,
+  SECTION_KEYS,
+  SECTIONS,
   TAGLINE_MAX,
 } from "@/modules/ats/client";
 import { useFormAction } from "../../form-tools";
+import { WorkspaceDialog } from "../../workspace-ui";
 import {
   type AtsState,
   careerAction,
@@ -52,6 +57,7 @@ export function PostingForm({
   planId,
   content,
   options,
+  shared,
 }: {
   // 고칠 때만 있다
   posting?: { id: string; version: number; published: boolean };
@@ -61,6 +67,8 @@ export function PostingForm({
   content: PostingContent;
   // 게시한 공고는 조직·직무를 바꿀 수 없어 없다
   options: Options | null;
+  // 게시한 공고의 회사 소개·복지가 지금 채용 설정과 다를 때만 있다
+  shared?: { brandVersion: number };
 }) {
   const { state, pending, form } = useAtsForm(savePostingAction);
   const [count, setCount] = useState(Math.max(1, content.form.questions.length));
@@ -228,6 +236,54 @@ export function PostingForm({
       </fieldset>
 
       <fieldset className="form grid-form">
+        <legend>넣고 빼는 칸</legend>
+        <p className="field-help full">
+          체크한 칸만 지원자에게 보입니다. 내용이 없는 칸은 체크해도 보이지 않습니다. 회사 소개와
+          복지는 <Link href="/ats/settings">채용 설정</Link>에 적은 내용을, 사진은 저장한 뒤 "공고
+          꾸미기"에서 넣습니다.
+        </p>
+        <div className="section-picks full">
+          {SECTION_KEYS.map((key) => (
+            <label key={key} className="consent">
+              <input
+                type="checkbox"
+                name={`section_${key}`}
+                defaultChecked={content.sections.includes(key)}
+              />{" "}
+              {SECTIONS[key]}
+            </label>
+          ))}
+        </div>
+        <label>
+          채용부서 소개(선택)
+          <textarea
+            name="teamIntro"
+            rows={4}
+            maxLength={INTRO_MAX}
+            defaultValue={content.teamIntro}
+            placeholder="예: 영업 3명, 기술 지원 2명이 함께 일합니다"
+          />
+        </label>
+        <label>
+          근무환경(선택)
+          <textarea
+            name="spaceIntro"
+            rows={4}
+            maxLength={INTRO_MAX}
+            defaultValue={content.spaceIntro}
+            placeholder="예: 지하철역에서 걸어서 5분이고, 집중해서 일하는 방이 따로 있습니다"
+          />
+        </label>
+        {shared ? (
+          <label className="consent full">
+            <input type="checkbox" name="sharedRefresh" /> 회사 소개와 복지를 지금 채용 설정의
+            내용으로 바꿉니다. 게시한 뒤 채용 설정이 바뀌었습니다.
+            <input type="hidden" name="brandVersion" value={shared.brandVersion} />
+          </label>
+        ) : null}
+      </fieldset>
+
+      <fieldset className="form grid-form">
         <legend>지원서 항목</legend>
         <p className="field-help full">
           이름, 이메일, 휴대폰은 항상 받습니다. 나머지는 꼭 필요한 것만 고르세요.
@@ -320,7 +376,7 @@ const STEP_TEXT = {
   publish: {
     button: "공고 게시",
     confirm:
-      "공고 내용, 지원서 항목, 일하는 환경, 보관 기간을 확인했습니다. 게시한 뒤에는 지울 수 없습니다.",
+      "공고 내용, 지원서 항목, 회사 소개, 복지, 보관 기간을 확인했습니다. 게시한 뒤에는 지울 수 없습니다.",
   },
   close: {
     button: "접수 마감",
@@ -340,6 +396,7 @@ export function StepForm({
 }: Target & { step: keyof typeof STEP_TEXT; retentionDays: number; brandVersion: number }) {
   const { state, pending, form } = useAtsForm(movePostingAction);
   const { button, confirm } = STEP_TEXT[step];
+  const [asking, setAsking] = useState(false);
   return (
     <form {...form} className="form">
       <input type="hidden" name="id" value={id} />
@@ -350,10 +407,57 @@ export function StepForm({
       <label className="consent">
         <input type="checkbox" name="confirmed" required /> {confirm}
       </label>
-      <Result state={state} />
-      <button type="submit" disabled={pending}>
-        {pending ? "처리 중…" : button}
-      </button>
+      {step === "close" ? (
+        <>
+          <button
+            type="submit"
+            onClick={(event) => {
+              // 확인 칸에서 Enter를 눌러도 이 단추를 거치므로 안내가 먼저 나온다.
+              event.preventDefault();
+              if (event.currentTarget.form?.reportValidity()) setAsking(true);
+            }}
+          >
+            {button}
+          </button>
+          {asking ? (
+            <WorkspaceDialog
+              title="잡포털 공고도 마감했나요?"
+              busy={pending}
+              close={() => setAsking(false)}
+            >
+              <p>
+                사람인, 잡코리아 같은 곳에 이 공고를 올렸다면 그쪽 공고는 자동으로 마감되지
+                않습니다. 직접 마감해 주세요.
+              </p>
+              <p className="muted">
+                여기서 마감하면 잡포털에 붙인 사진이 보이지 않고, 지원 단추를 눌러도 지원할 수
+                없습니다.
+              </p>
+              <Result state={state} />
+              <div className="button-row">
+                <button type="submit" disabled={pending}>
+                  {pending ? "처리 중…" : "확인했고, 마감합니다"}
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={pending}
+                  onClick={() => setAsking(false)}
+                >
+                  돌아가기
+                </button>
+              </div>
+            </WorkspaceDialog>
+          ) : null}
+        </>
+      ) : (
+        <>
+          <Result state={state} />
+          <button type="submit" disabled={pending}>
+            {pending ? "처리 중…" : button}
+          </button>
+        </>
+      )}
     </form>
   );
 }
