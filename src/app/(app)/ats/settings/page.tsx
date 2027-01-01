@@ -1,9 +1,16 @@
-import { atsAccess, listTemplates, readBrand, retentionSetting } from "@/modules/ats";
+import {
+  atsAccess,
+  listTemplates,
+  noticeTemplates,
+  readBrand,
+  retentionSetting,
+} from "@/modules/ats";
 import { retentionText } from "@/modules/ats/client";
 import { getTenant } from "@/modules/core-hr";
 import { formatAt, loadShell } from "../../shell";
 import { CareerForm, RetentionForm } from "../forms";
 import { BrandForm } from "../looks-form";
+import { NoticeTemplateForm } from "../notice-forms";
 import { DeleteTemplateForm } from "../plan-form";
 import { loadAts } from "../view";
 
@@ -12,11 +19,12 @@ export default async function AtsSettingsPage() {
     ...(await retentionSetting(tx)),
     brand: await readBrand(tx),
     company: (await getTenant(tx)).name,
+    notices: await noticeTemplates(tx),
     // 서식은 HR 담당자에게만 보인다.
     templates: (await atsAccess(tx)).canWrite ? await listTemplates(tx) : null,
   }));
   if (!result.ok) return <p className="alert">{result.message}</p>;
-  const { days, version, canEdit, career, templates, brand, company } = result.value;
+  const { days, version, canEdit, career, templates, brand, company, notices } = result.value;
   const { timezone } = await loadShell();
   return (
     <>
@@ -68,6 +76,17 @@ export default async function AtsSettingsPage() {
           <p className="field-help">전사 범위 HR 담당자만 바꿀 수 있습니다.</p>
         )}
       </section>
+      {canEdit ? (
+        <section className="panel" aria-labelledby="notices-heading">
+          <h2 id="notices-heading">지원자 안내 메일 글</h2>
+          <p className="muted">
+            모든 공고의 안내 메일이 이 글로 시작합니다. 보내기 직전에도 고칠 수 있습니다.
+          </p>
+          {notices.map((x) => (
+            <NoticeTemplateForm key={`${x.kind}:${x.version}`} {...x} />
+          ))}
+        </section>
+      ) : null}
       <section className="panel" aria-labelledby="retention-heading">
         <h2 id="retention-heading">지원자 정보 보관 기간</h2>
         <p>

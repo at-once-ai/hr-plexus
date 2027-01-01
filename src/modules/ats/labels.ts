@@ -523,3 +523,44 @@ export type ApplicationInput = {
   graduation?: string;
   answers: string[];
 };
+
+// ---- 지원자 안내 메일(2-3d-1, T1~T3) ----
+export const NOTICE_KINDS = {
+  rejected: "불합격 통보",
+  passed: "합격 통보",
+  delay: "지연 안내",
+  process: "전형 변경 안내",
+} as const;
+export type NoticeKind = keyof typeof NOTICE_KINDS;
+export type NoticeStatus = "sending" | "sent" | "mocked" | "failed" | "direct";
+export const isNoticeKind = (value: string): value is NoticeKind =>
+  Object.hasOwn(NOTICE_KINDS, value);
+export const isResultNotice = (kind: NoticeKind) => kind === "passed" || kind === "rejected";
+export const NOTICE = { people: 50, subject: 100, body: 3000, memo: 300 } as const;
+// 보낼 때 지원자마다 바꿔 넣는 말
+export const NOTICE_WORDS = ["{이름}", "{공고}", "{회사}"] as const;
+export const fillNotice = (
+  text: string,
+  words: { name: string; posting: string; company: string },
+) =>
+  text.replace(/\{(이름|공고|회사)\}/g, (_, key: string) =>
+    key === "이름" ? words.name : key === "공고" ? words.posting : words.company,
+  );
+export const NOTICE_DEFAULTS: Record<NoticeKind, { subject: string; body: string }> = {
+  rejected: {
+    subject: "{공고} 전형 결과를 안내드립니다",
+    body: "{이름} 님, 안녕하세요.\n{회사} 채용 담당자입니다.\n\n{공고}에 지원해 주셔서 감사합니다.\n아쉽게도 이번 전형에서는 함께하지 못하게 되었습니다.\n\n시간을 내어 지원해 주신 데 다시 한번 감사드립니다.\n\n{회사} 드림",
+  },
+  passed: {
+    subject: "{공고} 최종 합격을 안내드립니다",
+    body: "{이름} 님, 안녕하세요.\n{회사} 채용 담당자입니다.\n\n{공고}에 최종 합격하셨습니다. 축하드립니다.\n입사 절차와 필요한 내용은 담당자가 따로 안내드리겠습니다.\n\n{회사} 드림",
+  },
+  delay: {
+    subject: "{공고} 전형 일정이 늦어지고 있습니다",
+    body: "{이름} 님, 안녕하세요.\n{회사} 채용 담당자입니다.\n\n{공고} 전형 결과를 아직 정하지 못해 안내가 늦어지고 있습니다.\n기다리시게 해 죄송합니다. 결과가 정해지는 대로 알려 드리겠습니다.\n\n{회사} 드림",
+  },
+  process: {
+    subject: "{공고} 전형 절차가 바뀌었습니다",
+    body: "{이름} 님, 안녕하세요.\n{회사} 채용 담당자입니다.\n\n지원하신 {공고}의 전형 절차가 바뀌어 안내드립니다.\n바뀐 절차는 채용 페이지의 공고에서 확인하실 수 있습니다.\n\n{회사} 드림",
+  },
+};

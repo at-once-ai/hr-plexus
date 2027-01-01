@@ -208,6 +208,11 @@ export const AUDIT_LABELS: Record<string, string> = {
   "ats.application.file": "지원서 첨부 열람",
   "ats.application.move": "지원자 단계 이동",
   "ats.application.undo": "지원자 단계 이동 되돌리기",
+  "ats.notice.list": "지원자 안내 메일 화면 열람",
+  "ats.notice.start": "지원자 안내 메일 발송 시작",
+  "ats.notice.send": "지원자 안내 메일 발송 결과",
+  "ats.notice.direct": "지원자 결과 직접 알림 기록",
+  "ats.notice.template": "지원자 안내 메일 글 변경",
   "ats.interview.plan": "면접 평가 항목 변경",
   "ats.template.save": "평가표 서식 저장",
   "ats.template.delete": "평가표 서식 삭제",
@@ -282,6 +287,7 @@ const TARGET_LABELS: Record<string, string> = {
   ats_posting: "채용 공고",
   ats_settings: "채용 설정",
   ats_application: "지원서",
+  ats_notice_template: "지원자 안내 메일 글",
 };
 
 export function auditTargetLabel(targetType: string | null) {

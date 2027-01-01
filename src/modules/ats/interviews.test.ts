@@ -1053,6 +1053,9 @@ describe("공고 화면(2-3g-1)", () => {
     const id = await receive(posting);
     const rest = await receive(posting);
     expect((await head(posting)).todo).toEqual({
+      untold: 2,
+      untoldPassed: 0,
+      untoldRejected: 0,
       unread: 2,
       unassigned: 0,
       waiting: 0,

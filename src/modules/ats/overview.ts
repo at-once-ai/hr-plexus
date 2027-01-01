@@ -4,6 +4,7 @@ import type { Tx } from "@/db/client";
 import { loadOrgNames } from "@/modules/core-hr";
 import { submittedCount, waitingCount } from "./applicants";
 import { activeStages } from "./labels";
+import { untoldCount } from "./notices";
 import { atsApplications, atsInterviewPlans, atsPostings } from "./schema";
 import { AtsError, applicantCounts, jobNames, readCareer, requireRead, UUID_RE } from "./service";
 import { readStages } from "./stages";
@@ -18,6 +19,12 @@ async function todoCounts(tx: Tx, postingId: string) {
       waiting: sql<number>`(count(*) filter (where interview_round is not null and ${waitingCount} > 0))::int`,
       evaluated: sql<number>`(count(*) filter (where interview_round is not null and ${waitingCount} = 0 and ${submittedCount} > 0))::int`,
       decide: sql<number>`(count(*) filter (where stage = ${last?.id ?? null}::text and interview_round is null))::int`,
+      // 공고를 종료하려면 모두에게 지금 결과를 알려야 한다(R11).
+      untold: sql<number>`(count(*) filter (where not exists (select 1 from ats_notices n
+        where n.application_id = ats_applications.id and n.stage_version = ats_applications.stage_version
+          and n.kind = ats_applications.stage and n.status in ('sent', 'mocked', 'direct'))))::int`,
+      untoldPassed: untoldCount("passed"),
+      untoldRejected: untoldCount("rejected"),
     })
     .from(atsApplications)
     .where(eq(atsApplications.postingId, postingId));

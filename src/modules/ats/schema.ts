@@ -21,6 +21,8 @@ import {
   type EmploymentType,
   type InterviewItem,
   NO_CRITERIA,
+  type NoticeKind,
+  type NoticeStatus,
   type PhotoSection,
   type PostingStage,
   type PostingStatus,
@@ -229,6 +231,39 @@ export const atsApplicationEvents = pgTable(
     createdAt: at("created_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.tenantId, t.applicationId, t.version] })],
+);
+
+// 2-3d-1 회사 공통 안내 메일 글과 지원자에게 보낸 기록(0072).
+export const atsNoticeTemplates = pgTable(
+  "ats_notice_templates",
+  {
+    tenantId: tenantId(),
+    kind: text("kind").$type<NoticeKind>().notNull(),
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    version: integer("version").notNull().default(1),
+    updatedBy: uuid("updated_by"),
+    updatedAt: at("updated_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.kind] })],
+);
+
+export const atsNotices = pgTable(
+  "ats_notices",
+  {
+    id: uuid("id").notNull().defaultRandom(),
+    tenantId: tenantId(),
+    applicationId: uuid("application_id").notNull(),
+    kind: text("kind").$type<NoticeKind>().notNull(),
+    stageVersion: integer("stage_version").notNull(),
+    sealed: jsonb("sealed").$type<Envelope>().notNull(),
+    status: text("status").$type<NoticeStatus>().notNull().default("sending"),
+    attempts: integer("attempts").notNull().default(1),
+    createdBy: uuid("created_by"),
+    createdAt: at("created_at").notNull().defaultNow(),
+    triedAt: at("tried_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.id] })],
 );
 
 // 2-3c-2 평가 항목. 바뀐 내용은 DB(0068)가 따로 남기고, 이미 낸 평가는 낼 때의 항목으로 보인다. 면접 이름은 전형 단계에 있다.

@@ -113,3 +113,23 @@ export function applicationConfirmEmail(
     html: `<!doctype html><html lang="ko"><body><main><h1>${escapeHtml(company)}</h1><p>${escapeHtml(lead)}</p><p><a href="${escapeHtml(link)}">이메일 확인하기</a></p><p>${note}</p></main></body></html>`,
   };
 }
+
+// 지원자 안내(PRD 5.2 T1~T3). 제목과 글은 HR이 보내기 전에 확인한 그대로 나간다. 링크와 첨부는 넣지 않는다.
+export function applicantNoticeEmail(
+  to: string,
+  input: { company: string; subject: string; body: string },
+): TransactionalEmail {
+  const config = emailDeliveryConfig();
+  // 계정 메일을 실제로 켜도 시험용 채용 메일은 나가지 않는다.
+  if (config.mode !== "mock") throw new Error("CAREER_EMAIL_NOT_ALLOWED");
+  const [company, title] = [input.company, input.subject].map((v) =>
+    v.replace(/\p{Cc}/gu, " ").trim(),
+  );
+  const note = "시험용 안내입니다.";
+  return {
+    to,
+    subject: `[${company}] ${title} (시험용)`,
+    text: `${input.body}\n\n${note}`,
+    html: `<!doctype html><html lang="ko"><body><main><p>${escapeHtml(input.body).replace(/\n/g, "<br>")}</p><p>${note}</p></main></body></html>`,
+  };
+}

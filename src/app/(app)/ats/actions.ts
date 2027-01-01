@@ -18,8 +18,11 @@ import {
   PlanConfirm,
   type PlanEffect,
   type PostingInput,
+  recordDirectNotice,
   type Staff,
+  saveNoticeTemplate,
   saveTemplate,
+  sendNotices,
   setBrand,
   setCareer,
   setCover,
@@ -50,6 +53,8 @@ import { atsMessage } from "./view";
 export type AtsState = {
   message?: string;
   error?: string;
+  // 안내 메일을 처리해 고른 사람을 비워야 하는지
+  sent?: boolean;
   // 옮긴 뒤 면접관 배정 결과
   note?: string;
   // 저장하기 전에 확인할, 영향을 받는 평가 수
@@ -267,9 +272,89 @@ export async function moveApplicantsAction(_prev: AtsState, data: FormData): Pro
       ? " 정해 둔 면접관을 배정했습니다."
       : ` ${count > 1 ? `${count - assigned}명은 ` : ""}배정된 면접관이 없습니다. 면접 준비에서 정해 주세요.`;
   return {
-    message: `${count}명의 단계를 옮겼습니다. 지원자에게는 알리지 않았습니다.${note}`,
+    message: `${count}명의 단계를 옮겼습니다. 지원자에게는 알리지 않았습니다. 안내 메일 탭에서 보낼 수 있습니다.${note}`,
     note,
   };
+}
+
+// 보내기 전 자리를 남기는 일과 결과를 적는 일은 따로 저장한다. 메일을 보내는 동안 DB를 잡아 두지 않는다.
+export async function sendNoticesAction(_prev: AtsState, data: FormData): Promise<AtsState> {
+  const session = await requireSession();
+  const targets = data.getAll("applicant").map((value) => {
+    const [id, version] = String(value).split(":");
+    return { id, version: whole(version ?? "") };
+  });
+  // 화면에서 본 그 사람의 마지막 안내
+  const seen = new Map(data.getAll("seen").map((v) => String(v).split(":") as [string, string]));
+  let count: Awaited<ReturnType<typeof sendNotices>>;
+  try {
+    count = await sendNotices(
+      (fn) => withSession(getDb(), session, fn),
+      trimmed(data, "postingId"),
+      {
+        kind: trimmed(data, "kind"),
+        targets: targets.map((x) => ({ ...x, seen: seen.get(x.id) ?? "" })),
+        subject: text(data, "subject"),
+        body: text(data, "body"),
+        unconfirmed: data.get("unconfirmed") === "on",
+      },
+    );
+  } catch (error) {
+    return {
+      error:
+        atsMessage(error) ??
+        "안내를 끝까지 처리하지 못했습니다. 새로 고쳐 보낸 기록을 먼저 확인해 주세요.",
+    };
+  }
+  revalidatePath("/ats", "layout");
+  const done = [
+    count.sent > 0 ? `${count.sent}명에게 보냈습니다.` : "",
+    count.mocked > 0
+      ? `${count.mocked}명을 시험용으로 처리했습니다. 실제 메일은 나가지 않았습니다.`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  if (count.failed + count.unknown === 0) return { message: done, sent: true };
+  const wrong = [
+    done,
+    count.failed > 0
+      ? `${count.failed}명에게는 보내지 못했습니다. 그 사람만 다시 보내 주세요.`
+      : "",
+    count.unknown > 0
+      ? `${count.unknown}명은 나갔는지 확인하지 못했습니다. 10분 뒤 보낸 기록을 확인해 주세요.`
+      : "",
+  ];
+  return { error: wrong.filter(Boolean).join(" "), sent: true };
+}
+
+export async function directNoticeAction(_prev: AtsState, data: FormData): Promise<AtsState> {
+  const [id, version, seen] = trimmed(data, "applicant").split(":");
+  const result = await run((tx) =>
+    recordDirectNotice(tx, trimmed(data, "postingId"), {
+      id,
+      version: whole(version ?? ""),
+      seen: seen ?? "",
+      kind: trimmed(data, "kind"),
+      memo: text(data, "memo"),
+    }),
+  );
+  if (result.error !== undefined) return { error: result.error };
+  revalidatePath("/ats", "layout");
+  return { message: "직접 알렸음으로 기록했습니다.", sent: true };
+}
+
+export async function noticeTemplateAction(_prev: AtsState, data: FormData): Promise<AtsState> {
+  const result = await run((tx) =>
+    saveNoticeTemplate(tx, trimmed(data, "kind"), {
+      subject: text(data, "subject"),
+      body: text(data, "body"),
+      version: whole(trimmed(data, "version")),
+    }),
+  );
+  if (result.error !== undefined) return { error: result.error };
+  revalidatePath("/ats", "layout");
+  return { message: "저장했습니다. 다음에 보내는 안내부터 이 글로 시작합니다." };
 }
 
 export async function interviewPlanAction(_prev: AtsState, data: FormData): Promise<AtsState> {
