@@ -23,7 +23,14 @@ import {
   viewApplicant,
   viewPosting,
 } from ".";
-import { DEFAULT_FORM, NOTICE_VERSION, needsReason, SECTION_KEYS, stageFlow } from "./labels";
+import {
+  DEFAULT_FORM,
+  NO_CRITERIA,
+  NOTICE_VERSION,
+  needsReason,
+  SECTION_KEYS,
+  stageFlow,
+} from "./labels";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let c: Awaited<ReturnType<typeof setupAuthCompany>>;
@@ -41,6 +48,7 @@ const content = (orgId: string) => ({
   sections: SECTION_KEYS,
   teamIntro: "",
   spaceIntro: "",
+  criteria: { ...NO_CRITERIA, career: "experienced" as const, min: 3 },
   employmentType: "regular" as const,
   headcount: 2,
   workLocation: "서울",
@@ -86,6 +94,7 @@ async function receive(
       email,
       phone: over.phone ?? `010-0000-${String(n).padStart(4, "0")}`,
       career: "합성경력",
+      careerYears: "y1",
       education: "",
       coverLetter: "",
       answers: ["합성동기"],
@@ -218,6 +227,7 @@ describe("지원자 보기", () => {
       updatePosting(tx, posting, 2, {
         ...content(c.orgs.team1),
         form: { ...DEFAULT_FORM, career: "off", questions: [] },
+        criteria: NO_CRITERIA,
         reason: "질문 정리",
         fairChange: true,
       }),
@@ -225,6 +235,9 @@ describe("지원자 보기", () => {
     const seen = await c.as("hrAll", (tx) => viewApplicant(tx, id));
     expect(seen.answers.answers).toEqual([{ label: "지원 동기", value: "합성동기" }]);
     expect(seen.form?.questions).toHaveLength(1);
+    // 조건에 못 미쳐도 접수되고, 낼 때 본 조건과 답을 함께 준다(L4).
+    expect(seen.criteria).toMatchObject({ career: "experienced", min: 3 });
+    expect(seen.answers.careerYears).toBe("y1");
     expect(seen.files).toMatchObject([{ no: 1, name: "이력서.pdf", pages: [{}, {}] }]);
     const page = (record: boolean, file = 1, no = 2, who = "hrAll") =>
       as(who, (tx) => applicantPage(tx, id, file, no, record));

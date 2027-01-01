@@ -13,18 +13,20 @@ import {
 } from "drizzle-orm/pg-core";
 import { tenantId } from "@/db/tenants";
 import type { Envelope } from "./crypto";
-import type {
-  ApplicationForm,
-  Benefit,
-  ChangeKind,
-  EmploymentType,
-  InterviewItem,
-  PhotoSection,
-  PostingStage,
-  PostingStatus,
-  RevisionContent,
-  SectionKey,
-  Stage,
+import {
+  type ApplicationForm,
+  type Benefit,
+  type ChangeKind,
+  type Criteria,
+  type EmploymentType,
+  type InterviewItem,
+  NO_CRITERIA,
+  type PhotoSection,
+  type PostingStage,
+  type PostingStatus,
+  type RevisionContent,
+  type SectionKey,
+  type Stage,
 } from "./labels";
 
 // 2-3a 채용 공고(PRD 5.2). 권한·상태 순서·이력은 0062 마이그레이션의 RLS와 트리거가 지킨다.
@@ -75,6 +77,7 @@ export const atsPostings = pgTable("ats_postings", {
   companyIntro: text("company_intro").notNull().default(""),
   benefits: jsonb("benefits").$type<Benefit[]>().notNull().default([]),
   form: jsonb("form").$type<ApplicationForm>().notNull(),
+  criteria: jsonb("criteria").$type<Criteria>().notNull().default(NO_CRITERIA),
   changeReason: text("change_reason"),
   retentionDays: integer("retention_days"),
   version: integer("version").notNull().default(1),

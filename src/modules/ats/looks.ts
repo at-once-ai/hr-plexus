@@ -10,9 +10,11 @@ import {
   BENEFIT,
   BENEFITS,
   type Benefit,
+  type BenefitIcon,
   COVER_PRESETS,
   DEFAULT_COLOR,
   INTRO_MAX,
+  isOwnBenefit,
   PHOTO,
   PHOTO_SECTIONS,
   PICTURE,
@@ -151,24 +153,28 @@ function checkBenefits(input: unknown): Benefit[] {
       throw wrong();
     }
     const note = clean(detail, "복지 설명", BENEFIT.detail);
-    if (icon === "custom") {
+    if (icon !== "custom" && !Object.hasOwn(BENEFITS, icon)) throw wrong();
+    if (icon === "custom" || (x as Benefit).own === true) {
       const label = clean(name, "복지 이름", BENEFIT.name);
       if (!label && note) throw invalid("직접 추가한 복지의 이름을 적어 주세요.");
-      return label ? [{ icon, name: label, detail: note }] : [];
+      if (!label) return [];
+      const row = { icon: icon as BenefitIcon, name: label, detail: note };
+      return [icon === "custom" ? row : { ...row, own: true }];
     }
-    if (!Object.hasOwn(BENEFITS, icon) || used.has(icon)) throw wrong();
+    if (used.has(icon)) throw wrong();
     used.add(icon);
     const key = icon as keyof typeof BENEFITS;
     return [{ icon: key, name: BENEFITS[key], detail: note }];
   });
-  if (list.filter((b) => b.icon === "custom").length > BENEFIT.custom) {
+  if (list.filter(isOwnBenefit).length > BENEFIT.custom) {
     throw invalid(`복지는 ${BENEFIT.custom}개까지 직접 추가할 수 있습니다.`);
   }
   return list;
 }
 // DB의 jsonb는 키 순서를 바꿔 돌려주므로 순서를 맞춰 견준다.
 export const sameBenefits = (a: Benefit[], b: Benefit[]) => {
-  const key = (list: Benefit[]) => JSON.stringify(list.map((x) => [x.icon, x.name, x.detail]));
+  const key = (list: Benefit[]) =>
+    JSON.stringify(list.map((x) => [x.icon, x.name, x.detail, isOwnBenefit(x)]));
   return key(a) === key(b);
 };
 

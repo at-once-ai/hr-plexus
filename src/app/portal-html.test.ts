@@ -1,6 +1,6 @@
 import sharp from "sharp";
 import { expect, it } from "vitest";
-import { BENEFITS, DEFAULT_FORM, SECTION_KEYS } from "@/modules/ats/labels";
+import { BENEFITS, DEFAULT_FORM, NO_CRITERIA, SECTION_KEYS } from "@/modules/ats/labels";
 import { GET } from "./api/careers/icon/route";
 import { BENEFIT_ICONS } from "./benefit-icons";
 import { type PortalPosting, portalHtml } from "./portal-html";
@@ -30,6 +30,7 @@ const posting = (over: Partial<PortalPosting> = {}): PortalPosting => ({
     sections: SECTION_KEYS,
     teamIntro: "",
     spaceIntro: "",
+    criteria: NO_CRITERIA,
   },
   sections: [
     {
@@ -64,6 +65,21 @@ it("잡포털이 막을 수 있는 태그를 쓰지 않고 그림과 지원 주�
   // 밝은 회사 색 위의 글자는 검은색이다.
   expect(html).toContain("background-color:#ffe066;color:#000000;");
   expect(html.match(/<tr>/g)?.length).toBe(html.match(/<\/tr>/g)?.length);
+});
+
+it("정한 조건만 윗부분에 보인다", () => {
+  const base = posting();
+  expect(portalHtml(base, "https://hr.test")).not.toContain("학력");
+  const criteria = {
+    career: "experienced",
+    min: 3,
+    max: null,
+    degree: "any",
+    expected: false,
+  } as const;
+  const html = portalHtml({ ...base, content: { ...base.content, criteria } }, "https://hr.test");
+  expect(html).toContain("<strong>3년 이상</strong>");
+  expect(html).toContain("<strong>무관</strong>");
 });
 
 it("공고에 적은 글은 태그로 해석되지 않는다", () => {
@@ -107,7 +123,7 @@ it("공고에 적은 글은 태그로 해석되지 않는다", () => {
 });
 
 it("복지 아이콘은 모두 그려지고 다른 사이트에서 불러올 수 있다", async () => {
-  expect(Object.keys(BENEFITS)).toHaveLength(27);
+  expect(Object.keys(BENEFITS)).toHaveLength(60);
   const seen = new Set<string>();
   for (const name of Object.keys(BENEFIT_ICONS)) {
     const reply = await GET(new Request(`https://hr.test/api/careers/icon?name=${name}`));
@@ -117,7 +133,7 @@ it("복지 아이콘은 모두 그려지고 다른 사이트에서 불러올 수
     expect(channels[3].max, name).toBeGreaterThan(200);
     seen.add(image.toString("base64"));
   }
-  expect(seen.size).toBe(28);
+  expect(seen.size).toBe(61);
   for (const name of ["", "toString", "../x"]) {
     const reply = await GET(
       new Request(`https://hr.test/api/careers/icon?name=${encodeURIComponent(name)}`),

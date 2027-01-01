@@ -12,12 +12,15 @@ import {
 } from "react";
 import {
   BENEFIT,
+  BENEFIT_GROUPS,
   BENEFITS,
   type Benefit,
+  type BenefitIcon,
   BRAND_COLORS,
   COVER_PRESETS,
   DEFAULT_COLOR,
   INTRO_MAX,
+  isOwnBenefit,
   onBrand,
   PHOTO,
   PHOTO_SECTIONS,
@@ -448,20 +451,91 @@ export function PhotoEditor({
   );
 }
 
-// 복지 고르기(K2). 기본 항목은 체크하고 설명을 적는다. 고른 결과는 JSON 한 칸으로 보낸다.
+type BaseKey = keyof typeof BENEFITS;
+const ICON_KEYS: BenefitIcon[] = ["custom", ...(Object.keys(BENEFITS) as BaseKey[])];
+const iconName = (icon: BenefitIcon) => (icon === "custom" ? "별" : BENEFITS[icon]);
+
+// 직접 추가한 복지의 아이콘(L5). 단추를 누르면 펼쳐 고른다.
+function IconPicker({
+  id,
+  value,
+  label,
+  onPick,
+}: {
+  id: string;
+  value: BenefitIcon;
+  label: string;
+  onPick: (icon: BenefitIcon) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="icon-picker">
+      <button
+        type="button"
+        className="secondary"
+        aria-expanded={open}
+        aria-label={`${label} 아이콘 고르기, 지금 ${iconName(value)}`}
+        onClick={() => setOpen(!open)}
+      >
+        <BenefitMark icon={value} />
+        아이콘
+      </button>
+      {open ? (
+        <fieldset>
+          <legend className="visually-hidden">{label} 아이콘</legend>
+          {ICON_KEYS.map((icon) => (
+            <label key={icon} title={iconName(icon)}>
+              <input
+                type="radio"
+                name={`icon-${id}`}
+                checked={icon === value}
+                onChange={() => onPick(icon)}
+              />
+              <BenefitMark icon={icon} />
+              <span className="visually-hidden">{iconName(icon)}</span>
+            </label>
+          ))}
+        </fieldset>
+      ) : null}
+    </div>
+  );
+}
+
+// 복지 고르기(K2, L5, L6). 기본 항목은 묶음을 펼치거나 찾아 고르고 설명을 적는다. 고른 결과는 JSON 한 칸으로 보낸다.
 function BenefitFields({ benefits }: { benefits: Benefit[] }) {
+  // 고른 순서가 공고에 보이는 순서다.
   const [picked, setPicked] = useState<Record<string, string>>(
-    Object.fromEntries(benefits.filter((b) => b.icon !== "custom").map((b) => [b.icon, b.detail])),
+    Object.fromEntries(benefits.filter((b) => !isOwnBenefit(b)).map((b) => [b.icon, b.detail])),
   );
   const [custom, setCustom] = useState(
     benefits
-      .filter((b) => b.icon === "custom")
-      .map((b, key) => ({ key, name: b.name, detail: b.detail })),
+      .filter(isOwnBenefit)
+      .map((b, key) => ({ key, icon: b.icon, name: b.name, detail: b.detail })),
   );
-  const base = (Object.keys(BENEFITS) as (keyof typeof BENEFITS)[]).filter((key) => key in picked);
+  const [query, setQuery] = useState("");
+  // 이미 고른 항목이 있는 묶음은 처음부터 펼쳐 둔다.
+  const [opened] = useState(
+    Object.entries(BENEFIT_GROUPS)
+      .filter(([, keys]) => keys.some((key) => key in picked))
+      .map(([group]) => group),
+  );
+  const words = query.replace(/\s/g, "").toLowerCase();
+  const groups = Object.entries(BENEFIT_GROUPS)
+    .map(([group, keys]) => ({
+      group,
+      keys: keys.filter((key) =>
+        `${BENEFITS[key]}${group}`.replace(/\s/g, "").toLowerCase().includes(words),
+      ),
+      count: keys.filter((key) => key in picked).length,
+    }))
+    .filter((g) => g.keys.length > 0);
   const value = [
-    ...base.map((icon) => ({ icon, name: BENEFITS[icon], detail: picked[icon] })),
-    ...custom.map(({ name, detail }) => ({ icon: "custom", name, detail })),
+    ...Object.keys(picked).map((key) => ({
+      icon: key,
+      name: BENEFITS[key as BaseKey],
+      detail: picked[key],
+    })),
+    ...custom.map(({ icon, name, detail }) => ({ icon, name, detail, own: true })),
   ];
   return (
     <fieldset className="benefit-picks">
@@ -471,34 +545,59 @@ function BenefitFields({ benefits }: { benefits: Benefit[] }) {
         실제로 누릴 수 있는 것만 고르고 설명을 적어 주세요. 바꾸면 앞으로 게시하는 공고부터
         보입니다. 이미 게시한 공고는 "공고 고치기"에서 새로 가져올 수 있습니다.
       </p>
-      <ul>
-        {(Object.keys(BENEFITS) as (keyof typeof BENEFITS)[]).map((key) => (
-          <li key={key}>
-            <label className="consent">
-              <input
-                type="checkbox"
-                checked={key in picked}
-                onChange={(event) => {
-                  const { [key]: _, ...rest } = picked;
-                  setPicked(event.target.checked ? { ...picked, [key]: "" } : rest);
-                }}
-              />
-              <BenefitMark icon={key} />
-              {BENEFITS[key]}
-            </label>
-            {key in picked ? (
-              <input
-                type="text"
-                aria-label={`${BENEFITS[key]} 설명(선택)`}
-                placeholder="설명(선택)"
-                maxLength={BENEFIT.detail}
-                value={picked[key]}
-                onChange={(event) => setPicked({ ...picked, [key]: event.target.value })}
-              />
-            ) : null}
-          </li>
-        ))}
-      </ul>
+      <label>
+        복지 찾기
+        <input
+          type="search"
+          value={query}
+          placeholder="예: 구독, 휴가"
+          onChange={(event) => setQuery(event.target.value)}
+          // 찾다가 Enter를 눌러도 저장되지 않게 한다.
+          onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
+        />
+      </label>
+      <p className="field-help" role="status">
+        {Object.keys(picked).length}개 골랐습니다.
+        {groups.length === 0 ? " 찾는 항목이 없으면 아래에서 직접 추가해 주세요." : ""}
+      </p>
+      {groups.map(({ group, keys, count }) => (
+        <details
+          key={`${group}${words ? "-찾기" : ""}`}
+          open={words ? true : opened.includes(group)}
+        >
+          <summary>
+            {group} {count > 0 ? <span className="badge">{count}개</span> : null}
+          </summary>
+          <ul>
+            {keys.map((key) => (
+              <li key={key}>
+                <label className="consent">
+                  <input
+                    type="checkbox"
+                    checked={key in picked}
+                    onChange={(event) => {
+                      const { [key]: _, ...rest } = picked;
+                      setPicked(event.target.checked ? { ...rest, [key]: "" } : rest);
+                    }}
+                  />
+                  <BenefitMark icon={key} />
+                  {BENEFITS[key]}
+                </label>
+                {key in picked ? (
+                  <input
+                    type="text"
+                    aria-label={`${BENEFITS[key]} 설명(선택)`}
+                    placeholder={key === "ai" ? "예: Claude, Gemini" : "설명(선택)"}
+                    maxLength={BENEFIT.detail}
+                    value={picked[key]}
+                    onChange={(event) => setPicked({ ...picked, [key]: event.target.value })}
+                  />
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ))}
       {custom.map((row, i) => {
         const set = (next: Partial<typeof row>) =>
           setCustom(custom.map((x) => (x === row ? { ...x, ...next } : x)));
@@ -510,7 +609,7 @@ function BenefitFields({ benefits }: { benefits: Benefit[] }) {
                 type="text"
                 maxLength={BENEFIT.name}
                 value={row.name}
-                placeholder="예: 반려동물 동반 출근"
+                placeholder="예: 반려식물 지원"
                 onChange={(event) => set({ name: event.target.value })}
               />
             </label>
@@ -523,6 +622,12 @@ function BenefitFields({ benefits }: { benefits: Benefit[] }) {
                 onChange={(event) => set({ detail: event.target.value })}
               />
             </label>
+            <IconPicker
+              id={String(row.key)}
+              value={row.icon}
+              label={`직접 추가 ${i + 1}`}
+              onPick={(icon) => set({ icon })}
+            />
             <button
               type="button"
               className="secondary"
@@ -541,7 +646,12 @@ function BenefitFields({ benefits }: { benefits: Benefit[] }) {
           onClick={() =>
             setCustom([
               ...custom,
-              { key: Math.max(-1, ...custom.map((x) => x.key)) + 1, name: "", detail: "" },
+              {
+                key: Math.max(-1, ...custom.map((x) => x.key)) + 1,
+                icon: "custom",
+                name: "",
+                detail: "",
+              },
             ])
           }
         >

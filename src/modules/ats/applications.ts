@@ -17,8 +17,11 @@ import {
   type ApplicationForm,
   type ApplicationInput,
   CAREER_SLUG,
+  CAREER_YEARS,
   FILES,
   FORM_FIELDS,
+  GRADUATIONS,
+  LAST_DEGREES,
   LINK_DAYS,
   MAX_MAILS,
   NOTICE_VERSION,
@@ -150,6 +153,10 @@ export type Answers = {
   career: string;
   education: string;
   coverLetter: string;
+  // 고른 답(L3). 2-3h-6 전에 낸 지원서에는 없다.
+  careerYears?: string;
+  degree?: string;
+  graduation?: string;
   // 공고를 나중에 고쳐도 무엇에 답했는지 알 수 있게 질문을 함께 둔다.
   answers: { label: string; value: string }[];
 };
@@ -169,11 +176,31 @@ export function checkAnswers(form: ApplicationForm, input: ApplicationInput): An
   if (!/^\+?[\d\s-]+$/.test(phone) || !/^\d{9,15}$/.test(phoneDigits(phone))) {
     throw invalid("휴대폰 번호를 다시 확인해 주세요. 예: 010-1234-5678");
   }
-  const field = (key: "career" | "education" | "coverLetter") => {
+  const choose = (key: "career" | "education", value: unknown, label: string, options: object) => {
+    if (form[key] === "off") return "";
+    // 고르는 칸이 없던 때 연 화면이다. 그 화면에서는 고를 수 없으니 새로 열게 한다.
+    if (value === undefined && form[key] === "required") {
+      throw invalid("지원서 양식이 바뀌었습니다. 쓴 내용을 옮겨 둔 뒤 새로 고쳐 주세요.");
+    }
+    if (value === undefined || value === "") {
+      if (form[key] === "required") throw invalid(`${label}을(를) 골라 주세요.`);
+      return "";
+    }
+    if (typeof value !== "string" || !Object.hasOwn(options, value)) {
+      throw invalid(`${label}을(를) 다시 골라 주세요.`);
+    }
+    return value;
+  };
+  const careerYears = choose("career", input.careerYears, "총 경력", CAREER_YEARS);
+  const degree = choose("education", input.degree, "최종 학력", LAST_DEGREES);
+  const studied = degree !== "" && degree !== "none";
+  const graduation = studied ? choose("education", input.graduation, "졸업 상태", GRADUATIONS) : "";
+  if (studied && !graduation) throw invalid("졸업 상태를 골라 주세요.");
+  const field = (key: "career" | "education" | "coverLetter", nothing = false) => {
     const value = text(input[key], FORM_FIELDS[key], APPLY_LIMITS[key], true);
     // 받지 않기로 한 항목은 보내도 저장하지 않는다.
     if (form[key] === "off") return "";
-    if (form[key] === "required" && !value) {
+    if (form[key] === "required" && !value && !nothing) {
       throw invalid(`${FORM_FIELDS[key]}은(는) 꼭 적어야 합니다.`);
     }
     return value;
@@ -195,8 +222,12 @@ export function checkAnswers(form: ApplicationForm, input: ApplicationInput): An
     name,
     email,
     phone,
-    career: field("career"),
-    education: field("education"),
+    careerYears,
+    degree,
+    graduation,
+    // 경력이 없거나 고등학교 졸업 전이면 자세히 적을 내용이 없을 수 있다.
+    career: field("career", careerYears === "new"),
+    education: field("education", degree === "none"),
     coverLetter: field("coverLetter"),
     answers,
   };

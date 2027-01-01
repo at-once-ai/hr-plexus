@@ -34,7 +34,7 @@ import {
   updatePosting,
   viewPosting,
 } from "@/modules/ats";
-import { NOTICE_VERSION } from "@/modules/ats/client";
+import { NO_CRITERIA, NOTICE_VERSION } from "@/modules/ats/client";
 import { withContext } from "@/modules/auth";
 import { startSubscription } from "@/modules/subscription";
 import { setupAuthCompany, TODAY } from "@/test/auth-fixture";
@@ -61,6 +61,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
     sections: ["company", "team", "benefits", "space"],
     teamIntro: "",
     spaceIntro: "",
+    criteria: NO_CRITERIA,
     employmentType: "regular",
     headcount: 1,
     workLocation: "서울",

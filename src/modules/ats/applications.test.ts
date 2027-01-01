@@ -23,8 +23,9 @@ import {
   updatePosting,
   viewPosting,
 } from ".";
+import { checkAnswers } from "./applications";
 import { unseal } from "./crypto";
-import { type ApplicationInput, DEFAULT_FORM, NOTICE_VERSION } from "./labels";
+import { type ApplicationInput, DEFAULT_FORM, NO_CRITERIA, NOTICE_VERSION } from "./labels";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let c: Awaited<ReturnType<typeof setupAuthCompany>>;
@@ -41,6 +42,7 @@ const posting = (over: Partial<PostingInput> = {}): PostingInput => ({
   sections: ["company", "team", "benefits", "space"],
   teamIntro: "",
   spaceIntro: "",
+  criteria: NO_CRITERIA,
   employmentType: "regular",
   headcount: 2,
   workLocation: "서울 본사",
@@ -77,6 +79,7 @@ const application = (over: Partial<ApplicationInput> = {}): ApplicationInput => 
   email: `applicant${++seq}@example.com`,
   phone: "010-0000-0000",
   career: "합성회사 3년",
+  careerYears: "y3",
   education: "",
   coverLetter: "",
   answers: ["합성동기"],
@@ -347,6 +350,11 @@ describe("지원서 접수", () => {
     for (const phone of ["010", "010-1234-567a", "전화"]) {
       await expect(send({ phone })).rejects.toThrow("휴대폰 번호를 다시");
     }
+    await expect(send({ careerYears: "" })).rejects.toThrow("총 경력을(를) 골라");
+    await expect(send({ careerYears: undefined })).rejects.toThrow("양식이 바뀌었습니다");
+    for (const careerYears of ["y21", "3", "toString", 3 as unknown as string]) {
+      await expect(send({ careerYears })).rejects.toThrow("다시 골라");
+    }
     await expect(send({ career: "" })).rejects.toThrow("꼭 적어야");
     await expect(send({ career: "가".repeat(4001) })).rejects.toThrow("4,000자");
     await expect(send({ answers: [" "] })).rejects.toThrow("질문에 답해");
@@ -357,16 +365,49 @@ describe("지원서 접수", () => {
     await expect(send({}, { ticket: "짧음" })).rejects.toThrow("다시 눌러");
     await expect(send({}, { notice: "2020-01-01" })).rejects.toThrow("안내가 바뀌었습니다");
     // 받지 않는 항목은 보내도 저장하지 않는다.
-    const input = request(id, { application: application({ education: "보내면안됨" }) });
+    const input = request(id, {
+      application: application({
+        education: "보내면안됨",
+        degree: "master",
+        graduation: "graduated",
+      }),
+    });
     await intake().apply("sample-co", ip(), input);
     const [row] = await raw<{ id: string; sealed: Parameters<typeof unseal>[0] }>(
       sql`select id, sealed from ats_applications where posting_id = ${id}`,
     );
     const opened = unseal(row.sealed, c.tenantId, [row.id, "application"], atsKeys()).toString();
-    expect(JSON.parse(opened).education).toBe("");
+    const kept = JSON.parse(opened);
+    expect([kept.education, kept.degree, kept.graduation, kept.careerYears]).toEqual([
+      "",
+      "",
+      "",
+      "y3",
+    ]);
     await expect(
       intake().finish("sample-co", input.ticket, "someone@example.com", 0),
     ).rejects.toThrow("작성 시간이 지났");
+  });
+
+  it("연차와 학위를 고르고, 조건에 못 미쳐도 접수한다", () => {
+    const form = { ...DEFAULT_FORM, career: "required", education: "required" } as const;
+    const check = (over: Partial<ApplicationInput>) =>
+      checkAnswers(form, { ...application(over), answers: [] });
+    const ok = { degree: "bachelor", graduation: "expected", education: "합성대 경영학" };
+    expect(check({ ...ok, careerYears: "y1" })).toMatchObject({ ...ok, careerYears: "y1" });
+    // 신입과 고등학교 졸업 전은 자세한 내용을 비워도 된다.
+    expect(
+      check({ careerYears: "new", career: "", degree: "none", graduation: "left", education: "" }),
+    ).toMatchObject({ careerYears: "new", degree: "none", graduation: "" });
+    expect(() => check({ ...ok, education: "" })).toThrow("꼭 적어야");
+    expect(() => check({ ...ok, degree: "" })).toThrow("최종 학력을(를) 골라");
+    expect(() => check({ ...ok, degree: "phd" })).toThrow("다시 골라");
+    expect(() => check({ ...ok, graduation: "" })).toThrow("졸업 상태을(를) 골라");
+    const optional = { ...DEFAULT_FORM, education: "optional" } as const;
+    const loose = (over: Partial<ApplicationInput>) =>
+      checkAnswers(optional, { ...application({ careerYears: "", ...over }), answers: [] });
+    expect(loose({})).toMatchObject({ careerYears: "", degree: "", graduation: "" });
+    expect(() => loose({ degree: "doctor" })).toThrow("졸업 상태를 골라");
   });
 
   it("마감 뒤에도 메일을 확인하고, 접수자가 있으면 종료할 수 없다", async () => {
