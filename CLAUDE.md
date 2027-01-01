@@ -29,8 +29,8 @@
 
 이 절은 덧붙이지 않고 **바꿔 쓴다**. 지난 내용은 README 진행 기록과 계획서에 남긴다.
 
-- 마지막 작업일: 2027-01-01. PRD: v1.30.119 확정.
-- **이어서 할 일:** PR104(2-3h-5)는 2027-01-01에 병합했다. 2-3h-6(경력 연차·학력 조건, 복지 아이콘 고르기)은 `docs/phase2-3h-6-plan.md`의 L1~L6을 사용자에게 확인받는 중이다. 확정하면 PRD에 반영하고 개발한다(`feat/ats-criteria-2-3h6-20270101`).
+- 마지막 작업일: 2027-01-01. PRD: v1.30.120 확정.
+- **이어서 할 일:** PR104(2-3h-5)는 2027-01-01에 병합했다. 2-3h-6(경력 연차·학력 조건, 복지 아이콘 고르기)은 `docs/phase2-3h-6-plan.md`의 L1~L6을 확정했고 개발 중이다(`feat/ats-criteria-2-3h6-20270101`).
 - **지금 단계:** 채용(2-3). 기준 N1~N15와 결과는 `docs/phase2-3h-ats-modern-proposal.md`.
 - **다음 순서:** 2-3h-6 → 2-3d(안내 메일·면접 시간, 사내메일·메신저 알림. 먼저 연결할 메신저를 시작 전에 정한다) → 2-3e → 2-3f. 그다음 협업은 `docs/phase-collab-proposal.md`의 "시작할 때 정할 것"부터.
 - **확인 서버:** `node .data/ats-apply-run.cjs npx next dev -p 3100`, DB `.data/pglite-ats-sections-20270101-i1`, 계정 `hr|hr-sales|exec|leader|member|admin@f4212aad.example.com`, 비밀번호 `sample1234`. 새 디자인 시안은 `node .data/mock2-20261230/server.cjs`(3102). 메모리가 부족할 수 있어 남은 메모리를 보고 3100만 먼저 켠다.
