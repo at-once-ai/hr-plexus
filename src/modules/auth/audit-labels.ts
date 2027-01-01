@@ -211,6 +211,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   "ats.notice.list": "지원자 안내 메일 화면 열람",
   "ats.notice.start": "지원자 안내 메일 발송 시작",
   "ats.notice.send": "지원자 안내 메일 발송 결과",
+  "ats.notice.direct": "지원자 결과 직접 알림 기록",
   "ats.notice.template": "지원자 안내 메일 글 변경",
   "ats.interview.plan": "면접 평가 항목 변경",
   "ats.template.save": "평가표 서식 저장",

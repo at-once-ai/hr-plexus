@@ -532,11 +532,11 @@ export const NOTICE_KINDS = {
   process: "전형 변경 안내",
 } as const;
 export type NoticeKind = keyof typeof NOTICE_KINDS;
-export type NoticeStatus = "sending" | "sent" | "mocked" | "failed";
+export type NoticeStatus = "sending" | "sent" | "mocked" | "failed" | "direct";
 export const isNoticeKind = (value: string): value is NoticeKind =>
   Object.hasOwn(NOTICE_KINDS, value);
 export const isResultNotice = (kind: NoticeKind) => kind === "passed" || kind === "rejected";
-export const NOTICE = { people: 50, subject: 100, body: 3000 } as const;
+export const NOTICE = { people: 50, subject: 100, body: 3000, memo: 300 } as const;
 // 보낼 때 지원자마다 바꿔 넣는 말
 export const NOTICE_WORDS = ["{이름}", "{공고}", "{회사}"] as const;
 export const fillNotice = (

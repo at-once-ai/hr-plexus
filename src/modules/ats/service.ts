@@ -456,7 +456,7 @@ export type PostingStep = keyof typeof STEPS;
 const hasApplicants = () =>
   new AtsError(
     "CONFLICT",
-    "결과를 알리지 않은 지원자가 있어 종료할 수 없습니다. 안내 메일에서 모두에게 결과를 알린 뒤 종료해 주세요.",
+    "결과를 알리지 않은 지원자가 있어 종료할 수 없습니다. 안내 메일에서 모두에게 결과를 알리거나 직접 알렸음으로 기록한 뒤 종료해 주세요.",
   );
 
 const brandMoved = (then: string) =>

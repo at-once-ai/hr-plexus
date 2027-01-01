@@ -9,7 +9,7 @@ import {
   NOTICE_WORDS,
   type NoticeKind,
 } from "@/modules/ats/client";
-import { noticeTemplateAction, sendNoticesAction } from "./actions";
+import { directNoticeAction, noticeTemplateAction, sendNoticesAction } from "./actions";
 import { Result, useAtsForm } from "./forms";
 
 type Person = {
@@ -147,14 +147,16 @@ export function NoticeForm({
               checked={p.can && picked.has(p.id)}
               onChange={(e) => toggle(p.id, e.target.checked)}
             />{" "}
-            {p.name} <span className="muted">{p.stage}</span>{" "}
-            {p.confirmed ? null : <span className="badge warning">이메일 미확인</span>}{" "}
-            {STATE[p.state] ? (
-              <span className={BADGE[p.state]}>
-                {STATE[p.state]}
-                {p.last ? ` ${p.last}` : ""}
-              </span>
-            ) : null}
+            <span>
+              {p.name} <span className="muted">{p.stage}</span>{" "}
+              {p.confirmed ? null : <span className="badge warning">이메일 미확인</span>}{" "}
+              {STATE[p.state] ? (
+                <span className={BADGE[p.state]}>
+                  {STATE[p.state]}
+                  {p.last ? ` ${p.last}` : ""}
+                </span>
+              ) : null}
+            </span>
           </label>
         ))}
         {hidden > 0 ? (
@@ -211,6 +213,105 @@ export function NoticeForm({
           한 번에 {NOTICE.people}명까지 보낼 수 있습니다. 나눠서 보내 주세요.
         </p>
       ) : null}
+      <Result state={state} />
+    </form>
+  );
+}
+
+// 메일이 닿지 않아 전화 등으로 알린 지원자를 한 명씩 남긴다.
+export function DirectNoticeForm({
+  postingId,
+  kind,
+  people,
+  hidden,
+}: {
+  hidden: number;
+  postingId: string;
+  kind: NoticeKind;
+  people: Person[];
+}) {
+  const { state, pending, form } = useAtsForm(directNoticeAction);
+  const [who, setWho] = useState("");
+  const [memo, setMemo] = useState("");
+  const [checked, setChecked] = useState(false);
+  useEffect(() => {
+    if (!state.sent) return;
+    setWho("");
+    setMemo("");
+    setChecked(false);
+  }, [state]);
+  const left = people.filter((p) => p.can);
+  const busy = people.filter((p) => p.state === "sending").length;
+  const value = (p: Person) => `${p.id}:${p.version}:${p.seen}`;
+  return (
+    <form {...form} className="form">
+      <input type="hidden" name="postingId" value={postingId} />
+      <input type="hidden" name="kind" value={kind} />
+      {left.length === 0 ? (
+        <p className="empty">
+          {busy > 0
+            ? `${busy}명에게 메일을 보내는 중입니다. 잠시 뒤 새로 고쳐 확인해 주세요.`
+            : "모두에게 결과를 알렸습니다."}
+        </p>
+      ) : (
+        <>
+          <label>
+            지원자
+            <select
+              name="applicant"
+              required
+              value={who}
+              onChange={(e) => {
+                setWho(e.target.value);
+                // 다른 사람에게 적은 방법과 확인 표시가 넘어가지 않게 한다.
+                setMemo("");
+                setChecked(false);
+              }}
+            >
+              <option value="">선택해 주세요</option>
+              {left.map((p) => (
+                <option key={p.id} value={value(p)}>
+                  {p.name}
+                  {STATE[p.state] ? ` (${STATE[p.state]})` : ""}
+                </option>
+              ))}
+            </select>
+            {hidden > 0 ? (
+              <span className="field-help">
+                {hidden}명이 더 있습니다. 보이는 사람을 먼저 처리하면 다음 사람이 보입니다.
+              </span>
+            ) : null}
+          </label>
+          <label>
+            언제 어떻게 알렸나요?
+            <textarea
+              name="memo"
+              rows={3}
+              required
+              maxLength={NOTICE.memo}
+              placeholder="예: 1월 4일 오전 10시에 전화로 알림"
+              value={memo}
+              onChange={(e) => setMemo(e.target.value)}
+            />
+          </label>
+          <label className="consent">
+            <input
+              type="checkbox"
+              required
+              checked={checked}
+              onChange={(e) => setChecked(e.target.checked)}
+            />{" "}
+            {left.find((p) => value(p) === who)?.name ?? "선택한 지원자"} 님에게{" "}
+            {kind === "passed" ? "합격" : "불합격"}을 직접 알렸습니다. 기록하면 지우거나 결과를 바꿀
+            수 없습니다.
+          </label>
+          <div className="button-row">
+            <button type="submit" className="secondary" disabled={pending}>
+              {pending ? "기록하는 중…" : "직접 알렸음으로 기록"}
+            </button>
+          </div>
+        </>
+      )}
       <Result state={state} />
     </form>
   );

@@ -22,7 +22,7 @@ async function todoCounts(tx: Tx, postingId: string) {
       // 공고를 종료하려면 모두에게 지금 결과를 알려야 한다(R11).
       untold: sql<number>`(count(*) filter (where not exists (select 1 from ats_notices n
         where n.application_id = ats_applications.id and n.stage_version = ats_applications.stage_version
-          and n.kind = ats_applications.stage and n.status in ('sent', 'mocked'))))::int`,
+          and n.kind = ats_applications.stage and n.status in ('sent', 'mocked', 'direct'))))::int`,
       untoldPassed: untoldCount("passed"),
       untoldRejected: untoldCount("rejected"),
     })

@@ -30,7 +30,7 @@
 이 절은 덧붙이지 않고 **바꿔 쓴다**. 지난 내용은 README 진행 기록과 계획서에 남긴다.
 
 - 마지막 작업일: 2027-01-01. PRD: v1.30.124 확정.
-- **이어서 할 일:** 2-3d-1(안내 메일·결과 통보, DB 0072)은 PR106에 있고, 승인받은 "직접 알렸음" 기록을 같은 PR에 더한다. 병합 지시를 기다린다. 캘린더·메신저 X1~X7은 확정됐다(PRD v1.30.124 5.10, `docs/phase-calendar-messenger-proposal.md`). 다음은 2-3d-2(면접 시간과 캘린더 연결). 협업은 플로우·먼데이·아사나·지라·네이버웍스 비교를 `docs/phase-collab-proposal.md`에 더해 시작 전에 확인받는다.
+- **이어서 할 일:** 2-3d-1(안내 메일·결과 통보, DB 0072·0073)은 PR106에 있고, 승인받은 "직접 알렸음" 기록도 같은 PR에 넣었다. 병합 지시를 기다린다. 캘린더·메신저 X1~X7은 확정됐다(PRD v1.30.124 5.10, `docs/phase-calendar-messenger-proposal.md`). 다음은 2-3d-2(면접 시간과 캘린더 연결). 협업은 플로우·먼데이·아사나·지라·네이버웍스 비교를 `docs/phase-collab-proposal.md`에 더해 시작 전에 확인받는다.
 - **지금 단계:** 채용(2-3). 기준 N1~N15와 결과는 `docs/phase2-3h-ats-modern-proposal.md`.
 - **다음 순서:** 2-3d(안내 메일·면접 시간, 사내메일·메신저 알림. 먼저 연결할 메신저를 시작 전에 정한다) → 2-3e → 2-3f. 그다음 협업은 `docs/phase-collab-proposal.md`의 "시작할 때 정할 것"부터.
 - **확인 서버:** `node .data/ats-apply-run.cjs npx next dev -p 3100`, DB `.data/pglite-ats-criteria-20270101-i1`, 계정 `hr|hr-sales|exec|leader|member|admin@f4212aad.example.com`, 비밀번호 `sample1234`. 새 디자인 시안은 `node .data/mock2-20261230/server.cjs`(3102). 메모리가 부족할 수 있어 남은 메모리를 보고 3100만 먼저 켠다.

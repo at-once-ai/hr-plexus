@@ -18,6 +18,7 @@ import {
   normalizePicture,
   type PostingInput,
   purgeUnconfirmedApplications,
+  recordDirectNotice,
   retentionSetting,
   saveDraft,
   saveNoticeTemplate,
@@ -938,6 +939,39 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
   );
   assert.equal(held[0].status, "fulfilled");
   rejected(held[1] as PromiseRejectedResult, /이미 알린 결과/);
+  // 한 HR은 메일을 보내고 다른 HR은 직접 알렸음을 남기면 먼저 잡은 쪽만 된다.
+  const { id: phone } = await c.as("hrAll", (tx) => createPosting(tx, input));
+  await c.as("hrAll", (tx) => movePosting(tx, phone, 1, "publish", 60, 2));
+  const caller = { ...entry(94), postingId: phone };
+  await intake.apply(slug, "192.0.2.94", caller);
+  await submit(caller);
+  const [callee] = (
+    await db.execute<{ id: string }>(
+      sql`select id from ats_applications where posting_id = ${phone}`,
+    )
+  ).rows;
+  await c.as("hrAll", (tx) =>
+    moveApplicants(tx, phone, [{ id: callee.id, version: 0 }], "rejected"),
+  );
+  const same = { id: callee.id, version: 1, seen: "", kind: "rejected" };
+  const directRace = await blockedRace(
+    (ready, gate) =>
+      c.as("hrAll", async (tx) => {
+        await recordDirectNotice(tx, phone, { ...same, memo: "전화" }, keys);
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      c.as("hrSales", async (tx) => {
+        await mark(tx);
+        await tx.execute(
+          sql`insert into ats_notices (application_id, kind, stage_version, sealed) values (${callee.id}, 'rejected', 1, '{}')`,
+        );
+      }),
+  );
+  assert.equal(directRace[0].status, "fulfilled");
+  const beaten = (directRace[1] as PromiseRejectedResult).reason;
+  assert.equal(beaten?.cause?.code ?? beaten?.code, "23505");
   await c.as("hrAll", (tx) =>
     saveNoticeTemplate(tx, "delay", { subject: "지연", body: "안내", version: 0 }),
   );
@@ -980,6 +1014,6 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
     );
   }
   console.log(
-    "채용 공고 실제 잠금 경합4종(게시·삭제·마감·보관 기간)·꾸미기 경합2종(대표 이미지·회사 공통)·접수 경합4종(중복 저장·중복 제출과 확인·종료 선후)·지원자 단계 동시 이동·면접 경합11종(항목·단계 이동·단계 지우기 선후·되돌리기·중복 배정·평가 선후)·임시 저장 경합3종(제출 선후·배정 종료)·면접관 경합7종(명단과 이동·배정 끝내기와 빠지기·반대 순서 배정·함께 빠지기·쓰기와 교체·항목 바꾸기와 임시 저장·교체와 제출)·안내 메일 경합2종(함께 보내기·보내는 중 결과 바꾸기)·보관 역할 최소 권한 통과",
+    "채용 공고 실제 잠금 경합4종(게시·삭제·마감·보관 기간)·꾸미기 경합2종(대표 이미지·회사 공통)·접수 경합4종(중복 저장·중복 제출과 확인·종료 선후)·지원자 단계 동시 이동·면접 경합11종(항목·단계 이동·단계 지우기 선후·되돌리기·중복 배정·평가 선후)·임시 저장 경합3종(제출 선후·배정 종료)·면접관 경합7종(명단과 이동·배정 끝내기와 빠지기·반대 순서 배정·함께 빠지기·쓰기와 교체·항목 바꾸기와 임시 저장·교체와 제출)·안내 메일 경합3종(함께 보내기·보내는 중 결과 바꾸기·직접 알렸음과 보내기)·보관 역할 최소 권한 통과",
   );
 }

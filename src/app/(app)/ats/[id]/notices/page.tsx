@@ -2,7 +2,7 @@ import Link from "next/link";
 import { noticeDesk, postingHead } from "@/modules/ats";
 import { isResultNotice, NOTICE_KINDS, type NoticeKind } from "@/modules/ats/client";
 import { formatAt, loadShell } from "../../../shell";
-import { NoticeForm } from "../../notice-forms";
+import { DirectNoticeForm, NoticeForm } from "../../notice-forms";
 import { PostingHead } from "../../posting-head";
 import { AtsUnavailable } from "../../unavailable";
 import { loadAts } from "../../view";
@@ -12,6 +12,7 @@ const STATUS = {
   mocked: { label: "시험용 처리(나가지 않음)", badge: "badge" },
   failed: { label: "실패", badge: "badge danger" },
   sending: { label: "보내는 중", badge: "badge" },
+  direct: { label: "직접 알림", badge: "badge success" },
   unknown: { label: "결과를 모름", badge: "badge warning" },
 } as const;
 
@@ -31,6 +32,10 @@ export default async function NoticesPage({
   const { head, desk } = result.value;
   const { timezone } = await loadShell();
   const at = (value: Date) => formatAt(value, timezone).slice(0, 16);
+  const people = desk.people.map(({ lastAt, ...p }) => ({
+    ...p,
+    last: lastAt ? at(lastAt) : null,
+  }));
   const count = (kind: NoticeKind) =>
     isResultNotice(kind) ? desk.counts[kind as "passed" | "rejected"] : desk.counts.open;
   return (
@@ -71,13 +76,25 @@ export default async function NoticesPage({
             title={desk.title}
             template={desk.template}
             hidden={desk.hidden}
-            people={desk.people.map(({ lastAt, ...p }) => ({
-              ...p,
-              last: lastAt ? at(lastAt) : null,
-            }))}
+            people={people}
           />
         )}
       </section>
+      {isResultNotice(desk.kind) && people.length > 0 ? (
+        <section className="panel" aria-labelledby="direct-heading">
+          <h2 id="direct-heading">메일 대신 직접 알렸다면</h2>
+          <p className="muted">
+            메일이 닿지 않아 전화 등으로 결과를 알린 지원자를 기록합니다. 메일은 나가지 않습니다.
+          </p>
+          <DirectNoticeForm
+            key={desk.kind}
+            postingId={id}
+            kind={desk.kind}
+            people={people}
+            hidden={desk.hidden}
+          />
+        </section>
+      ) : null}
       <section className="panel" aria-labelledby="sent-heading">
         <h2 id="sent-heading">보낸 기록</h2>
         {desk.history.length === 0 ? (
@@ -91,7 +108,7 @@ export default async function NoticesPage({
                   <span className={STATUS[h.status].badge}>{STATUS[h.status].label}</span>{" "}
                   <span className="muted">{at(h.at)}</span>
                   <details>
-                    <summary>보낸 글 보기</summary>
+                    <summary>{h.status === "direct" ? "알린 방법 보기" : "보낸 글 보기"}</summary>
                     <p>
                       <strong>{h.subject}</strong>
                     </p>

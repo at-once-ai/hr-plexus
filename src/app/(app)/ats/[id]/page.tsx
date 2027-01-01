@@ -112,7 +112,8 @@ export default async function PostingPage({
           ) : next === "end" && (head.todo?.untold ?? 0) > 0 ? (
             <p className="alert warning">
               결과를 알리지 않은 지원자가 {head.todo?.untold}명 있어 종료할 수 없습니다. 모두의
-              결과를 정한 뒤 <Link href={`/ats/${p.id}/notices`}>안내 메일</Link>에서 알려 주세요.
+              결과를 정한 뒤 <Link href={`/ats/${p.id}/notices`}>안내 메일</Link>에서 알리거나 직접
+              알렸음으로 기록해 주세요.
             </p>
           ) : (
             <StepForm

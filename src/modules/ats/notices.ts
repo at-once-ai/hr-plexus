@@ -126,7 +126,7 @@ export const untoldCount = (
 ) => sql<number>`(count(*) filter (where stage = ${stage} and not exists (
   select 1 from ats_notices n where n.application_id = ats_applications.id
     and n.stage_version = ats_applications.stage_version and n.kind = ats_applications.stage
-    and n.status in ('sent', 'mocked'))))::int`;
+    and n.status in ('sent', 'mocked', 'direct'))))::int`;
 
 // 한 번에 보이는 사람 수. 아직 알리지 않은 사람부터 보이므로 보내면 다음 사람이 올라온다.
 const SHOWN = 100;
@@ -251,6 +251,67 @@ export async function noticeDesk(tx: Tx, postingId: string, given: string) {
 // seen: 화면에서 본 그 사람의 마지막 안내. 그사이 다른 HR이 보냈으면 달라진다.
 type Target = { id: string; version: number; seen: string };
 
+// 그 사람의 지금 단계에 남길 안내 한 줄. 실패했거나 결과를 모르는 것이 있으면 그 줄을 이어 쓴다.
+async function saveNotice(
+  tx: Tx,
+  input: {
+    id: string;
+    version: number;
+    seen: string;
+    kind: NoticeKind;
+    status: "sending" | "direct";
+    words: Written;
+  },
+  tenantId: string,
+  keys: Keys,
+) {
+  const { id, version, seen, kind, status, words } = input;
+  const [last] = await tx
+    .select({
+      id: atsNotices.id,
+      attempts: atsNotices.attempts,
+      status: atsNotices.status,
+      retry: sql<boolean>`${atsNotices.status} = 'failed' or (${atsNotices.status} = 'sending' and ${atsNotices.triedAt} < ${STUCK})`,
+    })
+    .from(atsNotices)
+    .where(
+      and(
+        eq(atsNotices.applicationId, id),
+        eq(atsNotices.kind, kind),
+        eq(atsNotices.stageVersion, version),
+      ),
+    )
+    .orderBy(desc(atsNotices.createdAt))
+    .limit(1);
+  if (mark(last) !== seen) throw changed();
+  const again = last?.retry ? last : undefined;
+  const noticeId = again?.id ?? crypto.randomUUID();
+  const attempt = (again?.attempts ?? 0) + 1;
+  const sealed = sealJson(words, tenantId, [id, "notice", noticeId], keys);
+  try {
+    if (again) {
+      const saved = await tx
+        .update(atsNotices)
+        .set({ sealed, status, attempts: attempt })
+        .where(and(eq(atsNotices.id, noticeId), eq(atsNotices.attempts, again.attempts)))
+        .returning({ id: atsNotices.id });
+      if (saved.length === 0) throw changed();
+    } else {
+      await tx.insert(atsNotices).values({
+        id: noticeId,
+        applicationId: id,
+        kind,
+        stageVersion: version,
+        status,
+        sealed,
+      });
+    }
+  } catch (error) {
+    throw ["23505", "40001"].includes(sqlCode(error) ?? "") ? changed() : error;
+  }
+  return { noticeId, attempt };
+}
+
 // 한 사람이라도 보낼 수 없으면 아무에게도 보내지 않는다. 자리를 먼저 남기므로 두 사람이 함께 눌러도 한 번만 나간다.
 async function reserve(
   tx: Tx,
@@ -305,48 +366,19 @@ async function reserve(
     if (mail.subject.length > NOTICE.subject * 2 || mail.body.length > NOTICE.body * 2) {
       throw invalid("{이름}, {공고}, {회사}를 바꿔 넣으면 글이 너무 길어집니다. 줄여 주세요.");
     }
-    const [last] = await tx
-      .select({
-        id: atsNotices.id,
-        attempts: atsNotices.attempts,
-        status: atsNotices.status,
-        retry: sql<boolean>`${atsNotices.status} = 'failed' or (${atsNotices.status} = 'sending' and ${atsNotices.triedAt} < ${STUCK})`,
-      })
-      .from(atsNotices)
-      .where(
-        and(
-          eq(atsNotices.applicationId, id),
-          eq(atsNotices.kind, kind),
-          eq(atsNotices.stageVersion, row.stageVersion),
-        ),
-      )
-      .orderBy(desc(atsNotices.createdAt))
-      .limit(1);
-    if (mark(last) !== input.targets.find((x) => x.id === id)?.seen) throw changed();
-    const again = last?.retry ? last : undefined;
-    const noticeId = again?.id ?? crypto.randomUUID();
-    const attempt = (again?.attempts ?? 0) + 1;
-    const sealed = sealJson(mail, tenant.id, [id, "notice", noticeId], keys);
-    try {
-      if (again) {
-        const saved = await tx
-          .update(atsNotices)
-          .set({ sealed, status: "sending", attempts: attempt })
-          .where(and(eq(atsNotices.id, noticeId), eq(atsNotices.attempts, again.attempts)))
-          .returning({ id: atsNotices.id });
-        if (saved.length === 0) throw changed();
-      } else {
-        await tx.insert(atsNotices).values({
-          id: noticeId,
-          applicationId: id,
-          kind,
-          stageVersion: row.stageVersion,
-          sealed,
-        });
-      }
-    } catch (error) {
-      throw ["23505", "40001"].includes(sqlCode(error) ?? "") ? changed() : error;
-    }
+    const { noticeId, attempt } = await saveNotice(
+      tx,
+      {
+        id,
+        version: row.stageVersion,
+        seen: input.targets.find((x) => x.id === id)?.seen ?? "",
+        kind,
+        status: "sending",
+        words: mail,
+      },
+      tenant.id,
+      keys,
+    );
     // 보내다 멈춰도 누가 보내려 했는지 남는다.
     await recordAudit(tx, {
       action: "ats.notice.start",
@@ -357,6 +389,48 @@ async function reserve(
     out.push({ id: noticeId, attempt, applicationId: id, to: answers.email, mail });
   }
   return { kind, company: tenant.name, list: out };
+}
+
+// 전화처럼 메일이 아닌 방법으로 결과를 알린 것을 남긴다. 메일로 알린 것과 같이 결과가 잠기고 공고를 종료할 수 있다.
+export async function recordDirectNotice(
+  tx: Tx,
+  postingId: string,
+  input: Target & { kind: string; memo: string },
+  given?: Keys,
+) {
+  await reviewPosting(tx, postingId, "ats.notice.direct");
+  const kind = checkKind(input.kind);
+  if (!isResultNotice(kind)) throw invalid("합격이나 불합격 통보만 직접 알렸음으로 남깁니다.");
+  if (!UUID_RE.test(input.id)) throw invalid("지원자를 선택해 주세요.");
+  const memo = clean(input.memo, "알린 방법", NOTICE.memo, true);
+  if (!memo) throw invalid("언제 어떻게 알렸는지 적어 주세요.");
+  const [row] = await tx
+    .select({ stage: atsApplications.stage, version: atsApplications.stageVersion })
+    .from(atsApplications)
+    .where(and(eq(atsApplications.postingId, postingId), eq(atsApplications.id, input.id)));
+  if (!row) throw new AtsError("NOT_FOUND", "지원서를 찾을 수 없습니다.");
+  const stale = () =>
+    new AtsError(
+      "CONFLICT",
+      "그사이 단계가 바뀌었거나 이미 알린 지원자입니다. 기록하지 않았습니다. 새로 고쳐 확인해 주세요.",
+    );
+  if (row.version !== input.version || row.stage !== kind) throw stale();
+  const tenant = await getTenant(tx);
+  const words = { subject: "직접 알렸음", body: memo };
+  const { attempt } = await saveNotice(
+    tx,
+    { id: input.id, version: row.version, seen: input.seen, kind, status: "direct", words },
+    tenant.id,
+    given ?? keysOrRefuse(),
+  ).catch((error) => {
+    throw error instanceof AtsError ? stale() : error;
+  });
+  await recordAudit(tx, {
+    action: "ats.notice.direct",
+    targetType: "ats_application",
+    targetId: input.id,
+    detail: { postingId, kind, attempt },
+  });
 }
 
 export async function sendNotices(
@@ -392,7 +466,7 @@ export async function sendNotices(
       count.unknown += list.length - i;
       break;
     }
-    let status: Exclude<NoticeStatus, "sending"> = "failed";
+    let status: Exclude<NoticeStatus, "sending" | "direct"> = "failed";
     try {
       // 한 명씩 따로 보내 다른 지원자가 보이지 않는다.
       status = await sender(applicantNoticeEmail(x.to, { company, ...x.mail }));
@@ -400,16 +474,23 @@ export async function sendNotices(
       // 주소나 공급자 응답은 기록하지 않는다.
     }
     try {
-      await run(async (tx) => {
-        await tx.update(atsNotices).set({ status }).where(own);
+      const saved = await run(async (tx) => {
+        const rows = await tx
+          .update(atsNotices)
+          .set({ status })
+          .where(own)
+          .returning({ id: atsNotices.id });
+        // 너무 늦어 다른 사람이 다시 보냈거나 직접 알렸음으로 남겼다.
+        if (rows.length === 0) return false;
         await recordAudit(tx, {
           action: "ats.notice.send",
           targetType: "ats_application",
           targetId: x.applicationId,
           detail: { postingId, kind, status, attempt: x.attempt },
         });
+        return true;
       });
-      count[status]++;
+      count[saved ? status : "unknown"]++;
     } catch {
       count.unknown++;
     }

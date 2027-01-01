@@ -69,6 +69,29 @@
 | Q5 | 업무 기록은 성과 평가에 쓸 중요한 정보다. 연결은 나중에 하더라도 그 목적으로 설계한다(K15) |
 | Q6 | 채용을 마친 뒤 시작한다 |
 
+## 벤치마킹으로 더할 것(2027-01-01 사용자 지시, 세부는 개발 전 확인)
+
+플로우, monday.com, Asana, Jira, 네이버웍스를 비교했다. K1~K15는 그대로 두고 아래를 더하길 추천한다. 시기와 범위는 협업 개발을 시작하기 전에 사용자가 정한다.
+
+| 번호 | 더할 것 | 예시 | 참고한 서비스 | 추천 시기 |
+|---|---|---|---|---|
+| B1 | 요청자와 "내가 요청한 업무" | 총무가 IT에 노트북 준비를 맡기고 진행을 본다 | [네이버웍스](https://guide.worksmobile.com/kr/task/task-guide/task-writing/new-task/), [플로우](https://support.flow.team/ko/flow/task-custom) | 첫 버전 |
+| B2 | 확인할 사람, 승인과 수정 요청 | 팀장이 포스터에 수정 요청을 하고 이유를 적는다. 돈과 계약은 전자결재로 안내한다 | [Jira](https://support.atlassian.com/jira-software-cloud/docs/set-up-approvals-in-your-business-project/) | 첫 버전 |
+| B3 | 기한 전 알림 | 금요일 기한 업무를 목요일 아침에 알린다 | [네이버웍스](https://guide.worksmobile.com/kr/task/task-guide/task-setting/notification/), [Asana](https://asana.com/features/workflow-automation/rules) | 첫 버전 |
+| B4 | 방해 금지 시간. 메신저와 설정을 함께 쓴다 | 저녁 7시부터 아침 8시까지 알리지 않는다 | [플로우](https://support.flow.team/ko/flow/234707687) | 첫 버전 |
+| B5 | 필터와 저장한 보기 | "우리 팀, 이번 주, 안 끝난 것" | [플로우](https://support.flow.team/ko/flow/task-custom) | 첫 버전 |
+| B6 | 템플릿과 기준일로 기한 채우기 | 입사일을 넣으면 7일 전 계정, 1일 전 자리 준비가 채워진다 | [Asana](https://asana.com/features/workflow-automation/project-task-templates), [플로우](https://support.flow.team/ko/flow/4823643055001) | 첫 버전 바로 다음 |
+| B7 | 반복 업무 | 매달 25일 급여 자료 확인 | [플로우](https://support.flow.team/ko/flow/28798251658009) | B6과 함께 |
+| B8 | 달력 보기 먼저, 간트는 나중. "먼저 끝나야 할 업무" 표시 | 디자인이 안 끝난 인쇄 업무에 기다리는 중 표시 | [Jira](https://support.atlassian.com/jira-software-cloud/docs/manage-work-items-in-your-calendar/) | 나중 |
+| B9 | 사내 요청 양식 | "디자인 요청"을 내면 디자인 프로젝트에 업무가 생긴다 | [Asana](https://asana.com/features/workflow-automation/forms) | 나중 |
+| B10 | 사람별 업무량 | 다음 주 업무 8개, 휴가 2일 | [Asana](https://asana.com/features/resource-management/workload) | 나중 |
+
+**우리 제품의 강점:** 인사 정보와 이어진다. 승인된 휴가와 기한이 겹치면 알리고(종류와 이유는 숨김), 입사가 확정되면 입사 준비 템플릿을 제안하고, 퇴사하면 남은 업무와 반복 업무를 넘긴다. 도입하지 않은 모듈의 칸은 숨기며, 협업만 도입해도 동작한다.
+
+**넣지 않길 추천:** 마음대로 만드는 자동화, 상태 바꾸기, 여러 단계 하위 업무, 담당자 여러 명, 회사의 채팅 열람, 공개 링크.
+
+조사 도구가 공식 쪽을 읽고 정리했고, 사람이 원문을 대조하거나 제품을 써 보지 않았다. `[미확인]` monday.com과 Asana의 도움말 본문(접속이 막히거나 비어 있음), 네 서비스의 외부인 초대, 국내 중소기업이 많이 쓰는 기능.
+
 ## 시작할 때 정할 것
 
 - **채팅 범위:** 프로젝트 안 대화방만 만드는 것으로 적었다. 프로젝트와 관계없는 1:1 대화도 필요한지 확인한다.

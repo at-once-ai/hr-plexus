@@ -18,6 +18,7 @@ import {
   PlanConfirm,
   type PlanEffect,
   type PostingInput,
+  recordDirectNotice,
   type Staff,
   saveNoticeTemplate,
   saveTemplate,
@@ -325,6 +326,22 @@ export async function sendNoticesAction(_prev: AtsState, data: FormData): Promis
       : "",
   ];
   return { error: wrong.filter(Boolean).join(" "), sent: true };
+}
+
+export async function directNoticeAction(_prev: AtsState, data: FormData): Promise<AtsState> {
+  const [id, version, seen] = trimmed(data, "applicant").split(":");
+  const result = await run((tx) =>
+    recordDirectNotice(tx, trimmed(data, "postingId"), {
+      id,
+      version: whole(version ?? ""),
+      seen: seen ?? "",
+      kind: trimmed(data, "kind"),
+      memo: text(data, "memo"),
+    }),
+  );
+  if (result.error !== undefined) return { error: result.error };
+  revalidatePath("/ats", "layout");
+  return { message: "직접 알렸음으로 기록했습니다.", sent: true };
 }
 
 export async function noticeTemplateAction(_prev: AtsState, data: FormData): Promise<AtsState> {

@@ -15,6 +15,7 @@ import {
   movePosting,
   noticeDesk,
   noticeTemplates,
+  recordDirectNotice,
   saveNoticeTemplate,
   sendNotices,
   setCareer,
@@ -369,6 +370,108 @@ describe("지원자 안내 메일(2-3d-1)", () => {
     expect(mine.rows).toHaveLength(1);
     expect((await as("lead1", (tx) => tx.execute(find))).rows).toEqual([]);
     expect((await other.as("hrAll", (tx) => tx.execute(find))).rows).toEqual([]);
+  });
+
+  it("직접 알렸음을 남기면 결과가 잠기고 공고를 종료할 수 있다", async () => {
+    const posting = await publish();
+    const a = await receive(posting, "사열");
+    const b = await receive(posting, "아열");
+    const c1 = await receive(posting, "자열");
+    const direct = (x: { id: string }, over = {}, who = "hrAll") =>
+      as(who, (tx) =>
+        recordDirectNotice(tx, posting, {
+          id: x.id,
+          version: 1,
+          seen: "",
+          kind: "rejected",
+          memo: "1월 4일 전화로 알림",
+          ...over,
+        }),
+      );
+    // 아직 결과가 없으면 남길 수 없다.
+    await expect(direct(a, { version: 0 })).rejects.toThrow("기록하지 않았습니다");
+    for (const x of [a, b, c1]) await move(posting, x.id, 0, "rejected");
+    await expect(direct(a, { memo: " " })).rejects.toThrow("어떻게 알렸는지");
+    await expect(direct(a, { memo: "가".repeat(301) })).rejects.toThrow("300");
+    await expect(direct(a, { kind: "delay" })).rejects.toThrow("합격이나 불합격");
+    await expect(direct(a, { kind: "passed" })).rejects.toThrow("기록하지 않았습니다");
+    for (const who of ["exec", "lead1", "lead2"]) {
+      await expect(direct(a, {}, who)).rejects.toThrow(/권한|HR 담당자|맡은 HR|찾을 수 없습니다/);
+    }
+    await direct(a);
+    await expect(direct(a)).rejects.toThrow("기록하지 않았습니다");
+    await expect(direct(a, { seen: await seen(a.id) })).rejects.toThrow("기록하지 않았습니다");
+    await expect(send(posting, [{ id: a.id, version: 1, seen: await seen(a.id) }])).rejects.toThrow(
+      "아무에게도",
+    );
+    await expect(move(posting, a.id, 1, "new", "다시 검토")).rejects.toThrow("이미 알린 결과");
+    // 메일이 실패한 사람은 같은 기록을 이어 쓴다.
+    await send(posting, [{ id: b.id, version: 1 }], {}, async () => {
+      throw new Error();
+    });
+    await direct(b, { seen: await seen(b.id) });
+    const desk = await as("hrAll", (tx) => noticeDesk(tx, posting, "rejected"));
+    expect(desk.people.find((x) => x.id === b.id)).toMatchObject({ state: "told", can: false });
+    expect(desk.history.filter((x) => x.status === "direct").map((x) => x.body)).toEqual([
+      "1월 4일 전화로 알림",
+      "1월 4일 전화로 알림",
+    ]);
+    const [stored] = await raw<{ sealed: unknown }>(
+      sql`select sealed from ats_notices where application_id = ${a.id}`,
+    );
+    expect(JSON.stringify(stored.sealed)).not.toContain("전화");
+    // 지연 안내는 DB에서도 직접 알렸음으로 둘 수 없다.
+    const waiting = await receive(posting, "차열");
+    await expect(
+      as("hrAll", (tx) =>
+        tx.execute(
+          sql`insert into ats_notices (application_id, kind, stage_version, sealed, status) values (${waiting.id}, 'delay', 0, '{}', 'direct')`,
+        ),
+      ),
+    ).rejects.toThrow();
+    await move(posting, waiting.id, 0, "rejected");
+    await direct(waiting);
+    const [{ version }] = await raw<{ version: number }>(
+      sql`select version from ats_postings where id = ${posting}`,
+    );
+    await as("hrAll", (tx) => movePosting(tx, posting, version, "close"));
+    const end = () => as("hrAll", (tx) => movePosting(tx, posting, version + 1, "end"));
+    await expect(end()).rejects.toThrow("알리지 않은 지원자");
+    await direct(c1);
+    await end();
+  });
+
+  it("보내는 중에는 직접 알렸음을 남길 수 없고, 10분 뒤 결과를 모르면 남길 수 있다", async () => {
+    const posting = await publish();
+    const a = await receive(posting, "카열");
+    await move(posting, a.id, 0, "rejected");
+    const direct = async (run = as) =>
+      run("hrAll", async (tx) =>
+        recordDirectNotice(tx, posting, {
+          id: a.id,
+          version: 1,
+          seen: held,
+          kind: "rejected",
+          memo: "전화로 알림",
+        }),
+      );
+    let held = "";
+    // 메일이 나가는 사이 오래 걸려 다른 HR이 직접 알렸음을 남긴 경우
+    const result = await send(posting, [{ id: a.id, version: 1 }], {}, async () => {
+      held = await seen(a.id);
+      await expect(direct()).rejects.toThrow("기록하지 않았습니다");
+      await t.db.execute(sql`alter table ats_notices disable trigger ats_notices_check`);
+      await t.db.execute(
+        sql`update ats_notices set tried_at = now() - interval '11 minutes' where application_id = ${a.id}`,
+      );
+      await t.db.execute(sql`alter table ats_notices enable trigger ats_notices_check`);
+      const other = await setupAuthCompany(t.db);
+      await expect(direct(other.as as unknown as typeof as)).rejects.toThrow();
+      await direct();
+      return "mocked";
+    });
+    expect(result).toEqual({ sent: 0, mocked: 0, failed: 0, unknown: 1 });
+    expect(await seen(a.id)).toMatch(/\.2\.direct$/);
   });
 
   it("맡지 않은 사람은 보내거나 보낸 기록을 볼 수 없다", async () => {

@@ -49,7 +49,13 @@ export {
   setPhotos,
   viewPicture,
 } from "./looks";
-export { noticeDesk, noticeTemplates, saveNoticeTemplate, sendNotices } from "./notices";
+export {
+  noticeDesk,
+  noticeTemplates,
+  recordDirectNotice,
+  saveNoticeTemplate,
+  sendNotices,
+} from "./notices";
 export { postingHead } from "./overview";
 export {
   AtsError,

@@ -512,6 +512,13 @@
       "when": 1799004402000,
       "tag": "0072_ats_notices",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1799004403000,
+      "tag": "0073_ats_direct_notice",
+      "breakpoints": true
     }
   ]
 }
