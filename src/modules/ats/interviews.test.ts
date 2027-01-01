@@ -45,7 +45,7 @@ import {
   viewApplicant,
   viewInterview,
 } from ".";
-import { DEFAULT_FORM, type InterviewItem, NOTICE_VERSION } from "./labels";
+import { DEFAULT_FORM, type InterviewItem, NO_CRITERIA, NOTICE_VERSION } from "./labels";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let c: Awaited<ReturnType<typeof setupAuthCompany>>;
@@ -78,6 +78,7 @@ const input = (orgId: string): Parameters<typeof createPosting>[1] => ({
   sections: ["company", "team", "benefits", "space"],
   teamIntro: "",
   spaceIntro: "",
+  criteria: { ...NO_CRITERIA, career: "experienced" as const, min: 3 },
   employmentType: "regular",
   headcount: 2,
   workLocation: "서울",
@@ -111,6 +112,7 @@ async function receive(postingId: string, file = false) {
       email,
       phone: `010-1000-${String(n).padStart(4, "0")}`,
       career: "합성경력",
+      careerYears: "y1",
       education: "",
       coverLetter: "",
       answers: ["합성동기"],
@@ -295,7 +297,10 @@ describe("면접 기준", () => {
         ),
       ),
     ).toBe("23514");
-    expect((await as("a1", (tx) => viewInterview(tx, a))).itemsVersion).toBe(2);
+    const opened = await as("a1", (tx) => viewInterview(tx, a));
+    expect(opened.itemsVersion).toBe(2);
+    expect(opened.criteria).toMatchObject({ career: "experienced", min: 3 });
+    expect(opened.answers.careerYears).toBe("y1");
     await submit("a1", a, { ...GOOD, itemsVersion: 2 });
     // 이미 낸 평가가 있으면 먼저 묻고, 확인하면 바꾼다. 낸 평가는 낼 때의 항목으로 남는다(N10).
     await expect(plan(posting, 4)).rejects.toMatchObject({ effect: { drafts: 0, submitted: 1 } });

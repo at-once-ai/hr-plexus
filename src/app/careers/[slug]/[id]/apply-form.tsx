@@ -1,12 +1,15 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { type ChangeEvent, type FormEvent, useRef, useState } from "react";
+import { type ChangeEvent, type FormEvent, Fragment, useRef, useState } from "react";
 import {
   APPLY_LIMITS,
   type ApplicationForm,
+  CAREER_YEARS,
   FILES,
   FORM_FIELDS,
+  GRADUATIONS,
+  LAST_DEGREES,
   LINK_DAYS,
   NOTICE_VERSION,
   retentionText,
@@ -110,17 +113,38 @@ export function ApplyForm({
   const formHeading = useHeadingFocus(editing);
   const bind = (key: string) => ({
     value: values[key] ?? "",
-    onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
       const { value } = event.target;
       setValues((now) => ({ ...now, [key]: value }));
     },
   });
+  // 경력이 없거나 고등학교 졸업 전이면 내용을 비워 둘 수 있다. 서버가 같은 규칙으로 다시 확인한다.
+  const must = (key: (typeof TEXT_FIELDS)[number]) =>
+    form[key] === "required" &&
+    !(key === "career" && values["pick:careerYears"] === "new") &&
+    !(key === "education" && values["pick:degree"] === "none");
+  const picker = (name: string, label: string, options: Record<string, string>, use: string) => (
+    <label className={name === "graduation" ? undefined : "row-start"}>
+      {label}
+      {required(use)}
+      <select name={name} required={use === "required"} {...bind(`pick:${name}`)}>
+        <option value="">골라 주세요</option>
+        {Object.entries(options).map(([value, text]) => (
+          <option key={value} value={value}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
   // 공고에서 빠진 항목에 쓴 글. 지우지 않고 보여 줘 옮겨 쓸 수 있게 한다(B9).
   const shown = new Set([
     ...TEXT_FIELDS.filter((key) => form[key] !== "off").map((key) => `field:${key}`),
     ...keys.map((key) => `q:${key}`),
   ]);
-  const left = Object.entries(values).filter(([key, value]) => !shown.has(key) && value.trim());
+  const left = Object.entries(values).filter(
+    ([key, value]) => !shown.has(key) && !key.startsWith("pick:") && value.trim(),
+  );
   useLeaveWarning(dirty && sent === null);
 
   const work = async (fn: () => Promise<void>) => {
@@ -171,6 +195,9 @@ export function ApplyForm({
           career: text("career"),
           education: text("education"),
           coverLetter: text("coverLetter"),
+          careerYears: text("careerYears"),
+          degree: text("degree"),
+          graduation: text("graduation"),
           answers: form.questions.map((_, i) => text(`answer${i}`)),
         },
       });
@@ -348,23 +375,34 @@ export function ApplyForm({
           {(
             [
               ["career", 6, "회사, 기간, 맡은 일을 적어 주세요"],
-              ["education", 3, "학교, 전공, 졸업 여부를 적어 주세요"],
+              ["education", 3, "학교와 전공을 적어 주세요"],
               ["coverLetter", 8, ""],
             ] as const
           ).map(([key, rows, placeholder]) =>
             form[key] === "off" ? null : (
-              <label key={key} className="full">
-                {FORM_FIELDS[key]}
-                {required(form[key])}
-                <textarea
-                  name={key}
-                  {...bind(`field:${key}`)}
-                  rows={rows}
-                  maxLength={APPLY_LIMITS[key]}
-                  required={form[key] === "required"}
-                  placeholder={placeholder}
-                />
-              </label>
+              <Fragment key={key}>
+                {key === "career"
+                  ? picker("careerYears", "총 경력", CAREER_YEARS, form.career)
+                  : null}
+                {key === "education"
+                  ? picker("degree", "최종 학력", LAST_DEGREES, form.education)
+                  : null}
+                {key === "education" && values["pick:degree"] && values["pick:degree"] !== "none"
+                  ? picker("graduation", "졸업 상태", GRADUATIONS, "required")
+                  : null}
+                <label className="full">
+                  {key === "coverLetter" ? FORM_FIELDS[key] : `${FORM_FIELDS[key]} 내용`}
+                  {must(key) ? "" : "(선택)"}
+                  <textarea
+                    name={key}
+                    {...bind(`field:${key}`)}
+                    rows={rows}
+                    maxLength={APPLY_LIMITS[key]}
+                    required={must(key)}
+                    placeholder={placeholder}
+                  />
+                </label>
+              </Fragment>
             ),
           )}
           {form.questions.map((q, i) => (

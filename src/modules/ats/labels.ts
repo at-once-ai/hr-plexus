@@ -43,6 +43,72 @@ export const DEFAULT_FORM: ApplicationForm = {
   questions: [],
 };
 
+// ---- 경력·학력 조건(2-3h-6 L1, L2) ----
+
+export const CAREER_KINDS = {
+  any: "무관",
+  new: "신입",
+  experienced: "경력",
+  both: "신입·경력",
+} as const;
+export const DEGREES = {
+  high: "고졸",
+  associate: "전문학사",
+  bachelor: "학사",
+  master: "석사",
+  doctor: "박사",
+} as const;
+export const CAREER_MAX = 20;
+export type Criteria = {
+  // null이면 정하지 않은 것이라 공고에 보이지 않는다.
+  career: keyof typeof CAREER_KINDS | null;
+  // 경력일 때만 있다. max는 선택이다.
+  min: number | null;
+  max: number | null;
+  // 최소 학위
+  degree: keyof typeof DEGREES | "any" | null;
+  // 졸업 예정도 지원할 수 있다
+  expected: boolean;
+};
+export const NO_CRITERIA: Criteria = {
+  career: null,
+  min: null,
+  max: null,
+  degree: null,
+  expected: false,
+};
+export function careerText({ career, min, max }: Criteria) {
+  if (career === null) return "";
+  if (career !== "experienced" || min === null) return CAREER_KINDS[career];
+  if (max === null) return `${min}년 이상`;
+  return max === min ? `${min}년` : `${min}~${max}년`;
+}
+export function degreeText({ degree, expected }: Criteria) {
+  if (degree === null) return "";
+  if (degree === "any") return "무관";
+  const name = degree === "doctor" ? DEGREES[degree] : `${DEGREES[degree]} 이상`;
+  return expected ? `${name}(졸업 예정 가능)` : name;
+}
+
+// 지원자가 고르는 답(L3)
+export const CAREER_YEARS: Record<string, string> = {
+  new: "신입(경력 없음)",
+  y0: "1년 미만",
+  ...Object.fromEntries(
+    Array.from({ length: CAREER_MAX }, (_, i) => [
+      `y${i + 1}`,
+      i + 1 === CAREER_MAX ? `${CAREER_MAX}년 이상` : `${i + 1}년`,
+    ]),
+  ),
+};
+export const LAST_DEGREES: Record<string, string> = { none: "고등학교 졸업 전", ...DEGREES };
+export const GRADUATIONS: Record<string, string> = {
+  graduated: "졸업",
+  expected: "졸업 예정",
+  enrolled: "재학·휴학",
+  left: "수료·중퇴",
+};
+
 // 상한은 회사 내부 규칙이 보통 2~3년인 것에 맞춘다(PRD v1.30.102).
 export const RETENTION = { min: 14, max: 1095, default: 90 } as const;
 export const retentionText = (days: number) =>
@@ -67,6 +133,7 @@ export type PostingContent = {
   sections: SectionKey[];
   teamIntro: string;
   spaceIntro: string;
+  criteria: Criteria;
 };
 // 회사 공통에서 오고 게시할 때 고정하는 내용
 export type SharedContent = { companyIntro: string; benefits: Benefit[] };
@@ -85,6 +152,7 @@ export const CONTENT_LABELS: Record<keyof RevisionContent, string> = {
   conditions: "근로조건",
   process: "전형 안내",
   closesOn: "접수 마감일",
+  criteria: "지원 조건",
   form: "지원서 항목",
   sections: "보이는 칸",
   teamIntro: "채용부서 소개",
@@ -103,8 +171,19 @@ export function contentText(content: RevisionContent, key: keyof RevisionContent
   if (key === "benefits") {
     return (
       content.benefits
-        .map(({ name, detail }) => (detail ? `${name}: ${detail}` : name))
+        .map((b) => {
+          // 아이콘만 바꿔도 이력에서 무엇이 달라졌는지 보이게 한다.
+          const mark = b.own && b.icon !== "custom" ? ` [아이콘: ${BENEFITS[b.icon]}]` : "";
+          return `${b.name}${mark}${b.detail ? `: ${b.detail}` : ""}`;
+        })
         .join("\n") || "없음"
+    );
+  }
+  if (key === "criteria") {
+    const [career, degree] = [careerText(content.criteria), degreeText(content.criteria)];
+    return (
+      [career && `경력: ${career}`, degree && `학력: ${degree}`].filter(Boolean).join("\n") ||
+      "없음"
     );
   }
   if (key === "employmentType") return EMPLOYMENT_TYPES[content.employmentType];
@@ -140,38 +219,118 @@ export type PhotoSection = Exclude<SectionKey, "benefits">;
 export const PHOTO_SECTIONS: readonly PhotoSection[] = ["company", "team", "space"];
 export const PHOTO = { count: 20, caption: 100 } as const;
 
-// 복지 기본 항목(K2). 이름을 바꾸면 이미 저장한 공고의 글은 그대로다.
+// 복지 기본 항목(K2, L6)을 묶음마다 적는다. 이름을 바꾸면 이미 저장한 공고의 글은 그대로다.
 export const BENEFITS = {
   remote: "재택·원격근무",
   flexible: "유연한 출퇴근",
+  shortweek: "주 4일·단축 근무",
+  satellite: "거점 오피스",
+  workation: "워케이션",
+  dress: "자유로운 복장",
+  pcoff: "PC 자동 종료",
+  pet: "반려동물 동반",
   leave: "연차·휴가",
-  tenure: "장기근속 포상",
-  parental: "임신·출산·육아",
-  childcare: "어린이집",
-  birthday: "생일·기념일",
-  family: "경조사 지원",
-  holiday: "명절 지원",
-  award: "우수사원 포상",
+  halfday: "반차·반반차",
+  refresh: "리프레시 휴가",
+  summer: "여름휴가",
+  sick: "병가",
+  birthdayoff: "생일 휴가",
+  sabbatical: "안식월",
   incentive: "인센티브",
   stock: "스톡옵션",
+  award: "우수사원 포상",
+  tenure: "장기근속 포상",
+  signing: "입사 축하금",
+  referral: "추천 보상금",
+  pension: "퇴직연금",
+  overtime: "야근·휴일 수당",
+  meal: "식대·점심",
+  snack: "간식·음료",
+  breakfast: "아침·저녁 식사",
+  commute: "통근·교통비",
+  shuttle: "통근버스",
+  taxi: "야근 택시비",
+  parking: "주차",
+  housing: "대출·주거비",
+  dorm: "기숙사·사택",
+  moving: "이사 비용",
+  phone: "통신비",
+  discount: "자사 제품 할인",
   checkup: "건강검진",
   medical: "의료·건강비",
   insurance: "단체보험",
-  housing: "대출·주거비",
-  meal: "식대·점심",
-  snack: "간식·음료",
-  lounge: "휴게·편의시설",
-  resort: "휴양시설",
-  commute: "통근·교통비",
-  parking: "주차",
+  mind: "마음 건강 상담",
+  gym: "운동비·헬스장",
+  vaccine: "예방접종",
+  parental: "임신·출산·육아",
+  childcare: "어린이집",
+  tuition: "자녀 학자금",
+  family: "경조사 지원",
+  birthday: "생일·기념일",
+  holiday: "명절 지원",
   education: "교육·콘퍼런스",
   growth: "자기계발·복지카드",
   books: "도서비",
   equipment: "업무 장비",
-  discount: "자사 제품 할인",
+  ai: "AI 도구 구독",
+  software: "소프트웨어 구독",
+  license: "자격증·시험비",
+  language: "어학 교육",
+  lounge: "휴게·편의시설",
+  resort: "휴양시설",
+  club: "동호회",
+  teambuilding: "회식·팀 활동비",
+  culture: "문화생활비",
 } as const;
+// 화면에서 펼쳐 고르는 묶음
+export const BENEFIT_GROUPS: Record<string, (keyof typeof BENEFITS)[]> = {
+  "근무 방식": [
+    "remote",
+    "flexible",
+    "shortweek",
+    "satellite",
+    "workation",
+    "dress",
+    "pcoff",
+    "pet",
+  ],
+  휴가: ["leave", "halfday", "refresh", "summer", "sick", "birthdayoff", "sabbatical"],
+  돈·보상: ["incentive", "stock", "award", "tenure", "signing", "referral", "pension", "overtime"],
+  "생활 지원": [
+    "meal",
+    "snack",
+    "breakfast",
+    "commute",
+    "shuttle",
+    "taxi",
+    "parking",
+    "housing",
+    "dorm",
+    "moving",
+    "phone",
+    "discount",
+  ],
+  건강·가족: [
+    "checkup",
+    "medical",
+    "insurance",
+    "mind",
+    "gym",
+    "vaccine",
+    "parental",
+    "childcare",
+    "tuition",
+    "family",
+    "birthday",
+    "holiday",
+  ],
+  성장·도구: ["education", "growth", "books", "equipment", "ai", "software", "license", "language"],
+  공간·문화: ["lounge", "resort", "club", "teambuilding", "culture"],
+};
 export type BenefitIcon = keyof typeof BENEFITS | "custom";
-export type Benefit = { icon: BenefitIcon; name: string; detail: string };
+// own: 직접 추가한 항목에 다른 아이콘을 골랐을 때만 있다(L5). 고르지 않으면 icon이 custom(별)이다.
+export type Benefit = { icon: BenefitIcon; name: string; detail: string; own?: true };
+export const isOwnBenefit = (b: Benefit) => b.own === true || b.icon === "custom";
 export const BENEFIT = { custom: 10, name: 40, detail: 100 } as const;
 
 // 지원자에게 보일 칸만 남긴다. 켜 두어도 글·복지·사진이 모두 없으면 뺀다.
@@ -358,5 +517,9 @@ export type ApplicationInput = {
   career: string;
   education: string;
   coverLetter: string;
+  // 고르지 않으면 빈 글이거나 없다(L3).
+  careerYears?: string;
+  degree?: string;
+  graduation?: string;
   answers: string[];
 };

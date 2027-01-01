@@ -35,6 +35,7 @@ import {
 import {
   ANCHOR_SCORES,
   type ApplicationForm,
+  type Criteria,
   FORM_FIELD_KEYS,
   INTERVIEW,
   MAX_QUESTIONS,
@@ -87,6 +88,14 @@ function posting(data: FormData): PostingInput {
       ...Object.fromEntries(FORM_FIELD_KEYS.map((key) => [key, trimmed(data, key)])),
       questions,
     } as ApplicationForm,
+    // 허용된 값인지는 서비스가 확인한다.
+    criteria: {
+      career: trimmed(data, "criteriaCareer") || null,
+      min: trimmed(data, "criteriaMin") ? whole(trimmed(data, "criteriaMin")) : null,
+      max: trimmed(data, "criteriaMax") ? whole(trimmed(data, "criteriaMax")) : null,
+      degree: trimmed(data, "criteriaDegree") || null,
+      expected: data.get("criteriaExpected") === "on",
+    } as Criteria,
     sections: SECTION_KEYS.filter((key) => data.get(`section_${key}`) === "on"),
     teamIntro: text(data, "teamIntro"),
     spaceIntro: text(data, "spaceIntro"),

@@ -13,11 +13,15 @@ import { headcountVacancies, listJobProfiles } from "@/modules/hris";
 import { isSubscribed, requireSubscribed } from "@/modules/subscription";
 import {
   type ApplicationForm,
+  CAREER_KINDS,
+  CAREER_MAX,
   CAREER_SLUG,
   CONTENT_KEYS,
   CONTENT_LABELS,
+  type Criteria,
   contentText,
   DEFAULT_FORM,
+  DEGREES,
   EMPLOYMENT_TYPES,
   FIELD_USES,
   FIXED_STAGES,
@@ -25,6 +29,7 @@ import {
   FORM_FIELDS,
   INTRO_MAX,
   MAX_QUESTIONS,
+  NO_CRITERIA,
   type PostingContent,
   RETENTION,
   REVISION_KEYS,
@@ -159,6 +164,32 @@ function checkForm(form: ApplicationForm): ApplicationForm {
   return { ...fields, questions };
 }
 
+function checkCriteria(input: Criteria): Criteria {
+  const { career, min, max, degree } = input;
+  if (career !== null && !hasOption(CAREER_KINDS, career)) {
+    throw invalid("경력 조건을 다시 선택해 주세요.");
+  }
+  if (degree !== null && degree !== "any" && !hasOption(DEGREES, degree)) {
+    throw invalid("학력 조건을 다시 선택해 주세요.");
+  }
+  const years = (n: number | null): n is number =>
+    n !== null && Number.isInteger(n) && n >= 1 && n <= CAREER_MAX;
+  const experienced = career === "experienced";
+  if (experienced && !years(min)) {
+    throw invalid(`최소 연차를 1~${CAREER_MAX}년 사이에서 선택해 주세요.`);
+  }
+  if (experienced && max !== null && (!years(max) || max < (min as number))) {
+    throw invalid("최대 연차는 최소 연차와 같거나 길어야 합니다.");
+  }
+  return {
+    career,
+    min: experienced ? min : null,
+    max: experienced ? max : null,
+    degree,
+    expected: degree !== null && degree !== "any" && input.expected === true,
+  };
+}
+
 function checkContent(input: PostingContent): PostingContent {
   const title = clean(input.title, "공고 제목", 100);
   if (!title) throw invalid("공고 제목을 입력해 주세요.");
@@ -188,6 +219,7 @@ function checkContent(input: PostingContent): PostingContent {
     conditions: clean(input.conditions, "근로조건", 2000, true),
     process: clean(input.process, "전형 안내", 1000, true),
     closesOn,
+    criteria: checkCriteria(input.criteria),
     form: checkForm(input.form),
     sections: SECTION_KEYS.filter((key) => input.sections.includes(key)),
     teamIntro: clean(input.teamIntro, "채용부서 소개", INTRO_MAX, true),
@@ -226,15 +258,16 @@ export function oldRevision(content: Partial<RevisionContent> & { workplace?: st
     teamIntro: "",
     spaceIntro: "",
     companyIntro: "",
+    criteria: NO_CRITERIA,
     benefits: (content.workplace ?? []).map((name) => ({ icon: "custom", name, detail: "" })),
     ...content,
   } as RevisionContent;
 }
 
 export const changedKeys = (a: RevisionContent, b: RevisionContent) =>
-  // 표시용 글은 빈 값도 "없음"이라 비교에 쓰지 않는다. 지원서 항목만 저장 순서가 달라질 수 있어 글로 견준다.
+  // 표시용 글은 빈 값도 "없음"이라 비교에 쓰지 않는다. 지원서 항목과 지원 조건은 저장 순서가 달라질 수 있어 글로 견준다.
   REVISION_KEYS.filter((key) =>
-    key === "form"
+    key === "form" || key === "criteria"
       ? contentText(a, key) !== contentText(b, key)
       : key === "benefits"
         ? !sameBenefits(a.benefits, b.benefits)
@@ -667,6 +700,7 @@ export async function newPosting(tx: Tx, from: { planId?: string; jobCodeId?: st
     conditions: "",
     process: "",
     closesOn: null,
+    criteria: NO_CRITERIA,
     form: DEFAULT_FORM,
     sections: SECTION_KEYS,
     teamIntro: "",

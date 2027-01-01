@@ -29,7 +29,17 @@ import {
   viewPicture,
   viewPosting,
 } from ".";
-import { BRAND_COLORS, DEFAULT_FORM, onBrand, shownSections } from "./labels";
+import {
+  BENEFIT_GROUPS,
+  BENEFITS,
+  BRAND_COLORS,
+  careerText,
+  DEFAULT_FORM,
+  degreeText,
+  NO_CRITERIA,
+  onBrand,
+  shownSections,
+} from "./labels";
 import { readPhotos } from "./looks";
 import { changedKeys, oldRevision } from "./service";
 
@@ -68,6 +78,7 @@ const input = (over: Partial<PostingInput> = {}): PostingInput => ({
   sections: ["company", "team", "benefits", "space"],
   teamIntro: "",
   spaceIntro: "",
+  criteria: NO_CRITERIA,
   employmentType: "regular",
   headcount: 1,
   workLocation: "서울",
@@ -367,11 +378,104 @@ describe("공고", () => {
   });
 
   it("옛 이력은 새 칸이 없어도 가짜 변경을 보이지 않는다", () => {
-    const { sections, teamIntro, spaceIntro, ...rest } = input({ tagline: "소개" });
+    const { sections, teamIntro, spaceIntro, criteria, ...rest } = input({ tagline: "소개" });
     const old = oldRevision({ ...rest, workplace: ["건강검진"] });
     const now = { ...input({ tagline: "소개" }), companyIntro: "", benefits: [perk("건강검진")] };
     expect(changedKeys(old, now)).toEqual([]);
     expect(changedKeys(old, { ...now, benefits: [] })).toEqual(["benefits"]);
+  });
+
+  it("직접 추가한 복지에 아이콘을 고르고, 기본 60개와 직접 추가 10개를 함께 저장한다", async () => {
+    await trial("hrAll", async (tx) => {
+      const save = (version: number, benefits: unknown) =>
+        setBrand(tx, { color: "#2f5bea", intro: "", benefits, version });
+      const plant = { icon: "growth", name: "반려식물 지원", detail: "" };
+      const id = await draft(tx);
+      await save(0, [
+        { ...plant, icon: "custom", own: true },
+        { icon: "growth", name: "x", detail: "" },
+      ]);
+      await movePosting(tx, id, 1, "publish", 90, 1);
+      // 기본 항목과 같은 아이콘을 골라도 이름과 구분이 남는다.
+      await save(1, [
+        { ...plant, own: true },
+        { icon: "growth", name: "x", detail: "" },
+      ]);
+      expect((await readBrand(tx)).benefits).toEqual([
+        { ...plant, own: true },
+        { icon: "growth", name: "자기계발·복지카드", detail: "" },
+      ]);
+      expect((await viewPosting(tx, id)).sharedOutdated).toBe(true);
+      await updatePosting(tx, id, 2, {
+        ...input(),
+        reason: "아이콘",
+        fairChange: true,
+        sharedFrom: 2,
+      });
+      expect((await viewPosting(tx, id)).history[0].changes).toEqual([
+        {
+          label: "복지",
+          before: "반려식물 지원\n자기계발·복지카드",
+          after: "반려식물 지원 [아이콘: 자기계발·복지카드]\n자기계발·복지카드",
+        },
+      ]);
+      const keys = Object.keys(BENEFITS);
+      expect(keys).toHaveLength(60);
+      expect(Object.values(BENEFIT_GROUPS).flat().sort()).toEqual([...keys].sort());
+      const long = "가".repeat(100);
+      const all = [
+        ...keys.map((icon) => ({ icon, name: "", detail: long })),
+        ...keys
+          .slice(0, 10)
+          .map((icon) => ({ icon, name: "나".repeat(40), detail: long, own: true })),
+      ];
+      await save(2, all);
+      expect((await readBrand(tx)).benefits).toHaveLength(70);
+      await expect(save(3, [...all, { ...plant, own: true }])).rejects.toThrow("10개까지");
+      await expect(save(3, [{ ...plant, icon: "toString", own: true }])).rejects.toThrow(
+        "다시 선택",
+      );
+    });
+  });
+
+  it("경력·학력 조건은 필요한 값만 남기고, 게시한 뒤에는 이유와 함께 바꾼다", async () => {
+    await trial("hrAll", async (tx) => {
+      const id = await draft(tx, {
+        criteria: { career: "new", min: 3, max: 5, degree: "any", expected: true },
+      });
+      const now = async () => (await viewPosting(tx, id)).content.criteria;
+      expect(await now()).toEqual({ ...NO_CRITERIA, career: "new", degree: "any" });
+      await publish(tx, id);
+      const criteria = {
+        career: "experienced",
+        min: 3,
+        max: 7,
+        degree: "bachelor",
+        expected: true,
+      } as const;
+      await expect(updatePosting(tx, id, 2, input({ criteria }))).rejects.toThrow("바꾼 이유");
+      expect(
+        await sqlState(
+          tx,
+          sql`update ats_postings set criteria = '{"career":"any"}', version = 3 where id = ${id}`,
+        ),
+      ).toBe("23514");
+      await updatePosting(tx, id, 2, { ...input({ criteria }), reason: "조건", fairChange: true });
+      expect((await viewPosting(tx, id)).history[0].changes).toEqual([
+        {
+          label: "지원 조건",
+          before: "경력: 신입\n학력: 무관",
+          after: "경력: 3~7년\n학력: 학사 이상(졸업 예정 가능)",
+        },
+      ]);
+      // 저장 순서만 다른 같은 조건은 바뀐 것이 아니다.
+      await expect(
+        updatePosting(tx, id, 3, { ...input({ criteria }), reason: "같음", fairChange: true }),
+      ).rejects.toThrow("바뀐 내용이 없습니다");
+    });
+    expect(careerText({ ...NO_CRITERIA, career: "experienced", min: 3, max: 3 })).toBe("3년");
+    expect(careerText({ ...NO_CRITERIA, career: "experienced", min: 20 })).toBe("20년 이상");
+    expect([careerText(NO_CRITERIA), degreeText(NO_CRITERIA)]).toEqual(["", ""]);
   });
 
   it("칸을 끄면 이유를 남기고, 내용이 없는 칸은 보이지 않는다", async () => {

@@ -2278,3 +2278,97 @@ a.career-go:hover {
   padding: 0;
   font-weight: 600;
 }
+/* 2-3h-6 경력·학력 조건, 복지 아이콘 고르기 */
+.career-facts.many {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.row-start {
+  grid-column-start: 1;
+}
+.criteria-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+  margin: 0 0 10px;
+}
+.criteria-pair dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+.criteria-pair dd {
+  margin: 2px 0 0;
+  font-weight: 700;
+}
+.benefit-picks details {
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.benefit-picks summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.benefit-picks details ul {
+  margin-top: 10px;
+}
+.benefit-picks .benefit-custom {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto auto;
+}
+.icon-picker {
+  display: contents;
+}
+.icon-picker > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.icon-picker fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  grid-column: 1 / -1;
+  order: 1;
+  gap: 4px;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.icon-picker fieldset label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 44px;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.icon-picker fieldset input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.icon-picker fieldset label:hover {
+  background: var(--line);
+}
+.icon-picker fieldset label:has(:checked) {
+  border-color: currentColor;
+}
+.icon-picker fieldset label:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* 채용 화면은 미리 보기에서도 같게 상자 폭을 기준으로 한다. */
+@container (max-width: 700px) {
+  .career-facts.many {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 600px) {
+  .benefit-picks .benefit-custom {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -1,8 +1,21 @@
-import { type ApplicationForm, FORM_FIELDS } from "@/modules/ats/client";
+import {
+  type ApplicationForm,
+  CAREER_YEARS,
+  type Criteria,
+  careerText,
+  degreeText,
+  FORM_FIELDS,
+  GRADUATIONS,
+  LAST_DEGREES,
+} from "@/modules/ats/client";
 
 type Texts = Record<"career" | "education" | "coverLetter", string> & {
+  careerYears?: string;
+  degree?: string;
+  graduation?: string;
   answers: { label: string; value: string }[];
 };
+type Row = { label: string; value: string; asked?: string; picked?: string; given?: boolean };
 type File = {
   no: number;
   name: string;
@@ -14,21 +27,39 @@ type File = {
 export function ApplicationBody({
   id,
   form,
+  criteria,
   answers,
   files,
   ask,
 }: {
   id: string;
   form: ApplicationForm | null;
+  // 낼 때 본 공고의 조건. 2-3h-6 전의 공고에는 없다.
+  criteria: Criteria | null;
   answers: Texts;
   files: File[];
   // 그림으로 바꾸면서 빠진 내용이 있을 때 할 일
   ask: string;
 }) {
-  const texts = [
+  // 조건과 답을 나란히 보여 주기만 하고, 맞는지는 담당자가 판단한다(L4).
+  const picks: Record<string, Pick<Row, "asked" | "picked" | "given">> = {
+    career: {
+      asked: criteria ? careerText(criteria) : "",
+      given: answers.careerYears !== undefined,
+      picked: CAREER_YEARS[answers.careerYears ?? ""],
+    },
+    education: {
+      asked: criteria ? degreeText(criteria) : "",
+      given: answers.degree !== undefined,
+      picked: [LAST_DEGREES[answers.degree ?? ""], GRADUATIONS[answers.graduation ?? ""]]
+        .filter(Boolean)
+        .join(", "),
+    },
+  };
+  const texts: Row[] = [
     ...(["career", "education", "coverLetter"] as const)
-      .filter((key) => answers[key] || (form && form[key] !== "off"))
-      .map((key) => ({ label: FORM_FIELDS[key], value: answers[key] })),
+      .filter((key) => answers[key] || picks[key]?.picked || (form && form[key] !== "off"))
+      .map((key) => ({ label: FORM_FIELDS[key], value: answers[key], ...picks[key] })),
     ...answers.answers,
   ];
   return (
@@ -40,6 +71,20 @@ export function ApplicationBody({
           // biome-ignore lint/suspicious/noArrayIndexKey: 같은 질문이 있을 수 있고 순서가 바뀌지 않는다
           <div key={i}>
             <h3>{t.label}</h3>
+            {t.asked || t.picked ? (
+              <dl className="criteria-pair">
+                {t.asked ? (
+                  <div>
+                    <dt>공고 조건</dt>
+                    <dd>{t.asked}</dd>
+                  </div>
+                ) : null}
+                <div>
+                  <dt>지원자</dt>
+                  <dd>{t.picked || (t.given ? "고르지 않음" : "고르는 칸이 없던 지원서")}</dd>
+                </div>
+              </dl>
+            ) : null}
             <p className="helpdesk-text">{t.value || "적지 않음"}</p>
           </div>
         ))}

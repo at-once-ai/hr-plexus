@@ -63,6 +63,7 @@ export default async function InterviewPage({
           <ApplicationBody
             id={v.applicationId}
             form={v.form}
+            criteria={v.criteria}
             answers={v.answers}
             files={v.files}
             ask="필요하면 채용 담당자에게 물어보세요."

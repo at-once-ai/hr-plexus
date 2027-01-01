@@ -3,6 +3,10 @@
 import Link from "next/link";
 import { useState } from "react";
 import {
+  CAREER_KINDS,
+  CAREER_MAX,
+  type Criteria,
+  DEGREES,
   EMPLOYMENT_TYPES,
   FIELD_USES,
   FORM_FIELD_KEYS,
@@ -49,6 +53,95 @@ type Options = {
   orgs: { id: string; name: string; depth: number }[];
   jobs: { id: string; code: string; name: string }[];
 };
+
+// 경력·학력 조건(L1, L2). 정하지 않은 조건은 공고에 보이지 않는다.
+function CriteriaFields({ criteria }: { criteria: Criteria }) {
+  const [career, setCareer] = useState<string>(criteria.career ?? "");
+  const [min, setMin] = useState(String(criteria.min ?? ""));
+  const [max, setMax] = useState(String(criteria.max ?? ""));
+  const [degree, setDegree] = useState<string>(criteria.degree ?? "");
+  const years = Array.from({ length: CAREER_MAX }, (_, i) => i + 1);
+  return (
+    <fieldset className="form grid-form">
+      <legend>지원 조건</legend>
+      <p className="field-help full">
+        공고 윗부분에 보입니다. 조건에 못 미쳐도 지원은 받고, 지원서 화면에서 조건과 답을 나란히
+        보여 드립니다. 지원자의 연차와 학위를 받으려면 아래 지원서 항목에서 경력과 학력을 켜 주세요.
+      </p>
+      <label>
+        경력 조건
+        <select
+          name="criteriaCareer"
+          value={career}
+          onChange={(event) => setCareer(event.target.value)}
+        >
+          <option value="">정하지 않음(공고에 안 보임)</option>
+          {Object.entries(CAREER_KINDS).map(([value, label]) => (
+            <option key={value} value={value}>
+              {value === "any" ? "경력 무관" : label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {career === "experienced" ? (
+        <>
+          <label>
+            최소 연차
+            <select
+              name="criteriaMin"
+              required
+              value={min}
+              onChange={(event) => setMin(event.target.value)}
+            >
+              <option value="">선택해 주세요</option>
+              {years.map((n) => (
+                <option key={n} value={n}>
+                  {n}년
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            최대 연차(선택)
+            <select name="criteriaMax" value={max} onChange={(event) => setMax(event.target.value)}>
+              <option value="">제한 없음</option>
+              {years
+                // 최소를 올려 맞지 않게 된 값도 남겨, 말없이 "제한 없음"으로 바뀌지 않게 한다.
+                .filter((n) => n >= Number(min) || String(n) === max)
+                .map((n) => (
+                  <option key={n} value={n}>
+                    {n}년
+                  </option>
+                ))}
+            </select>
+          </label>
+        </>
+      ) : null}
+      <label>
+        학력 조건
+        <select
+          name="criteriaDegree"
+          value={degree}
+          onChange={(event) => setDegree(event.target.value)}
+        >
+          <option value="">정하지 않음(공고에 안 보임)</option>
+          <option value="any">학력 무관</option>
+          {Object.entries(DEGREES).map(([value, label]) => (
+            <option key={value} value={value}>
+              {value === "doctor" ? label : `${label} 이상`}
+            </option>
+          ))}
+        </select>
+      </label>
+      {degree && degree !== "any" ? (
+        <label className="consent">
+          <input type="checkbox" name="criteriaExpected" defaultChecked={criteria.expected} /> 졸업
+          예정도 지원 가능
+        </label>
+      ) : null}
+    </fieldset>
+  );
+}
 
 export function PostingForm({
   posting,
@@ -282,6 +375,8 @@ export function PostingForm({
           </label>
         ) : null}
       </fieldset>
+
+      <CriteriaFields criteria={content.criteria} />
 
       <fieldset className="form grid-form">
         <legend>지원서 항목</legend>

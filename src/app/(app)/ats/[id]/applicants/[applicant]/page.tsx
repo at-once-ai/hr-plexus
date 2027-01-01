@@ -165,6 +165,7 @@ export default async function ApplicantPage({
           <ApplicationBody
             id={a.id}
             form={a.form}
+            criteria={a.criteria}
             answers={a.answers}
             files={a.files}
             ask="필요하면 지원자에게 물어보세요."

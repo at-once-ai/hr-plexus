@@ -1,4 +1,11 @@
-import { EMPLOYMENT_TYPES, onBrand, type PostingContent, SECTIONS } from "@/modules/ats/client";
+import {
+  careerText,
+  degreeText,
+  EMPLOYMENT_TYPES,
+  onBrand,
+  type PostingContent,
+  SECTIONS,
+} from "@/modules/ats/client";
 import type { CareerSection } from "./career-sections";
 
 export type PortalPosting = {
@@ -72,6 +79,7 @@ export function portalHtml(p: PortalPosting, origin: string) {
       .join("");
     return `${h2(SECTIONS[key])}${s.text ? para(s.text) : ""}${perks.length > 0 ? grid(perks, 3) : ""}${photos}`;
   };
+  const [career, degree] = [careerText(c.criteria), degreeText(c.criteria)];
   const closes = c.closesOn ? c.closesOn.replaceAll("-", ".") : "채용할 때까지";
   return [
     `<div style="max-width:860px;margin:0 auto;padding:0 0 32px;background-color:#ffffff;color:#1b1d22;font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif;text-align:left;">`,
@@ -87,6 +95,8 @@ export function portalHtml(p: PortalPosting, origin: string) {
         named("근무지", c.workLocation),
         named("모집 인원", `${c.headcount}명`),
         named("접수 마감", closes),
+        ...(career ? [named("경력", career)] : []),
+        ...(degree ? [named("학력", degree)] : []),
       ],
       2,
     ),

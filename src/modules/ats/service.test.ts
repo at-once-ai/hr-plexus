@@ -20,7 +20,7 @@ import {
   updatePosting,
   viewPosting,
 } from ".";
-import { DEFAULT_FORM } from "./labels";
+import { DEFAULT_FORM, NO_CRITERIA } from "./labels";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let c: Awaited<ReturnType<typeof setupAuthCompany>>;
@@ -60,6 +60,7 @@ const input = (over: Partial<PostingInput> = {}): PostingInput => ({
   sections: ["company", "team", "benefits", "space"],
   teamIntro: "",
   spaceIntro: "",
+  criteria: NO_CRITERIA,
   employmentType: "regular",
   headcount: 2,
   workLocation: "서울 본사",
@@ -263,6 +264,12 @@ describe("작성과 게시", () => {
       [{ orgId: "x" }, "조직"],
       [{ jobCodeId: "x" }, "직무"],
       [{ form: { ...DEFAULT_FORM, career: "always" as never } }, "경력"],
+      [{ criteria: { ...NO_CRITERIA, career: "toString" as never } }, "경력 조건"],
+      [{ criteria: { ...NO_CRITERIA, career: "experienced" } }, "최소 연차"],
+      [{ criteria: { ...NO_CRITERIA, career: "experienced", min: 21 } }, "최소 연차"],
+      [{ criteria: { ...NO_CRITERIA, career: "experienced", min: 1.5 } }, "최소 연차"],
+      [{ criteria: { ...NO_CRITERIA, career: "experienced", min: 5, max: 3 } }, "최대 연차"],
+      [{ criteria: { ...NO_CRITERIA, degree: "phd" as never } }, "학력 조건"],
       [
         { form: { ...DEFAULT_FORM, questions: [{ label: "나이", long: false, required: true }] } },
         "만들 수 없습니다",

@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import {
+  careerText,
+  degreeText,
   EMPLOYMENT_TYPES,
   FIELD_USES,
   FORM_FIELD_KEYS,
@@ -18,6 +20,8 @@ const ICONS = {
   people:
     "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 21v-1a7 7 0 0 1 14 0v1M16 3.500a4 4 0 0 1 0 7.200M19 14.500a6 6 0 0 1 3 5.500v1",
   date: "M4 6h16v15H4zM4 10.500h16M8 3v4M16 3v4",
+  career: "M4 20h16M4 16l5-5 4 3 7-8M15 6h5v5",
+  degree: "M2 9l10-5 10 5-10 5zM6 11v5c3 3 9 3 12 0v-5M22 9v6",
 } as const;
 
 function Icon({ name }: { name: keyof typeof ICONS }) {
@@ -152,6 +156,12 @@ export function CareerView({
         <p className="helpdesk-text">{value}</p>
       </section>
     ) : null;
+  const criteria = (
+    [
+      ["career", "경력", careerText(c.criteria)],
+      ["degree", "학력", degreeText(c.criteria)],
+    ] as const
+  ).filter(([, , value]) => value);
   const show = (...keys: CareerSection["key"][]) =>
     sections
       .filter((s) => keys.includes(s.key))
@@ -173,7 +183,7 @@ export function CareerView({
           {c.tagline ? <p>{c.tagline}</p> : null}
         </div>
       </div>
-      <dl className="career-facts">
+      <dl className={criteria.length > 0 ? "career-facts many" : "career-facts"}>
         <div>
           <Icon name="type" />
           <dt>고용 형태</dt>
@@ -194,6 +204,13 @@ export function CareerView({
           <dt>접수 마감</dt>
           <dd>{c.closesOn ? dateText(c.closesOn) : "채용할 때까지"}</dd>
         </div>
+        {criteria.map(([name, label, value]) => (
+          <div key={name}>
+            <Icon name={name} />
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
       </dl>
       <div className="career-body">
         <div className="career-main">

@@ -337,6 +337,7 @@ export async function viewApplicant(tx: Tx, given: string) {
     id,
     posting,
     form: revision?.content.form ?? null,
+    criteria: revision?.content.criteria ?? null,
     answers,
     stages,
     stage: row.stage,

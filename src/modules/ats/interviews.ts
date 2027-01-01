@@ -21,6 +21,7 @@ import { codeOf, dbError, openChanges, postingInterviewers } from "./interviewer
 import {
   ANCHOR_SCORES,
   type ApplicationForm,
+  type Criteria,
   INTERVIEW,
   type InterviewItem,
   interviewsOf,
@@ -522,6 +523,7 @@ type Mine = {
   items_version: number;
   items: InterviewItem[];
   form: ApplicationForm | null;
+  criteria: Criteria | null;
   submitted: boolean;
   fresh: boolean;
   changed: boolean;
@@ -533,7 +535,7 @@ type Mine = {
 const loadMine = async (tx: Tx) =>
   (
     await tx.execute<Mine>(
-      sql`select assignment_id, application_id, title, round_name, items_version, items, form,
+      sql`select assignment_id, application_id, title, round_name, items_version, items, form, criteria,
         submitted_at is not null as submitted, seen_at is null as fresh,
         coalesce(items_at > seen_at, false) as changed, started, others, asked
       from public.app_ats_my_interviews()`,
@@ -649,6 +651,7 @@ export async function viewInterview(tx: Tx, given: string) {
     itemsVersion: mine.items_version,
     items: mine.items,
     form: mine.form,
+    criteria: mine.criteria,
     answers,
     files,
     submitted: mine.submitted,
