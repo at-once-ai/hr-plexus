@@ -340,7 +340,7 @@ export function BrandForm({
     });
   return (
     <>
-      <form {...form} className="form">
+      <form {...form} action={form.action} className="form">
         <input type="hidden" name="version" value={version} />
         <BrandFields
           key={JSON.stringify([color, workplace])}
@@ -383,7 +383,7 @@ export function BrandForm({
             {task.busy ? "저장 중…" : "로고 저장"}
           </button>
           {logo ? (
-            <form {...removal.form}>
+            <form {...removal.form} action={removal.form.action}>
               <input type="hidden" name="version" value={version} />
               <button type="submit" className="secondary" disabled={removal.pending || task.busy}>
                 {removal.pending ? "지우는 중…" : "로고 지우기"}
