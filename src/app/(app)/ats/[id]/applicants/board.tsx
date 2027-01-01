@@ -109,7 +109,7 @@ export function ApplicantBoard({
         result.error
           ? { text: `${card.name}님을 옮기지 못했습니다. ${result.error}`, failed: true }
           : {
-              text: `${card.name}님을 "${nameOf(to)}"(으)로 옮겼습니다. 지원자에게는 알리지 않았습니다.`,
+              text: `${card.name}님을 "${nameOf(to)}"(으)로 옮겼습니다. 지원자에게는 알리지 않았습니다.${result.note ?? ""}`,
               undo: {
                 id: card.id,
                 version: card.version + 1,

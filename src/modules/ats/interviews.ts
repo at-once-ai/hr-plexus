@@ -1,8 +1,8 @@
-// 2-3c-2 면접 기준·면접관 배정·평가(PRD 5.2 R3·R5·R9, 계획서 V1~V9).
-// 배정은 그 공고를 맡은 HR만, 평가는 배정된 본인만 한다. DB(0065)가 이 규칙을 다시 막는다.
+// 2-3c-2 면접 기준과 평가(PRD 5.2 R5·R9, 계획서 V1~V9). 면접관 배정은 interviewers.ts에 있다.
+// 평가는 배정된 본인만 한다. DB(0065, 0068)가 이 규칙을 다시 막는다.
 // 다음 둘은 DB가 아니라 여기에서만 지킨다: 면접관에게 연락처를 빼는 것(암호문 한 덩어리라 DB가 나눌 수 없다),
 // 면접관을 겸한 HR에게 자기 평가 전까지 다른 평가를 감추는 것.
-import { and, asc, count, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { AccessDeniedError, recordAudit } from "@/modules/auth";
 import { getTenant } from "@/modules/core-hr";
@@ -17,6 +17,7 @@ import {
 } from "./applicants";
 import type { Answers } from "./applications";
 import { sealJson } from "./crypto";
+import { codeOf, dbError, openChanges, postingInterviewers } from "./interviewers";
 import {
   ANCHOR_SCORES,
   type ApplicationForm,
@@ -32,7 +33,6 @@ import {
   atsEvaluationDrafts,
   atsEvaluations,
   atsEvaluationTemplates,
-  atsInterviewAssignments,
   atsInterviewPlans,
 } from "./schema";
 import { AtsError, atsAccess, clean, invalid, requireRead, UUID_RE } from "./service";
@@ -41,34 +41,19 @@ import { blockedQuestion } from "./wording";
 
 type Score = { score: number; note: string };
 type Evaluation = { scores: Score[]; comment: string };
-// 쓰던 평가. 점수를 아직 고르지 않았으면 null이고, 항목이 바뀌어도 알아볼 수 있게 이름을 함께 둔다.
-type Draft = {
-  items: { name: string; score: number | null; note: string }[];
-  comment: string;
-  // 항목이 바뀌어 옮길 곳이 없는 근거. 평가를 낼 때까지 남긴다.
-  left: Note[];
-};
-type Note = { name: string; note: string };
+// 쓰던 평가. 점수를 아직 고르지 않았으면 null이다. 항목이 바뀌면 DB가 지운다(M6).
+type Draft = { items: { score: number | null; note: string }[]; comment: string };
 
 const gone = () =>
   new AtsError(
     "NOT_FOUND",
     "배정된 지원자를 찾을 수 없습니다. 배정이 끝났거나 지금 재직 중이 아니면 볼 수 없습니다.",
   );
-const locked = () =>
-  new AtsError("CONFLICT", "이 공고에 평가가 나와서 평가 항목을 바꿀 수 없습니다.");
 const itemsChanged = () =>
   new AtsError(
     "CONFLICT",
-    "쓰는 사이 평가 항목이 바뀌었습니다. 새로 고치면 마지막으로 임시 저장한 근거를 옮겨 둡니다. 그 뒤에 쓴 내용은 따로 옮겨 둔 다음 새로 고쳐 주세요.",
+    "쓰는 사이 평가 항목이 바뀌었습니다. 새 항목으로 다시 써 주세요. 필요한 글을 복사해 둔 다음 새로 고치면 새 항목이 보입니다.",
   );
-type DbError = { code?: string; constraint?: string };
-const dbError = (error: unknown) => {
-  const e = error as DbError & { cause?: DbError };
-  return e.cause?.code ? e.cause : e;
-};
-const codeOf = (error: unknown) => String(dbError(error).code);
-
 const interviewStages = async (tx: Tx, postingId: string) =>
   interviewsOf((await readStages(tx, postingId)).stages);
 
@@ -139,11 +124,10 @@ async function assignmentStatus(tx: Tx, postingId: string) {
 export async function interviewPlan(tx: Tx, postingId: string) {
   const posting = await reviewPosting(tx, postingId, "ats.interview.plan");
   const plan = await readPlan(tx, posting.id);
-  const [evaluated] = await tx
-    .select({ id: atsEvaluations.assignmentId })
-    .from(atsEvaluations)
-    .where(eq(atsEvaluations.postingId, posting.id))
-    .limit(1);
+  const staff = await postingInterviewers(tx, posting.id);
+  const alerts = await tx.execute<{ items: number }>(
+    sql`select items from public.app_ats_interview_alerts() where posting_id = ${posting.id}::uuid`,
+  );
   const here = await tx
     .select({ round: atsApplications.interviewRound, n: sql<number>`count(*)::int` })
     .from(atsApplications)
@@ -156,21 +140,49 @@ export async function interviewPlan(tx: Tx, postingId: string) {
     interviews: (await interviewStages(tx, posting.id)).map((x) => ({
       ...x,
       count: here.find((h) => h.round === x.round)?.n ?? 0,
+      // 이 면접으로 오는 지원자에게 자동으로 배정할 면접관(N8)
+      staff: staff
+        .filter((s) => s.round === x.round)
+        .map(({ id, name, away }) => ({ id, name, away })),
     })),
     items: plan?.items ?? [],
     version: plan?.version ?? 0,
-    // 평가가 나오면 잠긴다(V3).
-    locked: evaluated !== undefined,
+    ended: posting.status === "ended",
+    changes: await openChanges(tx, posting.id),
+    // 다른 HR이 바꿨고 아직 아무도 확인하지 않은 평가 항목
+    itemsChanged: (alerts.rows[0]?.items ?? 0) > 0,
+    itemsVersion: plan?.itemsVersion ?? 0,
     interviewing: here.reduce((sum, h) => sum + h.n, 0),
     people: await assignmentStatus(tx, posting.id),
   };
 }
+
+export type PlanEffect = { drafts: number; submitted: number };
+// 저장을 되돌리고 화면이 먼저 묻게 한다.
+export class PlanConfirm extends AtsError {
+  constructor(readonly effect: PlanEffect) {
+    super("CONFLICT", "이미 쓰거나 낸 평가가 있어 확인이 필요합니다.");
+  }
+}
+const stalePlan = () =>
+  new AtsError(
+    "CONFLICT",
+    "그사이 다른 사람이 평가 항목을 바꿨습니다. 새로 고쳐 확인한 뒤 다시 시도해 주세요.",
+  );
+const roundState = async (tx: Tx, postingId: string) =>
+  (
+    await tx.execute<{ round: number; items_version: number; drafts: number; submitted: number }>(
+      sql`select round, items_version, drafts, submitted from public.app_ats_round_state(${postingId}::uuid)`,
+    )
+  ).rows;
 
 export async function setInterviewPlan(
   tx: Tx,
   postingId: string,
   version: number,
   input: { items: InterviewItem[] },
+  // 화면에서 확인한 건수. 이보다 많은 평가가 영향을 받으면 저장하지 않고 다시 묻는다(N10, M6).
+  agreed: PlanEffect = { drafts: 0, submitted: 0 },
 ) {
   const posting = await reviewPosting(tx, postingId, "ats.interview.plan");
   const interviews = await interviewStages(tx, posting.id);
@@ -228,6 +240,13 @@ export async function setInterviewPlan(
   const bare = interviews.find((x) => roundItems(items, x.round).length === 0);
   if (bare) throw invalid(`"${bare.name}"에서 쓸 평가 항목을 하나 이상 골라 주세요.`);
   const set = { items };
+  // 임시 저장과 제출은 이 줄을 공유 잠금으로 잡는다. 잡은 뒤에 세어야 지워질 건수가 맞다.
+  await tx
+    .select({ version: atsInterviewPlans.version })
+    .from(atsInterviewPlans)
+    .where(eq(atsInterviewPlans.postingId, posting.id))
+    .for("update");
+  const before = await roundState(tx, posting.id);
   let saved: { version: number }[];
   try {
     saved =
@@ -249,19 +268,25 @@ export async function setInterviewPlan(
             .returning({ version: atsInterviewPlans.version });
   } catch (error) {
     if (codeOf(error) !== "23514") throw error;
-    throw locked();
+    throw stalePlan();
   }
-  if (saved.length === 0) {
-    throw new AtsError(
-      "CONFLICT",
-      "그사이 다른 사람이 평가 항목을 바꿨습니다. 새로 고쳐 확인한 뒤 다시 시도해 주세요.",
-    );
+  if (saved.length === 0) throw stalePlan();
+  // 항목이 바뀐 면접에서 지워진 쓰던 평가와, 옛 항목으로 남는 낸 평가
+  const after = new Map((await roundState(tx, posting.id)).map((x) => [x.round, x.items_version]));
+  const effect = { drafts: 0, submitted: 0 };
+  for (const x of before) {
+    if (after.get(x.round) === x.items_version) continue;
+    effect.drafts += x.drafts;
+    effect.submitted += x.submitted;
+  }
+  if (effect.drafts > agreed.drafts || effect.submitted > agreed.submitted) {
+    throw new PlanConfirm(effect);
   }
   await recordAudit(tx, {
     action: "ats.interview.plan",
     targetType: "ats_posting",
     targetId: posting.id,
-    detail: { version: saved[0].version, items: items.length },
+    detail: { version: saved[0].version, items: items.length, ...effect },
   });
 }
 
@@ -393,147 +418,6 @@ export async function deleteTemplate(tx: Tx, id: string) {
   return row;
 }
 
-// ---- 배정(V4, V5) ----
-
-// applicationId가 없으면 그 면접에 있는 지원자 모두에게 배정한다.
-export async function assignInterviewer(
-  tx: Tx,
-  postingId: string,
-  // planVersion은 화면에서 본 평가 항목이다. round는 전형 단계의 면접 번호다.
-  input: { planVersion: number; round: number; person: string; applicationId?: string },
-) {
-  const posting = await reviewPosting(tx, postingId, "ats.interview.assign");
-  // 배정이 끝날 때까지 기준이 바뀌지 않게 잡아 둔다.
-  const [plan] = await tx
-    .select()
-    .from(atsInterviewPlans)
-    .where(eq(atsInterviewPlans.postingId, posting.id))
-    .for("share");
-  if (!plan) throw invalid("평가 항목을 먼저 정해 주세요.");
-  if (plan.version !== input.planVersion) {
-    throw new AtsError(
-      "CONFLICT",
-      "그사이 평가 항목이 바뀌었습니다. 새로 고쳐 확인한 뒤 다시 배정해 주세요.",
-    );
-  }
-  const { round, applicationId } = input;
-  const interview = (await interviewStages(tx, posting.id)).find((x) => x.round === round);
-  if (!interview) {
-    throw invalid("면접을 다시 선택해 주세요.");
-  }
-  const person = clean(input.person, "사번 또는 이름", 100);
-  if (!person) throw invalid("면접관의 사번이나 이름을 적어 주세요.");
-  const { rows: found } = await tx.execute<{ user_id: string; name: string; emp_no: string }>(
-    sql`select user_id, name, emp_no from public.app_ats_find_interviewers(${person})`,
-  );
-  if (found.length === 0) {
-    throw new AtsError(
-      "NOT_FOUND",
-      "재직 중이고 계정이 있는 직원을 찾지 못했습니다. 사번이나 이름을 정확히 적어 주세요.",
-    );
-  }
-  if (found.length > 1) throw invalid("이름이 같은 직원이 여러 명입니다. 사번으로 적어 주세요.");
-  if (applicationId !== undefined && !UUID_RE.test(applicationId)) throw gone();
-  const people = await tx
-    .select({ id: atsApplications.id, round: atsApplications.interviewRound })
-    .from(atsApplications)
-    .where(
-      and(
-        eq(atsApplications.postingId, posting.id),
-        applicationId
-          ? eq(atsApplications.id, applicationId)
-          : eq(atsApplications.interviewRound, round),
-      ),
-    )
-    // 단계 이동과 같은 순서로 잠가 서로 기다리다 멈추지 않게 한다.
-    .orderBy(atsApplications.id)
-    .limit(INTERVIEW.assign + 1);
-  if (applicationId && people.length === 0) {
-    throw new AtsError("NOT_FOUND", "지원서를 찾을 수 없습니다.");
-  }
-  if (people.length === 0 || people.some((p) => p.round !== round)) {
-    throw invalid(
-      `지금 "${interview.name}" 단계인 지원자에게만 이 면접의 면접관을 배정할 수 있습니다.`,
-    );
-  }
-  if (people.length > INTERVIEW.assign) {
-    throw invalid(
-      `한꺼번에 ${INTERVIEW.assign}명까지 배정할 수 있습니다. 지원서 화면에서 나눠 배정해 주세요.`,
-    );
-  }
-  const { user_id: userId, name } = found[0];
-  let done: { id: string; applicationId: string }[];
-  try {
-    done = await tx
-      .insert(atsInterviewAssignments)
-      .values(people.map((p) => ({ applicationId: p.id, postingId: posting.id, round, userId })))
-      .onConflictDoUpdate({
-        target: [
-          atsInterviewAssignments.tenantId,
-          atsInterviewAssignments.applicationId,
-          atsInterviewAssignments.round,
-          atsInterviewAssignments.userId,
-        ],
-        set: { endedAt: null },
-        setWhere: sql`${atsInterviewAssignments.endedAt} is not null`,
-      })
-      .returning({
-        id: atsInterviewAssignments.id,
-        applicationId: atsInterviewAssignments.applicationId,
-      });
-  } catch (error) {
-    if (codeOf(error) !== "23514") throw error;
-    if (dbError(error).constraint === "ats_interview_read_first") {
-      throw invalid(
-        applicationId
-          ? "다른 면접관이 이미 평가를 내서 자신을 배정할 수 없습니다. 평가를 읽은 뒤 평가하는 일을 막기 위해서입니다."
-          : "다른 면접관이 이미 평가를 낸 지원자가 있어 자신을 배정할 수 없습니다. 평가가 없는 지원자는 지원서 화면에서 한 명씩 배정해 주세요.",
-      );
-    }
-    throw new AtsError(
-      "CONFLICT",
-      "그사이 지원자의 단계나 직원의 상태가 바뀌었습니다. 새로 고쳐 확인해 주세요.",
-    );
-  }
-  if (done.length === 0) throw invalid(`${name}님은 이미 이 면접에 배정되어 있습니다.`);
-  for (const row of done) {
-    await recordAudit(tx, {
-      action: "ats.interview.assign",
-      targetType: "ats_application",
-      targetId: row.applicationId,
-      detail: { postingId: posting.id, assignmentId: row.id, round, userId },
-    });
-  }
-  return { name, count: done.length };
-}
-
-export async function endAssignment(tx: Tx, postingId: string, assignmentId: string) {
-  const posting = await reviewPosting(tx, postingId, "ats.interview.end");
-  const rows = UUID_RE.test(assignmentId)
-    ? await tx
-        .update(atsInterviewAssignments)
-        .set({ endedAt: new Date() })
-        .where(
-          and(
-            eq(atsInterviewAssignments.id, assignmentId),
-            eq(atsInterviewAssignments.postingId, posting.id),
-            isNull(atsInterviewAssignments.endedAt),
-          ),
-        )
-        .returning({
-          applicationId: atsInterviewAssignments.applicationId,
-          userId: atsInterviewAssignments.userId,
-        })
-    : [];
-  if (rows.length === 0) throw new AtsError("NOT_FOUND", "이미 끝났거나 없는 배정입니다.");
-  await recordAudit(tx, {
-    action: "ats.interview.end",
-    targetType: "ats_application",
-    targetId: rows[0].applicationId,
-    detail: { postingId: posting.id, assignmentId, userId: rows[0].userId },
-  });
-}
-
 // ---- 평가 읽기 ----
 
 async function readEvaluations(tx: Tx, applicationId: string) {
@@ -563,7 +447,25 @@ async function readEvaluations(tx: Tx, applicationId: string) {
             ),
           )
       : [];
-  return { rows, saved: new Map(saved.map((e) => [e.assignmentId, e])) };
+  // 평가마다 낼 때의 항목. 그 뒤 항목이 바뀌었으면 current가 false다(N10).
+  const { rows: sheets } = await tx.execute<{
+    assignment_id: string;
+    items_version: number;
+    items: InterviewItem[];
+    current: boolean;
+  }>(
+    sql`select assignment_id, items_version, items, current from public.app_ats_evaluation_items(${applicationId}::uuid)`,
+  );
+  return {
+    rows,
+    saved: new Map(saved.map((e) => [e.assignmentId, e])),
+    sheets: new Map(
+      sheets.map((x) => [
+        x.assignment_id,
+        { version: x.items_version, items: x.items, current: x.current },
+      ]),
+    ),
+  };
 }
 
 // 맡은 HR의 지원서 화면. 자신도 면접관이면 자기 평가를 내기 전에는 그 차수의 평가를 감춘다(V8).
@@ -571,7 +473,7 @@ export async function applicantInterviews(tx: Tx, postingId: string, application
   const posting = await reviewPosting(tx, postingId, "ats.application.view");
   const plan = await readPlan(tx, posting.id);
   const { stages } = await readStages(tx, posting.id);
-  const { rows, saved } = await readEvaluations(tx, applicationId);
+  const { rows, saved, sheets } = await readEvaluations(tx, applicationId);
   const waiting = new Set(
     rows.filter((r) => r.mine && !r.ended && !saved.has(r.assignment_id)).map((r) => r.round),
   );
@@ -592,12 +494,14 @@ export async function applicantInterviews(tx: Tx, postingId: string, application
       return {
         id: r.assignment_id,
         round: r.round,
+        userId: r.user_id,
         name: r.name ?? "이름 없음",
         empNo: r.emp_no,
         ended: r.ended,
         // 휴직·퇴사·계정 중지로 지금 지원서를 볼 수 없는 면접관(V5)
         away: !r.ended && !r.available,
         submittedAt: evaluation?.submittedAt ?? null,
+        sheet: sheets.get(r.assignment_id) ?? null,
         hidden,
         evaluation:
           evaluation && keys && !hidden
@@ -619,13 +523,19 @@ type Mine = {
   items: InterviewItem[];
   form: ApplicationForm | null;
   submitted: boolean;
+  fresh: boolean;
+  changed: boolean;
+  started: boolean;
+  others: number;
+  asked: boolean;
 };
 
 const loadMine = async (tx: Tx) =>
   (
     await tx.execute<Mine>(
       sql`select assignment_id, application_id, title, round_name, items_version, items, form,
-        submitted_at is not null as submitted
+        submitted_at is not null as submitted, seen_at is null as fresh,
+        coalesce(items_at > seen_at, false) as changed, started, others, asked
       from public.app_ats_my_interviews()`,
     )
   ).rows;
@@ -658,6 +568,8 @@ export async function myInterviews(tx: Tx) {
     title: m.title,
     round: m.round_name,
     submitted: m.submitted,
+    fresh: m.fresh,
+    changed: m.changed,
   }));
 }
 
@@ -667,14 +579,6 @@ async function myAssignment(tx: Tx, id: string) {
   if (!mine) throw gone();
   return mine;
 }
-
-const notesLeft = (draft: Draft, items: InterviewItem[]): Note[] => {
-  const names = new Set(items.map((item) => item.name));
-  return [
-    ...draft.left,
-    ...draft.items.flatMap(({ name, note }) => (note && !names.has(name) ? [{ name, note }] : [])),
-  ].slice(-INTERVIEW.items);
-};
 
 async function readDraft(
   tx: Tx,
@@ -691,24 +595,20 @@ async function readDraft(
 }
 
 // 평가 양식을 채울 최신 내용. 화면이 뜰 때마다 부르며, 지원서를 다시 읽지 않으므로 열람 기록은 남기지 않는다.
-// 항목이 바뀌었으면 이름이 같은 항목의 근거만 옮기고 점수는 다시 고르게 한다.
 export async function openEvaluation(tx: Tx, given: string) {
   const mine = await myAssignment(tx, given);
   if (mine.submitted) throw new AtsError("CONFLICT", SUBMITTED);
   const found = await readDraft(tx, mine, (await getTenant(tx)).id, keysOrRefuse());
-  const changed = found !== null && found.row.itemsVersion !== mine.items_version;
   return {
     itemsVersion: mine.items_version,
     items: mine.items,
     version: found?.row.version ?? 0,
     savedAt: found?.row.updatedAt ?? null,
-    changed,
-    scores: mine.items.map((item) => {
-      const old = found?.draft.items.find((x) => x.name === item.name);
-      return { score: changed ? null : (old?.score ?? null), note: old?.note ?? "" };
-    }),
+    scores: mine.items.map((_, i) => ({
+      score: found?.draft.items[i]?.score ?? null,
+      note: found?.draft.items[i]?.note ?? "",
+    })),
     comment: found?.draft.comment ?? "",
-    left: found ? notesLeft(found.draft, mine.items) : [],
   };
 }
 
@@ -730,10 +630,11 @@ export async function viewInterview(tx: Tx, given: string) {
     keys,
   );
   const files = await openFiles(tx, applicationId, tenant, keys);
-  const { rows, saved } = mine.submitted
-    ? await readEvaluations(tx, applicationId)
-    : { rows: [], saved: new Map<string, typeof atsEvaluations.$inferSelect>() };
+  const read = mine.submitted ? await readEvaluations(tx, applicationId) : null;
+  const rows = read?.rows ?? [];
   const round = rows.find((r) => r.assignment_id === mine.assignment_id)?.round;
+  // 새 배정과 바뀐 항목의 알림을 끈다(M7).
+  await tx.execute(sql`select public.app_ats_mark_interview_seen(${mine.assignment_id}::uuid)`);
   await recordAudit(tx, {
     action: "ats.interview.view",
     targetType: "ats_application",
@@ -751,18 +652,25 @@ export async function viewInterview(tx: Tx, given: string) {
     answers,
     files,
     submitted: mine.submitted,
+    changed: mine.changed,
+    // 평가를 쓰기 시작했으면 넘기거나 빠질 수 없다(M5).
+    started: mine.started,
+    others: mine.others,
+    asked: mine.asked,
     evaluations: rows
       .filter((r) => r.mine === false || r.assignment_id === mine.assignment_id)
       .filter((r) => r.round === round)
       .flatMap((r) => {
-        const e = saved.get(r.assignment_id);
-        if (!e) return [];
+        const e = read?.saved.get(r.assignment_id);
+        const sheet = read?.sheets.get(r.assignment_id);
+        if (!e || !sheet) return [];
         return [
           {
             id: r.assignment_id,
             name: r.name ?? "이름 없음",
             mine: r.mine,
             submittedAt: e.submittedAt,
+            sheet,
             ...open<Evaluation>(e.sealed, tenant, [r.assignment_id, "evaluation"], keys),
           },
         ];
@@ -794,18 +702,15 @@ export async function saveDraft(
   const id = mine.assignment_id;
   const tenant = (await getTenant(tx)).id;
   const keys = givenKeys ?? keysOrRefuse();
-  const before = await readDraft(tx, mine, tenant, keys);
   const draft: Draft = {
     items: mine.items.map((item, i) => {
       const { score = null, note = "" } = input.scores[i] ?? {};
       return {
-        name: item.name,
         score: SCORES.some((s) => s === score) ? score : null,
         note: clean(note, `"${item.name}" 근거`, INTERVIEW.note, true),
       };
     }),
     comment: clean(input.comment, "전체 의견", INTERVIEW.comment, true),
-    left: before ? notesLeft(before.draft, mine.items) : [],
   };
   const values = {
     writer: input.writer,
@@ -828,6 +733,7 @@ export async function saveDraft(
     if (dbError(error).constraint === "ats_evaluation_submitted") {
       throw new AtsError("CONFLICT", SUBMITTED);
     }
+    if (dbError(error).constraint === "ats_evaluation_items_changed") throw itemsChanged();
     throw error;
   }
   throw new AtsError(

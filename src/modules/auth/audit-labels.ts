@@ -210,6 +210,9 @@ export const AUDIT_LABELS: Record<string, string> = {
   "ats.template.delete": "평가표 서식 삭제",
   "ats.interview.assign": "면접관 배정",
   "ats.interview.end": "면접관 배정 종료",
+  "ats.interview.staff": "공고 면접관 명단 변경",
+  "ats.interview.change": "지원자 면접관 교체·빠짐·일정 조율",
+  "ats.interview.confirm": "면접관·평가 항목 변경 알림 확인",
   "ats.interview.view": "면접관의 지원서 열람",
   "ats.evaluation.submit": "면접 평가 제출",
 };

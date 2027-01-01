@@ -4,17 +4,25 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb, type Tx } from "@/db/client";
 import {
-  assignInterviewer,
+  assignInterviewers,
+  changeInterviewer,
+  confirmChange,
+  confirmItems,
   createPosting,
   deleteDraft,
   deleteTemplate,
   endAssignment,
+  interviewerDirectory,
   moveApplicants,
   movePosting,
+  PlanConfirm,
+  type PlanEffect,
   type PostingInput,
+  type Staff,
   saveTemplate,
   setCareer,
   setInterviewPlan,
+  setPostingInterviewers,
   setRetention,
   setStages,
   undoMove,
@@ -32,7 +40,14 @@ import { withSession } from "@/modules/auth";
 import { requireSession } from "../../session";
 import { atsMessage } from "./view";
 
-export type AtsState = { message?: string; error?: string };
+export type AtsState = {
+  message?: string;
+  error?: string;
+  // 옮긴 뒤 면접관 배정 결과
+  note?: string;
+  // 저장하기 전에 확인할, 영향을 받는 평가 수
+  ask?: PlanEffect;
+};
 
 const text = (data: FormData, key: string) => String(data.get(key) ?? "");
 const trimmed = (data: FormData, key: string) => text(data, key).trim();
@@ -74,6 +89,7 @@ async function run<T>(fn: (tx: Tx) => Promise<T>) {
     return { value: await withSession(getDb(), session, fn) };
   } catch (error) {
     return {
+      ask: error instanceof PlanConfirm ? error.effect : undefined,
       error:
         atsMessage(error) ?? "요청을 처리하지 못했습니다. 입력값을 확인하고 다시 시도해 주세요.",
     };
@@ -222,24 +238,39 @@ export async function moveApplicantsAction(_prev: AtsState, data: FormData): Pro
   );
   if (result.error !== undefined) return { error: result.error };
   revalidatePath("/ats", "layout");
-  return { message: `${result.value}명의 단계를 옮겼습니다. 지원자에게는 알리지 않았습니다.` };
+  const { count, assigned, interview } = result.value;
+  const note = !interview
+    ? ""
+    : assigned === count
+      ? " 정해 둔 면접관을 배정했습니다."
+      : ` ${count > 1 ? `${count - assigned}명은 ` : ""}배정된 면접관이 없습니다. 면접 준비에서 정해 주세요.`;
+  return {
+    message: `${count}명의 단계를 옮겼습니다. 지원자에게는 알리지 않았습니다.${note}`,
+    note,
+  };
 }
 
 export async function interviewPlanAction(_prev: AtsState, data: FormData): Promise<AtsState> {
   const postingId = trimmed(data, "postingId");
+  // 확인 창의 단추가 "지워질 평가 수,남을 평가 수"를 보낸다.
+  const [drafts, submitted] = (trimmed(data, "agreed") || "0,0")
+    .split(",")
+    .map((x) => whole(x) || 0);
+  const input = {
+    items: Array.from({ length: INTERVIEW.items }, (_, i) => ({
+      name: text(data, `item${i}`),
+      guide: text(data, `guide${i}`),
+      questions: Array.from({ length: INTERVIEW.questions }, (_, n) =>
+        text(data, `question${i}_${n}`),
+      ),
+      anchors: ANCHOR_SCORES.map((_, n) => text(data, `anchor${i}_${n}`)),
+      skip: trimmed(data, `skip${i}`).split(",").filter(Boolean).map(whole),
+    })),
+  };
   const result = await run((tx) =>
-    setInterviewPlan(tx, postingId, whole(trimmed(data, "version")), {
-      items: Array.from({ length: INTERVIEW.items }, (_, i) => ({
-        name: text(data, `item${i}`),
-        guide: text(data, `guide${i}`),
-        questions: Array.from({ length: INTERVIEW.questions }, (_, n) =>
-          text(data, `question${i}_${n}`),
-        ),
-        anchors: ANCHOR_SCORES.map((_, n) => text(data, `anchor${i}_${n}`)),
-        skip: trimmed(data, `skip${i}`).split(",").filter(Boolean).map(whole),
-      })),
-    }),
+    setInterviewPlan(tx, postingId, whole(trimmed(data, "version")), input, { drafts, submitted }),
   );
+  if (result.ask) return { ask: result.ask };
   if (result.error !== undefined) return { error: result.error };
   revalidatePath("/ats", "layout");
   // 주소에 남은 서식을 지운다. 새로 고쳐도 저장한 내용이 보이게 한다.
@@ -260,37 +291,87 @@ export async function saveTemplateAction(_prev: AtsState, data: FormData): Promi
   if (result.error !== undefined) return { error: result.error };
   revalidatePath("/ats", "layout");
   const { name, replaced } = result.value;
-  return { message: `"${name}" 서식을 ${replaced ? "바꿨습니다" : "저장했습니다"}.` };
+  return {
+    message: `"${name}" 평가표를 ${replaced ? "바꿨습니다" : "저장했습니다"}. 다음 공고에서 가져올 수 있습니다.`,
+  };
 }
 
 export async function deleteTemplateAction(_prev: AtsState, data: FormData): Promise<AtsState> {
   const result = await run((tx) => deleteTemplate(tx, trimmed(data, "id")));
   if (result.error !== undefined) return { error: result.error };
   revalidatePath("/ats", "layout");
-  return { message: "서식을 지웠습니다." };
+  return { message: "저장한 평가표를 지웠습니다." };
 }
 
-export async function assignInterviewerAction(_prev: AtsState, data: FormData): Promise<AtsState> {
-  // 고르지 않은 것과 "모두"를 구분한다. 빈 값을 모두로 보면 엉뚱한 지원서가 열린다.
-  const target = trimmed(data, "applicationId");
-  if (!target) return { error: "면접관을 배정할 지원자를 골라 주세요." };
-  const applicationId = target === "all" ? undefined : target;
+const ids = (data: FormData, key: string) => data.getAll(key).map(String);
+
+// 면접관을 고르는 창이 열릴 때 부른다. 볼 수 없는 사람에게는 빈 목록이다.
+export async function staffListAction(): Promise<{ staff: Staff[] } | { error: string }> {
+  const result = await run((tx) => interviewerDirectory(tx));
+  if (result.error !== undefined) return { error: result.error };
+  if (result.value.length === 0) return { error: "직원 목록을 볼 수 없습니다." };
+  return { staff: result.value };
+}
+
+export async function staffAction(_prev: AtsState, data: FormData): Promise<AtsState> {
   const result = await run((tx) =>
-    assignInterviewer(tx, trimmed(data, "postingId"), {
-      planVersion: whole(trimmed(data, "planVersion")),
-      round: whole(trimmed(data, "round")),
-      person: text(data, "person"),
-      applicationId,
+    setPostingInterviewers(tx, trimmed(data, "postingId"), {
+      rounds: [trimmed(data, "round"), ...ids(data, "alsoRound")].map(whole),
+      before: ids(data, "before"),
+      after: ids(data, "userId"),
     }),
   );
   if (result.error !== undefined) return { error: result.error };
-  revalidatePath("/ats", "layout");
-  const { name, count } = result.value;
+  revalidatePath("/", "layout");
   return {
-    message: applicationId
-      ? `${name}님을 면접관으로 배정했습니다.`
-      : `${name}님을 지원자 ${count}명의 면접관으로 배정했습니다.`,
+    message:
+      result.value.count > 0
+        ? "저장했습니다. 앞으로 오는 지원자에게 자동으로 배정됩니다."
+        : "저장했습니다. 앞으로 오는 지원자에게는 배정되지 않습니다.",
   };
+}
+
+export async function assignInterviewersAction(_prev: AtsState, data: FormData): Promise<AtsState> {
+  const result = await run((tx) =>
+    assignInterviewers(tx, trimmed(data, "postingId"), {
+      round: whole(trimmed(data, "round")),
+      userIds: ids(data, "userId"),
+      applicationIds: ids(data, "applicationId"),
+    }),
+  );
+  if (result.error !== undefined) return { error: result.error };
+  revalidatePath("/", "layout");
+  return { message: `지원자 ${result.value.people}명에게 면접관을 배정했습니다.` };
+}
+
+export async function changeInterviewerAction(_prev: AtsState, data: FormData): Promise<AtsState> {
+  const result = await run((tx) =>
+    changeInterviewer(tx, trimmed(data, "assignmentId"), {
+      kind: trimmed(data, "kind"),
+      to: trimmed(data, "userId"),
+      reason: text(data, "reason"),
+    }),
+  );
+  if (result.error !== undefined) return { error: result.error };
+  revalidatePath("/", "layout");
+  const { kind } = result.value;
+  if (kind === "schedule") {
+    return { message: "HR에게 일정 조율을 부탁했습니다. 면접관은 그대로 맡고 있습니다." };
+  }
+  // 넘긴 면접관은 이 지원서를 더 볼 수 없어 목록으로 보낸다.
+  if (data.get("mine") === "on") redirect(`/interviews?done=${kind}`);
+  return { message: "이 지원자의 면접관을 바꿨습니다." };
+}
+
+export async function confirmChangeAction(_prev: AtsState, data: FormData): Promise<AtsState> {
+  const result = await run((tx) =>
+    trimmed(data, "id")
+      ? confirmChange(tx, trimmed(data, "postingId"), trimmed(data, "id"))
+      : confirmItems(tx, trimmed(data, "postingId"), whole(trimmed(data, "itemsVersion"))),
+  );
+  if (result.error !== undefined) return { error: result.error };
+  revalidatePath("/", "layout");
+  return { message: "확인했습니다." };
 }
 
 export async function endAssignmentAction(_prev: AtsState, data: FormData): Promise<AtsState> {

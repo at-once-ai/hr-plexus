@@ -477,6 +477,13 @@
       "when": 1799001100000,
       "tag": "0067_ats_stages",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1799002200000,
+      "tag": "0068_ats_interviewers",
+      "breakpoints": true
     }
   ]
 }

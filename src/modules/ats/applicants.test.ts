@@ -421,7 +421,7 @@ describe("단계", () => {
           to,
         ),
       );
-    expect(await all([0, 0, 0])).toBe(3);
+    expect(await all([0, 0, 0])).toEqual({ count: 3, assigned: 0, interview: false });
     await move(posting, ids[1], 1, "interview");
     await expect(all([1, 1, 1], "rejected")).rejects.toThrow("그사이");
     const list = await c.as("hrAll", (tx) => listApplicants(tx, posting, { stage: "document" }));

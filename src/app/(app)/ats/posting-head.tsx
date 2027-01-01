@@ -96,6 +96,13 @@ export function PostingTodo({ head }: { head: Head }) {
   const list = [
     { n: t.unread, label: "읽지 않은 지원서", href: `${base}/applicants?unread=1` },
     { n: t.unassigned, label: "면접관이 없는 지원자", href: `${base}/interview#status` },
+    {
+      n: t.changes,
+      unit: "건",
+      label: "확인할 면접관·평가 항목 변경",
+      href: `${base}/interview#changes`,
+    },
+    { n: t.away, label: "확인이 필요한 면접관", href: `${base}/interview#staff` },
     { n: t.waiting, label: "평가를 기다리는 지원자", href: `${base}/interview#status` },
     { n: t.evaluated, label: "평가가 모두 들어온 지원자", href: `${base}/interview#status` },
     { n: t.decide, label: "결과를 정할 지원자", href: `${base}/applicants?stage=${t.decideStage}` },
@@ -112,7 +119,11 @@ export function PostingTodo({ head }: { head: Head }) {
           {list.map((x) => (
             <li key={x.label}>
               <Link href={x.href} prefetch={false}>
-                <strong>{x.n}명</strong> {x.label}
+                <strong>
+                  {x.n}
+                  {x.unit ?? "명"}
+                </strong>{" "}
+                {x.label}
               </Link>
             </li>
           ))}

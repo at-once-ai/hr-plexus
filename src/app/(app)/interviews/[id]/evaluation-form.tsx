@@ -38,7 +38,6 @@ export function EvaluationForm({ id }: { id: string }) {
         left.saveable &&
         // 그사이 다른 기기에서 저장한 새 글을 덮지 않는다.
         left.version === draft.version &&
-        !draft.changed &&
         left.data.get("itemsVersion") === String(draft.itemsVersion);
       setLoaded({
         draft: usable ? { ...draft, ...typed(left.data, draft.items.length) } : draft,
@@ -156,12 +155,6 @@ function Fields({
     >
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="itemsVersion" value={draft.itemsVersion} />
-      {draft.changed ? (
-        <p className="alert warning" role="status">
-          쓰는 사이 HR이 평가 항목을 바꿨습니다. 이름이 같은 항목의 근거는 옮겨 두었으니 점수를 다시
-          골라 주세요.
-        </p>
-      ) : null}
       {lost.length > 0 ? (
         <div className="alert warning">
           <p>
@@ -173,19 +166,6 @@ function Fields({
               // biome-ignore lint/suspicious/noArrayIndexKey: 바뀌지 않는 목록이고 글이 겹칠 수 있다
               <li key={i} className="helpdesk-text">
                 {x}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-      {draft.left.length > 0 ? (
-        <div className="notice">
-          <p>아래 근거는 옮길 항목이 없습니다. 필요하면 복사해 쓰세요. 평가를 내면 지워집니다.</p>
-          <ul>
-            {draft.left.map((x, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: 바뀌지 않는 목록이고 이름이 겹칠 수 있다
-              <li key={i} className="helpdesk-text">
-                <strong>{x.name}</strong> {x.note}
               </li>
             ))}
           </ul>
@@ -258,8 +238,11 @@ function Fields({
       <label className="consent">
         <input type="checkbox" name="confirmed" required /> 낸 뒤에는 고칠 수 없음을 확인했습니다.
       </label>
-      <p className="muted">
-        {items.length}개 항목 가운데 {filled}개 작성
+      <p className="submit-bar muted">
+        <progress max={items.length} value={filled} aria-label="작성한 항목" />
+        <span>
+          {items.length}개 항목 가운데 {filled}개 작성
+        </span>
       </p>
       {/* 제출 오류와 같은 안내를 두 번 보이지 않는다. */}
       {status && status.text !== state.error ? (

@@ -14,6 +14,7 @@ import { tenantId } from "@/db/tenants";
 import type { Envelope } from "./crypto";
 import type {
   ApplicationForm,
+  ChangeKind,
   EmploymentType,
   InterviewItem,
   PostingStage,
@@ -169,7 +170,7 @@ export const atsApplicationEvents = pgTable(
   (t) => [primaryKey({ columns: [t.tenantId, t.applicationId, t.version] })],
 );
 
-// 2-3c-2 평가 항목. 첫 평가가 나오면 DB(0065)가 잠근다. 면접 이름은 전형 단계에 있다.
+// 2-3c-2 평가 항목. 바뀐 내용은 DB(0068)가 따로 남기고, 이미 낸 평가는 낼 때의 항목으로 보인다. 면접 이름은 전형 단계에 있다.
 export const atsInterviewPlans = pgTable(
   "ats_interview_plans",
   {
@@ -197,6 +198,43 @@ export const atsInterviewAssignments = pgTable(
     assignedAt: at("assigned_at").notNull().defaultNow(),
     endedBy: uuid("ended_by"),
     endedAt: at("ended_at"),
+    seenAt: at("seen_at"),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.id] })],
+);
+
+// 2-3h-3 공고의 면접마다 정해 둔 면접관. 지원자가 그 면접으로 오면 DB(0068)가 배정한다.
+export const atsPostingInterviewers = pgTable(
+  "ats_posting_interviewers",
+  {
+    tenantId: tenantId(),
+    postingId: uuid("posting_id").notNull(),
+    round: integer("round").notNull(),
+    userId: uuid("user_id").notNull(),
+    addedBy: uuid("added_by"),
+    addedAt: at("added_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.postingId, t.round, t.userId] })],
+);
+
+// 지원자 한 명의 면접관을 바꾼 기록. 넣으면 DB(0068)가 배정을 함께 바꾼다.
+export const atsInterviewerChanges = pgTable(
+  "ats_interviewer_changes",
+  {
+    id: uuid("id").notNull(),
+    tenantId: tenantId(),
+    assignmentId: uuid("assignment_id").notNull(),
+    postingId: uuid("posting_id").notNull(),
+    applicationId: uuid("application_id").notNull(),
+    round: integer("round").notNull(),
+    kind: text("kind").$type<ChangeKind>().notNull(),
+    fromUser: uuid("from_user").notNull(),
+    toUser: uuid("to_user"),
+    reason: jsonb("reason").$type<Envelope>().notNull(),
+    createdBy: uuid("created_by"),
+    createdAt: at("created_at").notNull().defaultNow(),
+    seenBy: uuid("seen_by"),
+    seenAt: at("seen_at"),
   },
   (t) => [primaryKey({ columns: [t.tenantId, t.id] })],
 );

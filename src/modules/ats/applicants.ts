@@ -8,6 +8,7 @@ import { getTenant } from "@/modules/core-hr";
 import { requireSubscribed } from "@/modules/subscription";
 import type { Answers } from "./applications";
 import { type Envelope, type Place, sealJson, unseal } from "./crypto";
+import { recordAssigned } from "./interviewers";
 import {
   BOARD_MAX,
   FIXED_STAGES,
@@ -474,6 +475,7 @@ export async function moveApplicants(
   }
   const tenant = (await getTenant(tx)).id;
   const keys = why ? keysOrRefuse() : null;
+  let assigned = 0;
   // 여러 사람이 함께 옮겨도 서로 기다리다 멈추지 않게 같은 순서로 처리한다.
   for (const id of ids) {
     const row = now.get(id) as (typeof rows)[number];
@@ -497,8 +499,14 @@ export async function moveApplicants(
       detail: { postingId, from: row.stage, to: stage },
     });
     await recordEnded(tx, postingId, id);
+    if ((await recordAssigned(tx, postingId, id, "auto")) > 0) assigned++;
   }
-  return ids.length;
+  // interview: 옮긴 곳이 면접인지, assigned: 정해 둔 면접관이 배정된 지원자 수(N8)
+  return {
+    count: ids.length,
+    assigned,
+    interview: flow.find((x) => x.id === stage)?.round !== undefined,
+  };
 }
 
 // 단계 이동으로 DB가 끝낸 배정. 누구의 열람이 언제 끝났는지 남긴다(V9).
@@ -581,23 +589,6 @@ export async function undoMove(
     detail: { postingId, from: row.stage, to: last.fromStage, notified },
   });
   await recordEnded(tx, postingId, row.id);
-  const revived = await tx
-    .select({ id: atsInterviewAssignments.id, userId: atsInterviewAssignments.userId })
-    .from(atsInterviewAssignments)
-    .where(
-      and(
-        eq(atsInterviewAssignments.applicationId, row.id),
-        isNull(atsInterviewAssignments.endedAt),
-        sql`${atsInterviewAssignments.assignedAt} = now()`,
-      ),
-    );
-  for (const x of revived) {
-    await recordAudit(tx, {
-      action: "ats.interview.assign",
-      targetType: "ats_application",
-      targetId: row.id,
-      detail: { postingId, assignmentId: x.id, userId: x.userId, by: "undo" },
-    });
-  }
+  await recordAssigned(tx, postingId, row.id, "undo");
   return { to: stageName((await readStages(tx, postingId)).stages, last.fromStage) };
 }
