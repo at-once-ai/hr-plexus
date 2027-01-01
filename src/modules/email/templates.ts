@@ -133,3 +133,135 @@ export function applicantNoticeEmail(
     html: `<!doctype html><html lang="ko"><body><main><p>${escapeHtml(input.body).replace(/\n/g, "<br>")}</p><p>${note}</p></main></body></html>`,
   };
 }
+
+// 면접 시간 고르기(PRD 5.2 T4). 시간과 장소는 메일에 적지 않고 링크에서 보인다.
+export function interviewTimesEmail(
+  to: string,
+  input: {
+    company: string;
+    title: string;
+    round: string;
+    name: string;
+    message: string;
+    replyBy: string;
+    // 앞서 정한 시간이 있었으면 취소되었다고 함께 알린다.
+    previous: string | null;
+    path: string;
+  },
+): TransactionalEmail {
+  const config = emailDeliveryConfig();
+  // 계정 메일을 실제로 켜도 시험용 채용 메일은 나가지 않는다.
+  if (config.mode !== "mock") throw new Error("CAREER_EMAIL_NOT_ALLOWED");
+  const link = new URL(input.path, config.appOrigin).href;
+  const [company, title, round] = [input.company, input.title, input.round].map((v) =>
+    v.replace(/\p{Cc}/gu, " ").trim(),
+  );
+  const before = input.previous
+    ? `앞서 정한 면접 시간(${input.previous})은 취소되었습니다. 새 시간을 다시 골라 주세요. `
+    : "";
+  const lead = `${input.name} 님, 안녕하세요. ${before} "${title}" 공고의 ${round} 시간을 골라 주세요. ${input.replyBy}까지 고를 수 있고, 같은 시간은 먼저 고른 분이 정해집니다.`;
+  const note = "시험용 안내입니다. 링크는 본인만 쓰고 다른 사람에게 보내지 마세요.";
+  const more = input.message ? `\n\n${input.message}` : "";
+  return {
+    to,
+    subject: `[${company}] ${round} 시간을 골라 주세요 (시험용)`,
+    text: `${company}\n\n${lead}${more}\n\n${link}\n\n${note}`,
+    html: `<!doctype html><html lang="ko"><body><main><h1>${escapeHtml(company)}</h1><p>${escapeHtml(lead + more).replace(/\n/g, "<br>")}</p><p><a href="${escapeHtml(link)}">면접 시간 고르기</a></p><p>${note}</p></main></body></html>`,
+  };
+}
+
+// 일정 파일(iCalendar, RFC 5545). 한 줄은 75바이트까지라 글자가 잘리지 않게 나눈다.
+export function interviewIcs(input: {
+  id: string;
+  title: string;
+  place: string;
+  start: Date;
+  minutes: number;
+  now?: Date;
+}) {
+  const stamp = (d: Date) => d.toISOString().replace(/[-:]|\.\d{3}/g, "");
+  const quote = (v: string) =>
+    v
+      .replace(/[\\;,]/g, (c) => `\\${c}`)
+      .replace(/\r?\n/g, "\\n")
+      .replace(/\p{Cc}/gu, " ");
+  const fold = (line: string) => {
+    const out: string[] = [];
+    let now = "";
+    for (const ch of line) {
+      if (Buffer.byteLength(now + ch) > 73) {
+        out.push(now);
+        now = "";
+      }
+      now += ch;
+    }
+    return [...out, now].join("\r\n ");
+  };
+  return [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//HR PLEXUS//ATS//KO",
+    "BEGIN:VEVENT",
+    `UID:${input.id}@hr-plexus`,
+    // 같은 면접의 시간이 바뀌면 캘린더가 앞 일정을 새 일정으로 바꿀 수 있게 번호를 올린다.
+    `SEQUENCE:${Math.floor((input.now ?? new Date()).getTime() / 1000)}`,
+    `DTSTAMP:${stamp(input.now ?? new Date())}`,
+    `DTSTART:${stamp(input.start)}`,
+    `DTEND:${stamp(new Date(input.start.getTime() + input.minutes * 60_000))}`,
+    `SUMMARY:${quote(input.title)}`,
+    `LOCATION:${quote(input.place)}`,
+    "END:VEVENT",
+    "END:VCALENDAR",
+    "",
+  ]
+    .map(fold)
+    .join("\r\n");
+}
+
+export function interviewBookedEmail(
+  to: string,
+  input: {
+    id: string;
+    name: string;
+    company: string;
+    title: string;
+    round: string;
+    place: string;
+    when: string;
+    start: Date;
+    minutes: number;
+    path: string;
+  },
+): TransactionalEmail {
+  const config = emailDeliveryConfig();
+  if (config.mode !== "mock") throw new Error("CAREER_EMAIL_NOT_ALLOWED");
+  const link = new URL(input.path, config.appOrigin).href;
+  const [company, title, round] = [input.company, input.title, input.round].map((v) =>
+    v.replace(/\p{Cc}/gu, " ").trim(),
+  );
+  const lead = `${input.name} 님, "${title}" 공고의 ${round} 시간이 정해졌습니다.`;
+  const facts = [`시간: ${input.when}`, `장소: ${input.place}`];
+  const note =
+    "시험용 안내입니다. 시간을 바꿔야 하면 아래 링크에서 부탁해 주세요. 붙인 파일을 열면 내 캘린더에 넣을 수 있습니다.";
+  return {
+    to,
+    subject: `[${company}] ${round} 시간이 정해졌습니다 (시험용)`,
+    text: `${company}\n\n${lead}\n${facts.join("\n")}\n\n${note}\n${link}`,
+    html: `<!doctype html><html lang="ko"><body><main><h1>${escapeHtml(company)}</h1><p>${escapeHtml(lead)}</p><p>${facts.map(escapeHtml).join("<br>")}</p><p>${note}</p><p><a href="${escapeHtml(link)}">면접 시간 보기</a></p></main></body></html>`,
+    attachments: [
+      {
+        name: "interview.ics",
+        type: "text/calendar",
+        content: Buffer.from(
+          interviewIcs({
+            id: input.id,
+            title: `${company} ${round}`,
+            place: input.place,
+            start: input.start,
+            minutes: input.minutes,
+          }),
+        ),
+      },
+    ],
+  };
+}

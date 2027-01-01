@@ -13,16 +13,21 @@ import {
   createPosting,
   deleteDraft,
   endAssignment,
+  hoursDesk,
+  InterviewLink,
   moveApplicants,
   movePosting,
   normalizePicture,
   type PostingInput,
+  proposeTimes,
   purgeUnconfirmedApplications,
   recordDirectNotice,
   retentionSetting,
   saveDraft,
+  saveHours,
   saveNoticeTemplate,
   saveTemplate,
+  scheduleDesk,
   sendNotices,
   setBrand,
   setCareer,
@@ -37,7 +42,7 @@ import {
   updatePosting,
   viewPosting,
 } from "@/modules/ats";
-import { NO_CRITERIA, NOTICE_VERSION } from "@/modules/ats/client";
+import { addMinutes, NO_CRITERIA, NOTICE_VERSION } from "@/modules/ats/client";
 import { withContext } from "@/modules/auth";
 import { startSubscription } from "@/modules/subscription";
 import { setupAuthCompany, TODAY } from "@/test/auth-fixture";
@@ -976,6 +981,130 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
     saveNoticeTemplate(tx, "delay", { subject: "지연", body: "안내", version: 0 }),
   );
 
+  // 8-2) 면접 시간(2-3d-2): 같은 시간을 두 사람이 고르면 한 사람만, 재제안과 선택은 선후대로
+  const { id: meet } = await c.as("hrAll", (tx) => createPosting(tx, input));
+  await c.as("hrAll", (tx) => movePosting(tx, meet, 1, "publish", 60, 2));
+  await c.as("hrAll", (tx) =>
+    setInterviewPlan(tx, meet, 0, {
+      items: [{ name: "협업", guide: "", questions: [], anchors: ["", "", ""], skip: [] }],
+    }),
+  );
+  for (const n of [95, 96]) {
+    const one = { ...entry(n), postingId: meet };
+    await intake.apply(slug, `192.0.2.${n}`, one);
+    await submit(one);
+  }
+  const invited = (
+    await db.execute<{ id: string }>(
+      sql`select id from ats_applications where posting_id = ${meet}`,
+    )
+  ).rows.map((x) => x.id);
+  const talkStage = (await c.as("hrAll", (tx) => stageEditor(tx, meet))).stages.find(
+    (x) => x.kind === "interview",
+  );
+  await c.as("hrAll", (tx) =>
+    moveApplicants(
+      tx,
+      meet,
+      invited.map((id) => ({ id, version: 0 })),
+      String(talkStage?.id),
+    ),
+  );
+  await c.as("hrAll", (tx) =>
+    assignInterviewers(tx, meet, { round: 1, userIds: [c.users.lead1], applicationIds: invited }),
+  );
+  const week = (await c.as("lead1", (tx) => hoursDesk(tx, ""))).weeks[1];
+  const slot = (day: number, time: string) =>
+    `${addMinutes(`${week}T00:00`, day * 1440).slice(0, 10)}T${time}`;
+  await c.as("lead1", (tx) =>
+    saveHours(tx, { week, hours: [slot(0, "10:00"), slot(0, "10:30"), slot(1, "10:00")] }),
+  );
+  const offer = async (ids: string[], starts: string[]) => {
+    const desk = await c.as("hrAll", (tx) => scheduleDesk(tx, meet, 1, keys));
+    return proposeTimes(
+      (fn) => c.as("hrAll", fn),
+      meet,
+      {
+        round: 1,
+        targets: ids.map((id) => {
+          const p = desk?.people.find((x) => x.id === id);
+          return {
+            id,
+            version: p?.version ?? 0,
+            seen: p?.seen ?? "",
+            status: p?.schedule?.status ?? "",
+          };
+        }),
+        minutes: 60,
+        starts,
+        replyDays: 3,
+        place: "회의실",
+        message: "",
+        outside: starts,
+        unconfirmed: true,
+      },
+      async () => "mocked",
+      keys,
+    );
+  };
+  const tokens = (made: Awaited<ReturnType<typeof offer>>) =>
+    made.links.map((x) => x.path.split("#token=")[1]);
+  const guestLink = new InterviewLink(db, { today: TODAY, sender: async () => "mocked", keys });
+  for (let round = 0; round < 5; round++) {
+    const pair = tokens(await offer(invited, [slot(0, "10:00"), slot(1, "10:00")]));
+    const both = await Promise.allSettled(pair.map((x) => guestLink.book(x, slot(0, "10:00"))));
+    assert.deepEqual(both.map((x) => x.status).sort(), ["fulfilled", "rejected"]);
+    rejected(both.find((x) => x.status === "rejected") as PromiseRejectedResult, /방금 다른 분/);
+  }
+  // HR의 재제안, 지원자의 선택, 면접관의 시간 빼기가 한꺼번에 와도 서로 기다리다 멈추지 않는다.
+  for (let round = 0; round < 8; round++) {
+    const pair = tokens(await offer(invited, [slot(0, "10:00"), slot(1, "10:00")]));
+    const mixed = await Promise.allSettled([
+      guestLink.book(pair[0], slot(0, "10:00")),
+      offer(invited, [slot(0, "10:00")]),
+      guestLink.ask(pair[1], "다른 시간"),
+      c.as("lead1", (tx) => saveHours(tx, { week, hours: [slot(1, "10:00")] })),
+    ]);
+    for (const x of mixed) {
+      if (x.status === "fulfilled") continue;
+      const code = x.reason?.cause?.code ?? x.reason?.code;
+      assert.notEqual(code, "40P01", "교착 상태");
+      assert.match(String(x.reason?.message), /그사이|쓸 수 없는 링크|뺄 수 없습니다|이미/);
+    }
+    const live = await db.execute<{ n: number }>(
+      sql`select count(*)::int as n from ats_schedules where posting_id = ${meet} and status <> 'canceled' group by application_id having count(*) > 1`,
+    );
+    assert.equal(live.rows.length, 0);
+  }
+
+  // 되돌리기가 면접 시간을 되살리는 동안 지원자가 고르고 HR이 다시 제안해도 멈추지 않고, 정한 시간은 살아난다.
+  for (let round = 0; round < 5; round++) {
+    const pair = tokens(await offer(invited, [slot(2, "10:00"), slot(3, "10:00")]));
+    await guestLink.book(pair[0], slot(2, "10:00"));
+    const [first] = (
+      await db.execute<{ id: string; version: number }>(
+        sql`select a.id, a.stage_version as version from ats_applications a join ats_schedules s on s.application_id = a.id
+          where a.posting_id = ${meet} and s.status = 'booked'`,
+      )
+    ).rows;
+    const rest = invited.filter((id) => id !== first.id);
+    await c.as("hrAll", (tx) => moveApplicants(tx, meet, [first], "rejected"));
+    const [undone, ...others] = await Promise.allSettled([
+      c.as("hrAll", (tx) =>
+        undoMove(tx, meet, { id: first.id, version: first.version + 1 }, false),
+      ),
+      guestLink.book(pair[1], slot(3, "10:00")),
+      offer(rest, [slot(4, "10:00")]),
+    ]);
+    assert.equal(undone.status, "fulfilled");
+    for (const x of others) {
+      if (x.status === "rejected") {
+        assert.match(String(x.reason?.message), /그사이|쓸 수 없는 링크|이미/);
+      }
+    }
+    assert.equal((await guestLink.view(pair[0])).status, "booked");
+  }
+
   // 9) 보관 점검 역할은 회사 ID만 읽는다.
   const asOwner = (statement: ReturnType<typeof sql>) =>
     db.transaction(async (tx) => {
@@ -1003,6 +1132,9 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
     sql`ats_interview_plan_revisions`,
     sql`ats_notice_templates`,
     sql`ats_notices`,
+    sql`ats_interview_hours`,
+    sql`ats_schedules`,
+    sql`ats_schedule_slots`,
   ]) {
     const found = await asOwner(
       sql`select 1 from public.${table} where tenant_id = ${c.tenantId}::uuid`,
@@ -1014,6 +1146,6 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
     );
   }
   console.log(
-    "채용 공고 실제 잠금 경합4종(게시·삭제·마감·보관 기간)·꾸미기 경합2종(대표 이미지·회사 공통)·접수 경합4종(중복 저장·중복 제출과 확인·종료 선후)·지원자 단계 동시 이동·면접 경합11종(항목·단계 이동·단계 지우기 선후·되돌리기·중복 배정·평가 선후)·임시 저장 경합3종(제출 선후·배정 종료)·면접관 경합7종(명단과 이동·배정 끝내기와 빠지기·반대 순서 배정·함께 빠지기·쓰기와 교체·항목 바꾸기와 임시 저장·교체와 제출)·안내 메일 경합3종(함께 보내기·보내는 중 결과 바꾸기·직접 알렸음과 보내기)·보관 역할 최소 권한 통과",
+    "면접 시간 경합3종(같은 시간·재제안과 선택·되돌리기)·채용 공고 실제 잠금 경합4종(게시·삭제·마감·보관 기간)·꾸미기 경합2종(대표 이미지·회사 공통)·접수 경합4종(중복 저장·중복 제출과 확인·종료 선후)·지원자 단계 동시 이동·면접 경합11종(항목·단계 이동·단계 지우기 선후·되돌리기·중복 배정·평가 선후)·임시 저장 경합3종(제출 선후·배정 종료)·면접관 경합7종(명단과 이동·배정 끝내기와 빠지기·반대 순서 배정·함께 빠지기·쓰기와 교체·항목 바꾸기와 임시 저장·교체와 제출)·안내 메일 경합3종(함께 보내기·보내는 중 결과 바꾸기·직접 알렸음과 보내기)·보관 역할 최소 권한 통과",
   );
 }

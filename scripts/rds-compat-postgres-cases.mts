@@ -121,7 +121,7 @@ export async function rdsCompatPostgresCases(adminPool: pg.Pool) {
       `GRANT EXECUTE ON FUNCTION public.app_verify_certificate(text, text, text) TO ${runtimeRole}`,
     );
     await masterPool.query(
-      `GRANT EXECUTE ON FUNCTION public.app_career_tenant(text), public.app_career_rate(uuid, text, text), public.app_career_file_rate(text), public.app_ats_purge_unconfirmed() TO ${runtimeRole}`,
+      `GRANT EXECUTE ON FUNCTION public.app_career_tenant(text), public.app_career_rate(uuid, text, text), public.app_career_file_rate(text), public.app_ats_schedule_tenant(text), public.app_ats_purge_unconfirmed() TO ${runtimeRole}`,
     );
     await masterPool.query(`GRANT USAGE ON SCHEMA drizzle TO ${runtimeRole}`);
     await masterPool.query(`GRANT SELECT ON TABLE drizzle.__drizzle_migrations TO ${runtimeRole}`);

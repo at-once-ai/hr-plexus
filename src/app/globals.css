@@ -2992,3 +2992,110 @@ nav.button-row .btn {
   flex-shrink: 0;
   white-space: nowrap;
 }
+
+/* 면접 시간(2-3d-2) */
+.slot-day {
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  border: 0;
+}
+
+.slot-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+label.slot {
+  position: relative;
+  display: inline-flex;
+  margin: 0;
+}
+
+.slot input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.slot span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  font-weight: 500;
+}
+
+.slot input:checked + span {
+  border-color: var(--action);
+  background: var(--action);
+  color: var(--on-action);
+}
+
+.slot input:focus-visible + span {
+  outline: 3px solid var(--action);
+  outline-offset: 2px;
+}
+
+.slot input:disabled + span {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.picked-times {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hours th,
+.hours td {
+  padding: 2px 4px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.hours tbody th {
+  position: sticky;
+  left: 0;
+  background: var(--surface);
+  font-weight: 500;
+}
+
+.hours td label {
+  /* 화면 낭독기용 글이 표 밖으로 밀려나 화면이 옆으로 늘어나지 않게 한다. */
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 32px;
+  margin: 0;
+  cursor: pointer;
+}
+
+.hours tbody th,
+.hours td {
+  vertical-align: middle;
+}
+
+.hours td:has(input:checked) {
+  background: var(--surface-2);
+}
+
+.hours .held {
+  background: var(--surface-2);
+}
+
+.held-label {
+  font-size: var(--text-xs);
+}

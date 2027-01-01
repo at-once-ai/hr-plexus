@@ -81,3 +81,12 @@ export {
   stageName,
   TAGLINE_MAX,
 } from "./labels";
+export {
+  addMinutes,
+  type Busy,
+  clashing,
+  dayLabel,
+  freeStarts,
+  SCHEDULE,
+  timeLabel,
+} from "./times";

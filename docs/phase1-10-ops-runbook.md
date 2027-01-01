@@ -56,7 +56,7 @@
      GRANT operator_auth TO hr_app_runtime WITH SET TRUE, INHERIT FALSE;
      GRANT EXECUTE ON FUNCTION public.app_verify_certificate(text, text, text) TO hr_app_runtime;
      -- 채용 접수(2-3b, 0063). 운영에서는 아직 접수가 닫혀 있다.
-     GRANT EXECUTE ON FUNCTION public.app_career_tenant(text), public.app_career_rate(uuid, text, text), public.app_career_file_rate(text),
+     GRANT EXECUTE ON FUNCTION public.app_career_tenant(text), public.app_career_rate(uuid, text, text), public.app_career_file_rate(text), public.app_ats_schedule_tenant(text),
        public.app_ats_purge_unconfirmed() TO hr_app_runtime;
      GRANT USAGE ON SCHEMA drizzle TO hr_app_runtime;
      GRANT SELECT ON TABLE drizzle.__drizzle_migrations TO hr_app_runtime;

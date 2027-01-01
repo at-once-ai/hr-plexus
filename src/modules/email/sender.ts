@@ -6,7 +6,7 @@ export type TransactionalEmail = {
   subject: string;
   text: string;
   html: string;
-  attachments?: { name: string; type: "application/pdf"; content: Uint8Array }[];
+  attachments?: { name: string; type: "application/pdf" | "text/calendar"; content: Uint8Array }[];
 };
 
 export type EmailSender = (message: TransactionalEmail) => Promise<"sent" | "mocked">;

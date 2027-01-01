@@ -208,6 +208,12 @@ export const AUDIT_LABELS: Record<string, string> = {
   "ats.application.file": "지원서 첨부 열람",
   "ats.application.move": "지원자 단계 이동",
   "ats.application.undo": "지원자 단계 이동 되돌리기",
+  "ats.interview.hours": "면접 가능한 시간 변경",
+  "ats.schedule.list": "면접 시간 화면 열람",
+  "ats.schedule.propose": "지원자에게 면접 시간 제안",
+  "ats.schedule.mail": "면접 시간 메일 발송 결과",
+  "ats.schedule.book": "지원자가 면접 시간 선택",
+  "ats.schedule.ask": "지원자가 다른 면접 시간 요청",
   "ats.notice.list": "지원자 안내 메일 화면 열람",
   "ats.notice.start": "지원자 안내 메일 발송 시작",
   "ats.notice.send": "지원자 안내 메일 발송 결과",
@@ -287,6 +293,7 @@ const TARGET_LABELS: Record<string, string> = {
   ats_posting: "채용 공고",
   ats_settings: "채용 설정",
   ats_application: "지원서",
+  ats_interview_hours: "면접 가능한 시간",
   ats_notice_template: "지원자 안내 메일 글",
 };
 

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { myInterviews } from "@/modules/ats";
+import { keepsHours, myInterviews, myInterviewTimes } from "@/modules/ats";
 import { loadAts } from "../ats/view";
 
 export const dynamic = "force-dynamic";
@@ -16,11 +16,20 @@ export default async function InterviewsPage({
   searchParams: Promise<{ done?: string }>;
 }) {
   const { done } = await searchParams;
-  const result = await loadAts((tx) => myInterviews(tx));
+  const result = await loadAts(async (tx) => ({
+    list: await myInterviews(tx),
+    times: await myInterviewTimes(tx),
+    keeps: await keepsHours(tx),
+  }));
   return (
     <main className="page wide">
       <header className="page-head">
         <h1>면접 평가</h1>
+        {result.ok && result.value.keeps ? (
+          <Link className="btn secondary" href="/interviews/hours">
+            면접 가능한 시간 표시하기
+          </Link>
+        ) : null}
       </header>
       {done && Object.hasOwn(DONE, done) ? (
         <p className="alert success" role="status">
@@ -31,8 +40,8 @@ export default async function InterviewsPage({
         <p className="alert">{result.message}</p>
       ) : (
         <section className="panel" aria-labelledby="mine-heading">
-          <h2 id="mine-heading">배정된 지원자 {result.value.length}명</h2>
-          {result.value.length === 0 ? (
+          <h2 id="mine-heading">배정된 지원자 {result.value.list.length}명</h2>
+          {result.value.list.length === 0 ? (
             <p className="empty">지금 배정된 지원자가 없습니다.</p>
           ) : (
             <div className="table-wrap">
@@ -42,11 +51,12 @@ export default async function InterviewsPage({
                     <th>지원자</th>
                     <th>공고</th>
                     <th>면접</th>
+                    <th>시간과 장소</th>
                     <th>평가</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {result.value.map((x) => (
+                  {result.value.list.map((x) => (
                     <tr key={x.id}>
                       <td>
                         <Link href={`/interviews/${x.id}`} prefetch={false}>
@@ -55,6 +65,16 @@ export default async function InterviewsPage({
                       </td>
                       <td>{x.title}</td>
                       <td>{x.round}</td>
+                      <td>
+                        {result.value.times.get(x.id) ? (
+                          <>
+                            <span className="nowrap">{result.value.times.get(x.id)?.at}</span>
+                            <div className="muted">{result.value.times.get(x.id)?.place}</div>
+                          </>
+                        ) : (
+                          <span className="muted">정하지 않음</span>
+                        )}
+                      </td>
                       <td className="nowrap">
                         {x.submitted ? (
                           <span className="badge success">냄</span>
