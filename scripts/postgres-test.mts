@@ -614,6 +614,10 @@ try {
   const hash = await cc.run((tx) =>
     tx.execute(sql`select verification_hash from hr_certificates where id=${certId}`),
   );
+  // 횟수는 시계의 분마다 새로 센다. 여섯 번이 두 분에 걸치지 않게 분이 끝나 가면 다음 분까지 기다린다.
+  await db.execute(
+    sql`select pg_sleep(case when s > 50 then 60.5 - s else 0 end) from (select extract(second from clock_timestamp())::float8 as s) t`,
+  );
   const limitResults = await Promise.all(
     Array.from({ length: 6 }, () =>
       db.execute(
