@@ -197,6 +197,8 @@ export const AUDIT_LABELS: Record<string, string> = {
   "ats.posting.end": "채용 공고 종료",
   "ats.posting.delete": "작성 중인 채용 공고 삭제",
   "ats.posting.stages": "전형 단계 변경",
+  "ats.posting.cover": "공고 대표 이미지 변경",
+  "ats.brand.update": "채용 로고·회사 색·일하는 환경 변경",
   "ats.settings.update": "지원자 정보 보관 기간 변경",
   "ats.career.update": "채용 페이지 주소·공개 변경",
   "ats.application.receive": "지원서 접수",

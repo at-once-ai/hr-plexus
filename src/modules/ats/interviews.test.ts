@@ -74,6 +74,7 @@ const input = (orgId: string): Parameters<typeof createPosting>[1] => ({
   orgId,
   jobCodeId: null,
   title: "영업 담당자",
+  tagline: "",
   employmentType: "regular",
   headcount: 2,
   workLocation: "서울",

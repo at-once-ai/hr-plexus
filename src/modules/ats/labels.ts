@@ -50,6 +50,8 @@ export const retentionText = (days: number) =>
 
 export type PostingContent = {
   title: string;
+  // 한 줄 소개(2-3h-4)
+  tagline: string;
   employmentType: EmploymentType;
   headcount: number;
   workLocation: string;
@@ -66,6 +68,7 @@ export type RevisionContent = PostingContent;
 
 export const CONTENT_LABELS: Record<keyof PostingContent, string> = {
   title: "공고 제목",
+  tagline: "한 줄 소개",
   employmentType: "고용 형태",
   headcount: "모집 인원",
   workLocation: "근무지",
@@ -74,7 +77,7 @@ export const CONTENT_LABELS: Record<keyof PostingContent, string> = {
   requirements: "자격요건",
   preferred: "우대사항",
   conditions: "근로조건",
-  process: "전형 절차",
+  process: "전형 안내",
   closesOn: "접수 마감일",
   form: "지원서 항목",
 };
@@ -97,6 +100,33 @@ export function contentText(content: PostingContent, key: keyof PostingContent):
   const value = content[key];
   return (Array.isArray(value) ? value.join("\n") : value) || "없음";
 }
+
+// ---- 공고 꾸미기(2-3h-4) ----
+
+export const TAGLINE_MAX = 100;
+export const WORKPLACE = { count: 8, length: 40 } as const;
+export const PICTURE = { mb: 5, types: "image/jpeg,image/png" } as const;
+export const COVER_PRESETS: readonly number[] = [1, 2, 3];
+export const DEFAULT_COLOR = "#1b1d22";
+export const BRAND_COLORS = {
+  "#2f5bea": "파랑",
+  "#0f7b5f": "초록",
+  "#c43e25": "빨강",
+  "#6a3fd0": "보라",
+  "#1b1d22": "검정",
+} as const;
+
+// WCAG 상대 밝기로 명도 대비를 잰다.
+function luminance(hex: string) {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+// 회사 색 위에 놓을 글자색(P5). 흰색으로 4.5:1이 안 되면 검은색을 쓴다. 둘 중 하나는 늘 4.5:1을 넘는다.
+export const onBrand = (hex: string) =>
+  1.05 / (luminance(hex) + 0.05) >= 4.5 ? "#ffffff" : "#000000";
 
 // ---- 지원서(2-3b) ----
 

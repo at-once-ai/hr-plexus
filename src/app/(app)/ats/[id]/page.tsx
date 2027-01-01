@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { postingHead, viewPosting } from "@/modules/ats";
-import { PostingBody } from "../../../posting-body";
+import { CareerView } from "../../../career-view";
+import { PostingAddress } from "../address";
 import { DeleteDraftForm, StepForm } from "../forms";
 import { PostingHead } from "../posting-head";
+import { previewOf } from "../posting-view";
 import { AtsUnavailable } from "../unavailable";
 import { loadAts } from "../view";
 
@@ -30,7 +32,6 @@ export default async function PostingPage({
   }));
   if (!result.ok) return <AtsUnavailable message={result.message} />;
   const { head, posting: p } = result.value;
-  const c = p.content;
   const target = { id: p.id, version: p.version };
   const step = { draft: "publish", published: "close", closed: "end", ended: null } as const;
   const next = step[p.status];
@@ -63,6 +64,9 @@ export default async function PostingPage({
           )}
         </p>
       ) : null}
+      {p.status === "published" && p.career.open && !p.overdue ? (
+        <PostingAddress path={`/careers/${p.career.slug}/${p.id}`} />
+      ) : null}
       {p.overdue ? (
         <p className="alert warning">
           접수 마감일이 지났습니다. 접수를 마감하거나 날짜를 고쳐 주세요.
@@ -94,7 +98,9 @@ export default async function PostingPage({
 
       <section className="panel" aria-labelledby="preview-heading">
         <h2 id="preview-heading">지원자에게 보일 내용</h2>
-        <PostingBody content={c} retentionDays={p.retentionDays} />
+        <div className="career-frame">
+          <CareerView {...previewOf(p)} />
+        </div>
         <p className="field-help">보관 안내 문구는 시험용이며 출시 전에 법무 확인을 받습니다.</p>
       </section>
 
@@ -109,7 +115,13 @@ export default async function PostingPage({
               종료합니다.
             </p>
           ) : (
-            <StepForm key={next} {...target} step={next} retentionDays={p.retentionDays} />
+            <StepForm
+              key={next}
+              {...target}
+              step={next}
+              retentionDays={p.retentionDays}
+              brandVersion={p.brand.version}
+            />
           )}
           {p.status === "draft" ? <DeleteDraftForm {...target} /> : null}
         </section>

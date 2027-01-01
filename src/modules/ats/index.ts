@@ -36,6 +36,17 @@ export {
   submitEvaluation,
   viewInterview,
 } from "./interviews";
+export {
+  normalizePicture,
+  type PictureKind,
+  readBrand,
+  requireBrandEditor,
+  requireCoverEditor,
+  setBrand,
+  setCover,
+  setLogo,
+  viewPicture,
+} from "./looks";
 export { postingHead } from "./overview";
 export {
   AtsError,

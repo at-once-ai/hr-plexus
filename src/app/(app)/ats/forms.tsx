@@ -9,6 +9,7 @@ import {
   MAX_QUESTIONS,
   type PostingContent,
   RETENTION,
+  TAGLINE_MAX,
 } from "@/modules/ats/client";
 import { useFormAction } from "../../form-tools";
 import {
@@ -84,6 +85,16 @@ export function PostingForm({
             maxLength={100}
             defaultValue={content.title}
             placeholder="예: 백엔드 개발자"
+          />
+        </label>
+        <label className="full">
+          한 줄 소개(선택)
+          <input
+            type="text"
+            name="tagline"
+            maxLength={TAGLINE_MAX}
+            defaultValue={content.tagline}
+            placeholder="예: 고객의 문제를 가장 먼저 듣고, 해결책을 함께 만드는 자리입니다"
           />
         </label>
         {options ? (
@@ -201,14 +212,18 @@ export function PostingForm({
           </span>
         </label>
         <label>
-          전형 절차
+          전형 안내(선택)
           <textarea
             name="process"
             rows={3}
             maxLength={1000}
             defaultValue={content.process}
-            placeholder="예: 서류 → 1차 면접 → 최종 면접. 결과는 단계마다 메일로 알려 드립니다"
+            placeholder="예: 결과는 단계마다 메일로 알려 드립니다"
           />
+          <span className="field-help">
+            전형 절차는 "전형 단계"에서 정한 이름과 순서가 자동으로 보입니다. 여기에는 덧붙일 말만
+            적어 주세요.
+          </span>
         </label>
       </fieldset>
 
@@ -304,7 +319,8 @@ export function PostingForm({
 const STEP_TEXT = {
   publish: {
     button: "공고 게시",
-    confirm: "공고 내용, 지원서 항목, 보관 기간을 확인했습니다. 게시한 뒤에는 지울 수 없습니다.",
+    confirm:
+      "공고 내용, 지원서 항목, 일하는 환경, 보관 기간을 확인했습니다. 게시한 뒤에는 지울 수 없습니다.",
   },
   close: {
     button: "접수 마감",
@@ -320,7 +336,8 @@ export function StepForm({
   version,
   step,
   retentionDays,
-}: Target & { step: keyof typeof STEP_TEXT; retentionDays: number }) {
+  brandVersion,
+}: Target & { step: keyof typeof STEP_TEXT; retentionDays: number; brandVersion: number }) {
   const { state, pending, form } = useAtsForm(movePostingAction);
   const { button, confirm } = STEP_TEXT[step];
   return (
@@ -329,6 +346,7 @@ export function StepForm({
       <input type="hidden" name="version" value={version} />
       <input type="hidden" name="step" value={step} />
       <input type="hidden" name="retentionDays" value={retentionDays} />
+      <input type="hidden" name="brandVersion" value={brandVersion} />
       <label className="consent">
         <input type="checkbox" name="confirmed" required /> {confirm}
       </label>
