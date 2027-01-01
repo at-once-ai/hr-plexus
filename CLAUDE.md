@@ -30,9 +30,9 @@
 이 절은 덧붙이지 않고 **바꿔 쓴다**. 지난 내용은 README 진행 기록과 계획서에 남긴다.
 
 - 마지막 작업일: 2027-01-01. PRD: v1.30.126 확정.
-- **이어서 할 일:** 2-3d-2 둘째 부분(외부 캘린더에서 바쁜 시간 읽기). 기준은 PRD 5.10, `docs/phase-calendar-messenger-proposal.md` X3·X4. 구글·마이크로소프트에 회사 이름으로 개발자 등록이 필요해 시작 전에 사용자에게 확인한다. 첫 부분(면접 시간 잡기, DB 0074)은 `docs/phase2-3d-plan.md`에 결과가 있고 병합은 사용자 지시를 기다린다.
+- **이어서 할 일:** ① PR107(면접 시간 잡기, 2-3d-2 첫 부분, DB 0074)의 화면 확인과 병합 여부를 사용자에게 묻는다. 코드 커밋 8565f51의 전체검사는 통과했고 병합 지시는 아직 없다. ② 병합하면 새 브랜치에서 2-3d-2 둘째 부분(구글 캘린더에서 면접관의 바쁜 시간 읽기)을 시험용 연결로 만든다. 시작 여부는 물어 두었고 답을 기다린다. 기준은 PRD 5.10, `docs/phase-calendar-messenger-proposal.md` X3·X4. 실제 연결은 회사 이름의 구글 개발자 등록과 별도 승인이 필요하다.
 - **지금 단계:** 채용(2-3). 기준 N1~N15와 결과는 `docs/phase2-3h-ats-modern-proposal.md`.
-- **다음 순서:** 2-3d(안내 메일·면접 시간, 사내메일·메신저 알림. 먼저 연결할 메신저를 시작 전에 정한다) → 2-3e → 2-3f. 그다음 협업은 `docs/phase-collab-proposal.md`의 "시작할 때 정할 것"부터.
-- **확인 서버:** `node .data/ats-apply-run.cjs npx next dev -p 3100`, DB `.data/pglite-ats-criteria-20270101-i1`, 계정 `hr|hr-sales|exec|leader|member|admin@f4212aad.example.com`, 비밀번호 `sample1234`. 새 디자인 시안은 `node .data/mock2-20261230/server.cjs`(3102). 메모리가 부족할 수 있어 남은 메모리를 보고 3100만 먼저 켠다.
+- **다음 순서:** 2-3d-2 둘째 부분 → 2-3d-3(직원 메일과 Slack 알림) → 2-3e → 2-3f → 메신저 → 프로젝트 협업(`docs/phase-collab-proposal.md`의 "시작할 때 정할 것"부터) → 회사 캘린더 화면.
+- **확인 서버:** `node .data/ats-apply-run.cjs npx next dev -p 3100`, DB `.data/pglite-ats-criteria-20270101-i1`, 계정 `hr|hr-sales|exec|leader|member|admin@f4212aad.example.com`, 비밀번호 `sample1234`. 새 디자인 시안은 `node .data/mock2-20261230/server.cjs`(3102). 메모리가 부족할 수 있어 남은 메모리를 보고 3100만 먼저 켠다. 2027-01-01에 껐다. DB에 0074까지 적용돼 있고, 면접관 시간과 제안 예시가 들어 있다.
 - **때가 되면 알릴 것:** 잡포털 공고 자동 등록(사용자 지시 2027-01-01). 2-3f를 마치거나 운영 배포 날짜를 정할 때 `docs/job-portal-auto-posting.md`를 꺼내 제휴 문의를 제안한다.
 - **출시 전에 남은 것:** 위치정보 사업 등록·신고 등 법무 확인, 실제 메일·본인인증·AI 승인, 운영 키 책임자와 보관·파기 기준. 지원자 자동 삭제는 2-3e에서 만든다.
