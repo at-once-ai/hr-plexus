@@ -4,6 +4,7 @@ import { getDb } from "@/db/client";
 import { PRIVATE_HEADERS } from "@/lib/json-request";
 import {
   AtsError,
+  addPhoto,
   normalizePicture,
   requireBrandEditor,
   requireCoverEditor,
@@ -24,7 +25,7 @@ const refuse = (error: string, status: number) =>
 const expected = (error: unknown): error is Error =>
   error instanceof AtsError || error instanceof AuthError || error instanceof SubscriptionError;
 
-// HR 화면의 미리 보기에 쓰는 로고와 대표 이미지
+// HR 화면의 미리 보기에 쓰는 로고, 대표 이미지, 사진
 export async function GET(request: Request) {
   const empty = (status: number) => new NextResponse(null, { status, headers: PRIVATE_HEADERS });
   const session = await currentSession();
@@ -42,7 +43,7 @@ export async function GET(request: Request) {
   }
 }
 
-// 로고나 대표 이미지를 올린다. 권한을 본문보다 먼저 확인하고, 사진을 바꾸는 동안에는 DB를 잡아 두지 않는다.
+// 로고, 대표 이미지, 사진을 올린다. 권한을 본문보다 먼저 확인하고, 사진을 바꾸는 동안에는 DB를 잡아 두지 않는다.
 export async function POST(request: Request) {
   try {
     if (request.headers.get("origin") !== new URL(request.url).origin) {
@@ -57,7 +58,9 @@ export async function POST(request: Request) {
       return refuse("화면을 새로 고친 뒤 다시 올려 주세요.", 400);
     }
     await withSession(getDb(), session, (tx) =>
-      kind === "logo" ? requireBrandEditor(tx) : requireCoverEditor(tx, id),
+      kind === "logo"
+        ? requireBrandEditor(tx)
+        : requireCoverEditor(tx, id, kind === "photo" ? "ats.posting.photos" : undefined),
     );
     const read = await readForm(request, PICTURE.mb * 1024 * 1024);
     if ("error" in read) return refuse(read.error, read.status);
@@ -65,7 +68,12 @@ export async function POST(request: Request) {
     await withSession(getDb(), session, (tx) =>
       kind === "logo"
         ? setLogo(tx, Number(seen), image)
-        : setCover(tx, id, Number(seen), { image }),
+        : kind === "photo"
+          ? addPhoto(tx, id, Number(seen), {
+              section: request.headers.get("x-ats-section") ?? "",
+              image,
+            })
+          : setCover(tx, id, Number(seen), { image }),
     );
     revalidatePath("/ats", "layout");
     return NextResponse.json({ result: null }, { headers: PRIVATE_HEADERS });

@@ -63,10 +63,16 @@ export type PostingContent = {
   process: string;
   closesOn: string | null;
   form: ApplicationForm;
+  // 지원자에게 보일 칸과 공고마다 적는 소개(2-3h-5 K1)
+  sections: SectionKey[];
+  teamIntro: string;
+  spaceIntro: string;
 };
-export type RevisionContent = PostingContent;
+// 회사 공통에서 오고 게시할 때 고정하는 내용
+export type SharedContent = { companyIntro: string; benefits: Benefit[] };
+export type RevisionContent = PostingContent & SharedContent;
 
-export const CONTENT_LABELS: Record<keyof PostingContent, string> = {
+export const CONTENT_LABELS: Record<keyof RevisionContent, string> = {
   title: "공고 제목",
   tagline: "한 줄 소개",
   employmentType: "고용 형태",
@@ -80,11 +86,27 @@ export const CONTENT_LABELS: Record<keyof PostingContent, string> = {
   process: "전형 안내",
   closesOn: "접수 마감일",
   form: "지원서 항목",
+  sections: "보이는 칸",
+  teamIntro: "채용부서 소개",
+  spaceIntro: "근무환경",
+  companyIntro: "회사 소개",
+  benefits: "복지",
 };
-export const CONTENT_KEYS = Object.keys(CONTENT_LABELS) as (keyof PostingContent)[];
+export const REVISION_KEYS = Object.keys(CONTENT_LABELS) as (keyof RevisionContent)[];
+export const CONTENT_KEYS = REVISION_KEYS.filter(
+  (key): key is keyof PostingContent => key !== "companyIntro" && key !== "benefits",
+);
 
 // 화면에 보일 값(변경 이력 비교용)
-export function contentText(content: PostingContent, key: keyof PostingContent): string {
+export function contentText(content: RevisionContent, key: keyof RevisionContent): string {
+  if (key === "sections") return content.sections.map((s) => SECTIONS[s]).join(", ") || "없음";
+  if (key === "benefits") {
+    return (
+      content.benefits
+        .map(({ name, detail }) => (detail ? `${name}: ${detail}` : name))
+        .join("\n") || "없음"
+    );
+  }
   if (key === "employmentType") return EMPLOYMENT_TYPES[content.employmentType];
   if (key === "headcount") return `${content.headcount}명`;
   if (key === "closesOn") return content.closesOn ?? "채용할 때까지";
@@ -101,10 +123,81 @@ export function contentText(content: PostingContent, key: keyof PostingContent):
   return (Array.isArray(value) ? value.join("\n") : value) || "없음";
 }
 
+// ---- 공고에 넣고 빼는 칸(2-3h-5) ----
+
+export const SECTIONS = {
+  company: "회사 소개",
+  team: "채용부서 소개",
+  benefits: "복지",
+  space: "근무환경",
+} as const;
+export type SectionKey = keyof typeof SECTIONS;
+export const SECTION_KEYS = Object.keys(SECTIONS) as SectionKey[];
+export const INTRO_MAX = 1000;
+
+// 사진을 넣을 수 있는 칸(K3)
+export type PhotoSection = Exclude<SectionKey, "benefits">;
+export const PHOTO_SECTIONS: readonly PhotoSection[] = ["company", "team", "space"];
+export const PHOTO = { count: 20, caption: 100 } as const;
+
+// 복지 기본 항목(K2). 이름을 바꾸면 이미 저장한 공고의 글은 그대로다.
+export const BENEFITS = {
+  remote: "재택·원격근무",
+  flexible: "유연한 출퇴근",
+  leave: "연차·휴가",
+  tenure: "장기근속 포상",
+  parental: "임신·출산·육아",
+  childcare: "어린이집",
+  birthday: "생일·기념일",
+  family: "경조사 지원",
+  holiday: "명절 지원",
+  award: "우수사원 포상",
+  incentive: "인센티브",
+  stock: "스톡옵션",
+  checkup: "건강검진",
+  medical: "의료·건강비",
+  insurance: "단체보험",
+  housing: "대출·주거비",
+  meal: "식대·점심",
+  snack: "간식·음료",
+  lounge: "휴게·편의시설",
+  resort: "휴양시설",
+  commute: "통근·교통비",
+  parking: "주차",
+  education: "교육·콘퍼런스",
+  growth: "자기계발·복지카드",
+  books: "도서비",
+  equipment: "업무 장비",
+  discount: "자사 제품 할인",
+} as const;
+export type BenefitIcon = keyof typeof BENEFITS | "custom";
+export type Benefit = { icon: BenefitIcon; name: string; detail: string };
+export const BENEFIT = { custom: 10, name: 40, detail: 100 } as const;
+
+// 지원자에게 보일 칸만 남긴다. 켜 두어도 글·복지·사진이 모두 없으면 뺀다.
+export function shownSections<P extends { section: PhotoSection }>(
+  content: Pick<PostingContent, "sections" | "teamIntro" | "spaceIntro"> & SharedContent,
+  photos: P[],
+) {
+  const texts: Record<SectionKey, string> = {
+    company: content.companyIntro,
+    team: content.teamIntro,
+    benefits: "",
+    space: content.spaceIntro,
+  };
+  return SECTION_KEYS.filter((key) => content.sections.includes(key))
+    .map((key) => ({
+      key,
+      text: texts[key],
+      benefits: key === "benefits" ? content.benefits : [],
+      photos: photos.filter((photo) => photo.section === key),
+    }))
+    .filter((s) => s.text || s.benefits.length > 0 || s.photos.length > 0);
+}
+
 // ---- 공고 꾸미기(2-3h-4) ----
 
 export const TAGLINE_MAX = 100;
-export const WORKPLACE = { count: 8, length: 40 } as const;
 export const PICTURE = { mb: 5, types: "image/jpeg,image/png" } as const;
 export const COVER_PRESETS: readonly number[] = [1, 2, 3];
 export const DEFAULT_COLOR = "#1b1d22";

@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   brand: vi.fn(),
   cover: vi.fn(),
   normalize: vi.fn(),
+  addPhoto: vi.fn(),
   setCover: vi.fn(),
   setLogo: vi.fn(),
   view: vi.fn(),
@@ -22,11 +23,13 @@ vi.mock("@/modules/ats", async (load) => ({
   requireBrandEditor: mocks.brand,
   requireCoverEditor: mocks.cover,
   normalizePicture: mocks.normalize,
+  addPhoto: mocks.addPhoto,
   setCover: mocks.setCover,
   setLogo: mocks.setLogo,
   viewPicture: mocks.view,
 }));
 
+import { picture } from "./reply";
 import { GET, POST } from "./route";
 
 const URL_ = "https://hr.test/api/ats/picture";
@@ -78,6 +81,11 @@ it("새로 저장한 그림을 종류에 맞는 곳에 넣고, 내부 오류는 
   expect(mocks.setCover).toHaveBeenCalledWith({}, "p1", 3, { image: Buffer.from([1]) });
   expect((await post({ "x-ats-kind": "logo" })).status).toBe(200);
   expect(mocks.setLogo).toHaveBeenCalledWith({}, 3, Buffer.from([1]));
+  expect((await post({ "x-ats-kind": "photo", "x-ats-section": "space" })).status).toBe(200);
+  expect(mocks.addPhoto).toHaveBeenCalledWith({}, "p1", 3, {
+    section: "space",
+    image: Buffer.from([1]),
+  });
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   mocks.setCover.mockRejectedValue(new Error("비밀 오류"));
   const failed = await post();
@@ -92,6 +100,11 @@ it("그림은 형식을 고정해 보내고, 없거나 볼 수 없으면 404다"
   const image = await GET(new Request(`${URL_}?kind=logo`));
   expect(image.headers.get("content-type")).toBe("image/png");
   expect(image.headers.get("x-content-type-options")).toBe("nosniff");
+  // 로그인한 사람의 미리 보기 그림은 다른 사이트에서 쓸 수 없고, 공개한 그림만 쓸 수 있다.
+  expect(image.headers.get("cross-origin-resource-policy")).toBe("same-origin");
+  const open = picture("photo", Buffer.from([1]), true);
+  expect(open.headers.get("cross-origin-resource-policy")).toBe("cross-origin");
+  expect(open.headers.get("content-type")).toBe("image/jpeg");
   mocks.view.mockResolvedValue(null);
   expect((await GET(new Request(`${URL_}?kind=cover&id=x`))).status).toBe(404);
   mocks.view.mockRejectedValue(new Error("비밀"));

@@ -25,6 +25,7 @@ import {
   setCover,
   setInterviewPlan,
   setLogo,
+  setPhotos,
   setPostingInterviewers,
   setRetention,
   setStages,
@@ -37,6 +38,8 @@ import {
   FORM_FIELD_KEYS,
   INTERVIEW,
   MAX_QUESTIONS,
+  PHOTO,
+  SECTION_KEYS,
   STAGE_LIMITS,
 } from "@/modules/ats/client";
 import { withSession } from "@/modules/auth";
@@ -84,6 +87,9 @@ function posting(data: FormData): PostingInput {
       ...Object.fromEntries(FORM_FIELD_KEYS.map((key) => [key, trimmed(data, key)])),
       questions,
     } as ApplicationForm,
+    sections: SECTION_KEYS.filter((key) => data.get(`section_${key}`) === "on"),
+    teamIntro: text(data, "teamIntro"),
+    spaceIntro: text(data, "spaceIntro"),
   };
 }
 
@@ -112,6 +118,8 @@ export async function savePostingAction(_prev: AtsState, data: FormData): Promis
       ...input,
       reason: text(data, "reason"),
       fairChange: data.get("fairChange") === "on",
+      sharedFrom:
+        data.get("sharedRefresh") === "on" ? whole(trimmed(data, "brandVersion")) : undefined,
     });
     return { id, done: "saved" };
   });
@@ -395,17 +403,49 @@ export async function coverAction(id: string, version: number, preset: number): 
   return {};
 }
 
+export async function photosAction(
+  id: string,
+  version: number,
+  list: { id: string; caption: string }[],
+): Promise<AtsState> {
+  if (
+    !Array.isArray(list) ||
+    list.length > PHOTO.count ||
+    list.some((p) => typeof p?.id !== "string" || typeof p.caption !== "string")
+  ) {
+    return { error: "사진 목록을 다시 확인해 주세요." };
+  }
+  const photos = list.map(({ id, caption }) => ({ id, caption }));
+  const result = await run((tx) => setPhotos(tx, String(id), Number(version), photos));
+  if (result.error !== undefined) return { error: result.error };
+  revalidatePath("/ats", "layout");
+  return {};
+}
+
+// 화면이 JSON으로 보낸다. 모양은 서비스가 확인한다.
+function parsed(value: string): unknown {
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
+}
+
 export async function brandAction(_prev: AtsState, data: FormData): Promise<AtsState> {
   const result = await run((tx) =>
     setBrand(tx, {
       color: text(data, "color"),
-      workplace: lines(data, "workplace"),
+      intro: text(data, "intro"),
+      benefits: parsed(text(data, "benefits")),
       version: whole(trimmed(data, "version")),
     }),
   );
   if (result.error !== undefined) return { error: result.error };
   revalidatePath("/ats", "layout");
-  return { message: "저장했습니다. 색은 모든 공고에 바로 보입니다." };
+  return {
+    message:
+      "저장했습니다. 색은 모든 공고에 바로 보이고, 회사 소개와 복지는 앞으로 게시하는 공고부터 보입니다.",
+  };
 }
 
 export async function removeLogoAction(_prev: AtsState, data: FormData): Promise<AtsState> {

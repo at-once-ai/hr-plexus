@@ -38,6 +38,9 @@ const posting = (over: Partial<PostingInput> = {}): PostingInput => ({
   jobCodeId: null,
   title: "영업 담당자",
   tagline: "",
+  sections: ["company", "team", "benefits", "space"],
+  teamIntro: "",
+  spaceIntro: "",
   employmentType: "regular",
   headcount: 2,
   workLocation: "서울 본사",
@@ -222,13 +225,7 @@ describe("채용 페이지 설정", () => {
     await expect(intake().posting("sample-co", draft)).rejects.toThrow("접수가 끝났거나");
     await expect(intake("2099-01-01").posting("sample-co", due)).rejects.toThrow("접수가 끝났거나");
     const { posting: seen } = await intake().posting("sample-co", open);
-    expect(Object.keys(seen).sort()).toEqual([
-      "content",
-      "id",
-      "retentionDays",
-      "version",
-      "workplace",
-    ]);
+    expect(Object.keys(seen).sort()).toEqual(["content", "id", "retentionDays", "version"]);
     expect(seen.retentionDays).toBe(90);
   });
 });

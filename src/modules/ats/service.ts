@@ -23,13 +23,18 @@ import {
   FIXED_STAGES,
   FORM_FIELD_KEYS,
   FORM_FIELDS,
+  INTRO_MAX,
   MAX_QUESTIONS,
   type PostingContent,
   RETENTION,
+  REVISION_KEYS,
+  type RevisionContent,
+  SECTION_KEYS,
+  type SharedContent,
   stageFlow,
   TAGLINE_MAX,
 } from "./labels";
-import { readBrand, readCover, readFlow } from "./looks";
+import { readBrand, readCover, readFlow, readPhotos, sameBenefits } from "./looks";
 import {
   atsApplications,
   atsPostingRevisions,
@@ -184,6 +189,9 @@ function checkContent(input: PostingContent): PostingContent {
     process: clean(input.process, "전형 안내", 1000, true),
     closesOn,
     form: checkForm(input.form),
+    sections: SECTION_KEYS.filter((key) => input.sections.includes(key)),
+    teamIntro: clean(input.teamIntro, "채용부서 소개", INTRO_MAX, true),
+    spaceIntro: clean(input.spaceIntro, "근무환경", INTRO_MAX, true),
   };
 }
 
@@ -205,15 +213,35 @@ function assertPublishable(content: PostingContent, today: string) {
 export const contentOf = (row: PostingContent): PostingContent =>
   Object.fromEntries(CONTENT_KEYS.map((key) => [key, row[key]])) as PostingContent;
 
-const changedKeys = (a: PostingContent, b: PostingContent) =>
+const revisionOf = (row: RevisionContent): RevisionContent => ({
+  ...contentOf(row),
+  companyIntro: row.companyIntro,
+  benefits: row.benefits,
+});
+// 칸이 생기기 전의 이력에는 그 값이 없다. 2-3h-4의 "일하는 환경"은 직접 추가한 복지로 읽는다(0070과 같은 규칙).
+export function oldRevision(content: Partial<RevisionContent> & { workplace?: string[] }) {
+  return {
+    tagline: "",
+    sections: SECTION_KEYS,
+    teamIntro: "",
+    spaceIntro: "",
+    companyIntro: "",
+    benefits: (content.workplace ?? []).map((name) => ({ icon: "custom", name, detail: "" })),
+    ...content,
+  } as RevisionContent;
+}
+
+export const changedKeys = (a: RevisionContent, b: RevisionContent) =>
   // 표시용 글은 빈 값도 "없음"이라 비교에 쓰지 않는다. 지원서 항목만 저장 순서가 달라질 수 있어 글로 견준다.
-  CONTENT_KEYS.filter((key) =>
+  REVISION_KEYS.filter((key) =>
     key === "form"
       ? contentText(a, key) !== contentText(b, key)
-      : JSON.stringify(a[key]) !== JSON.stringify(b[key]),
+      : key === "benefits"
+        ? !sameBenefits(a.benefits, b.benefits)
+        : JSON.stringify(a[key]) !== JSON.stringify(b[key]),
   );
 
-export const postingWording = (content: PostingContent, workplace: string[] = []) =>
+export const postingWording = (content: RevisionContent, captions: string[] = []) =>
   checkWording([
     content.title,
     content.tagline,
@@ -225,7 +253,11 @@ export const postingWording = (content: PostingContent, workplace: string[] = []
     content.conditions,
     content.process,
     ...content.form.questions.map((q) => q.label),
-    ...workplace,
+    content.companyIntro,
+    content.teamIntro,
+    content.spaceIntro,
+    ...content.benefits.flatMap((b) => [b.name, b.detail]),
+    ...captions,
   ]);
 
 // ---- 공고 쓰기 ----
@@ -310,11 +342,27 @@ export async function updatePosting(
   tx: Tx,
   id: string,
   version: number,
-  input: PostingInput & { reason?: string; fairChange?: boolean },
+  input: PostingInput & {
+    reason?: string;
+    fairChange?: boolean;
+    // 게시한 공고의 회사 소개와 복지를 화면에서 본 버전의 채용 설정으로 바꾼다(K1)
+    sharedFrom?: number;
+  },
 ) {
   const content = checkContent(input);
   const { row, today } = await openPosting(tx, id, version, "ats.posting.update");
-  const changed = changedKeys(contentOf(row), content);
+  const before = revisionOf(row);
+  let shared: SharedContent = before;
+  if (row.status === "published" && input.sharedFrom !== undefined) {
+    const brand = await readBrand(tx);
+    if (brand.version !== input.sharedFrom) throw brandMoved("저장해 주세요");
+    shared = { companyIntro: brand.intro, benefits: brand.benefits };
+  }
+  const changed = changedKeys(before, {
+    ...content,
+    companyIntro: shared.companyIntro,
+    benefits: shared.benefits,
+  });
   let detail = {};
   if (row.status === "draft") {
     checkIds(input);
@@ -342,7 +390,17 @@ export async function updatePosting(
     if (!input.fairChange) {
       throw invalid("지원자에게 불리한 변경이 아닌지 확인하고 체크해 주세요.");
     }
-    await change(tx, row, { ...content, changeReason: reason });
+    await change(tx, row, {
+      ...content,
+      companyIntro: shared.companyIntro,
+      benefits: shared.benefits,
+      changeReason: reason,
+    }).catch((error: unknown) => {
+      // 확인한 뒤 채용 설정이 또 바뀌었으면 DB가 막는다.
+      const e = error as { code?: string; cause?: { code?: string } };
+      const moved = input.sharedFrom !== undefined && (e.cause?.code ?? e.code) === "23514";
+      throw moved ? brandMoved("저장해 주세요") : error;
+    });
     detail = { fairChange: true };
   } else {
     throw new AtsError("CONFLICT", "마감하거나 종료한 공고는 고칠 수 없습니다.");
@@ -368,7 +426,13 @@ const hasApplicants = () =>
     "접수한 지원자가 있어 종료할 수 없습니다. 결과를 알리는 기능이 만들어진 뒤 모두에게 알리고 종료합니다.",
   );
 
-// 게시할 때는 화면에서 확인한 보관 기간과 회사 꾸미기의 버전을 함께 받는다. 게시하면 기간과 일하는 환경이 고정된다.
+const brandMoved = (then: string) =>
+  new AtsError(
+    "CONFLICT",
+    `그사이 로고, 회사 색, 회사 소개, 복지 설정이 바뀌었습니다. 새로 고쳐 확인한 뒤 ${then}.`,
+  );
+
+// 게시할 때는 화면에서 확인한 보관 기간과 회사 꾸미기의 버전을 함께 받는다. 게시하면 기간, 회사 소개, 복지가 고정된다.
 export async function movePosting(
   tx: Tx,
   id: string,
@@ -401,10 +465,7 @@ export async function movePosting(
     );
   }
   if (step === "publish" && (await readBrand(tx)).version !== seenBrand) {
-    throw new AtsError(
-      "CONFLICT",
-      "그사이 로고, 회사 색, 일하는 환경 설정이 바뀌었습니다. 새로 고쳐 확인한 뒤 게시해 주세요.",
-    );
+    throw brandMoved("게시해 주세요");
   }
   await recordAudit(tx, {
     action,
@@ -607,6 +668,9 @@ export async function newPosting(tx: Tx, from: { planId?: string; jobCodeId?: st
     process: "",
     closesOn: null,
     form: DEFAULT_FORM,
+    sections: SECTION_KEYS,
+    teamIntro: "",
+    spaceIntro: "",
   };
   return {
     ...options,
@@ -631,8 +695,7 @@ export async function viewPosting(tx: Tx, id: string) {
     .from(atsPostingRevisions)
     .where(eq(atsPostingRevisions.postingId, id))
     .orderBy(asc(atsPostingRevisions.version));
-  // 한 줄 소개가 생기기 전의 이력에는 그 값이 없다.
-  const contents = revisions.map((r) => ({ ...r.content, tagline: r.content.tagline ?? "" }));
+  const contents = revisions.map((r) => oldRevision(r.content));
   const history = revisions.map((r, i) => {
     const before = contents[i - 1];
     return {
@@ -651,7 +714,12 @@ export async function viewPosting(tx: Tx, id: string) {
     };
   });
   const canWrite = access.writes(row.orgId);
-  const { workplace, ...brand } = await readBrand(tx);
+  const { intro, benefits, ...brand } = await readBrand(tx);
+  // 게시 전에는 지금 설정값을 미리 보여 준다.
+  const latest: SharedContent = { companyIntro: intro, benefits };
+  const shared: SharedContent =
+    row.status === "draft" ? latest : { companyIntro: row.companyIntro, benefits: row.benefits };
+  const photos = await readPhotos(tx, id);
   return {
     id: row.id,
     status: row.status,
@@ -670,10 +738,17 @@ export async function viewPosting(tx: Tx, id: string) {
     brand,
     cover: await readCover(tx, id),
     flow: await readFlow(tx, id),
-    // 게시 전에는 지금 설정값을 미리 보여 준다.
-    workplace: row.status === "draft" ? workplace : row.workplace,
+    shared,
+    // 게시한 뒤 채용 설정의 회사 소개나 복지가 바뀌었다
+    sharedOutdated:
+      shared.companyIntro !== latest.companyIntro ||
+      !sameBenefits(shared.benefits, latest.benefits),
+    photos,
     missing: missingForPublish(content),
-    wording: postingWording(content, row.status === "draft" ? workplace : row.workplace),
+    wording: postingWording(
+      { ...content, ...shared },
+      photos.map((p) => p.caption),
+    ),
     history: history.reverse(),
     canWrite,
     options: canWrite && row.status === "draft" ? await editorOptions(tx, access) : null,

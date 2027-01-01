@@ -4,7 +4,7 @@ import { CareerView } from "../../../career-view";
 import { PostingAddress } from "../address";
 import { DeleteDraftForm, StepForm } from "../forms";
 import { PostingHead } from "../posting-head";
-import { previewOf } from "../posting-view";
+import { portalOf, previewOf } from "../posting-view";
 import { AtsUnavailable } from "../unavailable";
 import { loadAts } from "../view";
 
@@ -35,6 +35,7 @@ export default async function PostingPage({
   const target = { id: p.id, version: p.version };
   const step = { draft: "publish", published: "close", closed: "end", ended: null } as const;
   const next = step[p.status];
+  const portal = portalOf(p);
   return (
     <>
       <PostingHead head={head} tab="content" />
@@ -64,12 +65,11 @@ export default async function PostingPage({
           )}
         </p>
       ) : null}
-      {p.status === "published" && p.career.open && !p.overdue ? (
-        <PostingAddress path={`/careers/${p.career.slug}/${p.id}`} />
-      ) : null}
+      {portal ? <PostingAddress portal={portal} /> : null}
       {p.overdue ? (
         <p className="alert warning">
-          접수 마감일이 지났습니다. 접수를 마감하거나 날짜를 고쳐 주세요.
+          접수 마감일이 지났습니다. 접수를 마감하거나 날짜를 고쳐 주세요. 잡포털에 올린 공고가
+          있으면 그쪽도 확인해 주세요.
         </p>
       ) : null}
 

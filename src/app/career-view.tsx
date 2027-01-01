@@ -9,6 +9,7 @@ import {
   retentionText,
 } from "@/modules/ats/client";
 import { BrandScope } from "./career-brand";
+import { type CareerSection, SectionView } from "./career-sections";
 
 const ICONS = {
   type: "M3 8h18v12H3zM8 8V5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v3M3 13h18",
@@ -115,7 +116,7 @@ export function CareerView({
   logo,
   cover,
   content: c,
-  workplace,
+  sections,
   flow,
   retentionDays,
   links,
@@ -125,7 +126,7 @@ export function CareerView({
   logo: string | null;
   cover: { preset: number; src: string | null };
   content: PostingContent;
-  workplace: string[];
+  sections: CareerSection[];
   flow: string[];
   retentionDays: number;
   links?: { list: string; apply: string };
@@ -151,6 +152,10 @@ export function CareerView({
         <p className="helpdesk-text">{value}</p>
       </section>
     ) : null;
+  const show = (...keys: CareerSection["key"][]) =>
+    sections
+      .filter((s) => keys.includes(s.key))
+      .map((s) => <SectionView key={s.key} section={s} heading={(x) => <Head>{x}</Head>} />);
   return (
     <BrandScope color={color} className="career-view">
       <CareerHead company={company} logo={logo}>
@@ -192,11 +197,14 @@ export function CareerView({
       </dl>
       <div className="career-body">
         <div className="career-main">
+          {show("company", "team")}
           {text("직무 소개", c.summary)}
           {lines("이런 일을 해요", c.responsibilities)}
           {lines("이런 분을 찾아요", c.requirements)}
           {lines("이런 경험이 있으면 더 좋아요", c.preferred)}
           {text("근로조건", c.conditions)}
+          {show("benefits")}
+          {show("space")}
           {flow.length > 0 || c.process ? (
             <section>
               <Head>전형 절차</Head>
@@ -211,17 +219,6 @@ export function CareerView({
                 </ol>
               ) : null}
               {c.process ? <p className="helpdesk-text">{c.process}</p> : null}
-            </section>
-          ) : null}
-          {workplace.length > 0 ? (
-            <section>
-              <Head>일하는 환경</Head>
-              <ul className="career-perks">
-                {workplace.map((item, i) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: 순서가 바뀌지 않는 읽기 전용 목록
-                  <li key={i}>{item}</li>
-                ))}
-              </ul>
             </section>
           ) : null}
           <section>

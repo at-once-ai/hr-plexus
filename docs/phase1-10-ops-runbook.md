@@ -79,7 +79,7 @@
   - 증명서 공개 확인(`/api/certificates/verify`): **`X-Hr-Verify-Proxy`**, **`X-Hr-Client-Ip`** (`src/modules/hris/certificates/verification.ts` 기준)
   - 채용 접수(`/api/careers/*`): `X-Ats-Proxy-Token`, `X-Ats-Client-Ip` (토큰은 `ATS_PROXY_TOKEN`)
 - 운영사 콘솔(`/operator/*`)은 별도 호스트(`OPERATOR_ORIGIN`, 예: `https://ops.example.com`) + 사내 VPN/허용 IP 대역으로만 개방한다.
-- 채용 페이지와 그림 주소(`/careers/*`, `/api/careers/picture`)는 로그인 없이 열리고 앱에 조회 횟수 제한이 없다(2-3h-4). 접수를 열기 전에 프록시에서 IP별 요청 제한을 정한다.
+- 채용 페이지와 그림 주소(`/careers/*`, `/api/careers/picture`, `/api/careers/icon`)는 로그인 없이 열리고 앱에 조회 횟수 제한이 없다(2-3h-4). 잡포털에 붙인 공고가 열릴 때마다 사진·로고·아이콘 요청이 온다(2-3h-5). 접수를 열기 전에 프록시에서 IP별 요청 제한을 정한다.
 - 앱의 `src/proxy.ts`가 모든 응답에 CSP nonce, HSTS, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`를 자동 부여한다.
 
 ### 2.3 일일 정기 배치 스케줄러

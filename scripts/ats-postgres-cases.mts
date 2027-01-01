@@ -2,9 +2,11 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
+import sharp from "sharp";
 import { atsKeys } from "@/config/env";
 import type { Db, Tx } from "@/db/client";
 import {
+  addPhoto,
   assignInterviewers,
   CareerIntake,
   changeInterviewer,
@@ -13,6 +15,7 @@ import {
   endAssignment,
   moveApplicants,
   movePosting,
+  normalizePicture,
   type PostingInput,
   purgeUnconfirmedApplications,
   retentionSetting,
@@ -55,6 +58,9 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
     jobCodeId: null,
     title: "경합 공고",
     tagline: "",
+    sections: ["company", "team", "benefits", "space"],
+    teamIntro: "",
+    spaceIntro: "",
     employmentType: "regular",
     headcount: 1,
     workLocation: "서울",
@@ -144,27 +150,81 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
   const dressing = await blockedRace(
     (ready, gate) =>
       c.as("hrAll", async (tx) => {
-        await setBrand(tx, { color: "#2f5bea", workplace: ["시차 출퇴근"], version: 0 });
+        await setBrand(tx, {
+          color: "#2f5bea",
+          intro: "",
+          benefits: [{ icon: "flexible", name: "", detail: "" }],
+          version: 0,
+        });
         ready();
         await gate;
       }),
     (mark) =>
       c.as("hrAll", async (tx) => {
         await mark(tx);
-        await setBrand(tx, { color: "#0f7b5f", workplace: [], version: 0 });
+        await setBrand(tx, { color: "#0f7b5f", intro: "", benefits: [], version: 0 });
       }),
   );
   assert.equal(dressing[0].status, "fulfilled");
   assert.match(String((dressing[1] as PromiseRejectedResult).reason), /그사이/);
-  // 화면에서 본 회사 꾸미기가 옛것이면 게시하지 않고, 게시하면 그때의 일하는 환경을 고정한다.
+  // 화면에서 본 회사 꾸미기가 옛것이면 게시하지 않고, 게시하면 그때의 복지를 고정한다.
   await assert.rejects(
     c.as("hrAll", (tx) => movePosting(tx, dressed, 1, "publish", 60, 0)),
-    /일하는 환경 설정이 바뀌었습니다/,
+    /복지 설정이 바뀌었습니다/,
   );
   await c.as("hrAll", (tx) => movePosting(tx, dressed, 1, "publish", 60, 1));
   const look = await c.as("exec", (tx) => viewPosting(tx, dressed));
-  assert.deepEqual([look.workplace, look.cover.preset], [["시차 출퇴근"], 2]);
+  assert.deepEqual([look.shared.benefits[0].name, look.cover.preset], ["유연한 출퇴근", 2]);
   assert.deepEqual(look.flow, ["서류", "면접", "최종", "최종 합격"]);
+
+  // 2-3h-5) 사진: 같은 화면에서 겹친 올리기는 하나만 남고, 직접 넣어도 20장을 넘지 못한다.
+  const image = await normalizePicture(
+    "photo",
+    await sharp({ create: { width: 40, height: 30, channels: 3, background: "#456" } })
+      .png()
+      .toBuffer(),
+  );
+  const space = { section: "space", image };
+  const { id: album } = await c.as("hrAll", (tx) => createPosting(tx, input));
+  await loses(
+    (tx) => addPhoto(tx, album, 0, space),
+    (tx) => addPhoto(tx, album, 0, space),
+  );
+  await c.as("hrAll", async (tx) => {
+    for (let n = 1; n < 19; n++) await addPhoto(tx, album, n, space);
+  });
+  const put = (tx: Tx) =>
+    tx.execute(
+      sql`insert into ats_posting_photos (posting_id, section, position, image) values (${album}, 'space', 50, ${image})`,
+    );
+  const twentieth = await blockedRace(
+    (ready, gate) =>
+      c.as("hrAll", async (tx) => {
+        await put(tx);
+        ready();
+        await gate;
+      }),
+    (mark) =>
+      c.as("hrAll", async (tx) => {
+        await mark(tx);
+        await put(tx);
+      }),
+  );
+  assert.deepEqual(
+    twentieth.map((r) => r.status),
+    ["fulfilled", "rejected"],
+  );
+  assert.equal((await c.as("hrAll", (tx) => viewPosting(tx, album))).photos.length, 20);
+  // 아직 저장이 끝나지 않은 회사 소개는 게시에 섞이지 않는다. 화면에서 본 내용으로 고정하고 다르다고 알린다.
+  await c.as("hrAll", async (tx) => {
+    await setBrand(tx, { color: "#2f5bea", intro: "새 소개", benefits: [], version: 1 });
+    await c.as("hrAll", (other) => movePosting(other, album, 1, "publish", 60, 1));
+  });
+  const fixed = await c.as("hrAll", (tx) => viewPosting(tx, album));
+  assert.deepEqual(
+    [fixed.shared.companyIntro, fixed.shared.benefits.length, fixed.sharedOutdated],
+    ["", 1, true],
+  );
 
   // 5) 접수(2-3b): 접수와 공고 종료, 두 번 누른 확인이 겹쳐도 결과가 하나다.
   const keys = atsKeys({
@@ -176,7 +236,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
   await c.as("hrAll", (tx) => setCareer(tx, { slug, open: true, version: 1, confirmed: false }));
   const intake = new CareerIntake(db, { today: TODAY, sender: async () => "mocked", keys });
   const { id: open } = await c.as("hrAll", (tx) => createPosting(tx, input));
-  await c.as("hrAll", (tx) => movePosting(tx, open, 1, "publish", 60, 1));
+  await c.as("hrAll", (tx) => movePosting(tx, open, 1, "publish", 60, 2));
   const entry = (n: number) => ({
     postingId: open,
     version: 2,
@@ -225,7 +285,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
 
   // 종료가 먼저 끝나면 기다리던 제출은 접수되지 않는다.
   const { id: ending } = await c.as("hrAll", (tx) => createPosting(tx, input));
-  await c.as("hrAll", (tx) => movePosting(tx, ending, 1, "publish", 60, 1));
+  await c.as("hrAll", (tx) => movePosting(tx, ending, 1, "publish", 60, 2));
   const late = { ...entry(3), postingId: ending };
   await intake.apply(slug, "192.0.2.3", late);
   await c.as("hrAll", (tx) => movePosting(tx, ending, 2, "close"));
@@ -257,7 +317,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
   // 실제 제출과 종료를 함께 보내도 하나만 되고, 진 쪽은 알아볼 수 있는 안내를 받는다.
   for (let n = 5; n < 9; n++) {
     const { id: both } = await c.as("hrAll", (tx) => createPosting(tx, input));
-    await c.as("hrAll", (tx) => movePosting(tx, both, 1, "publish", 60, 1));
+    await c.as("hrAll", (tx) => movePosting(tx, both, 1, "publish", 60, 2));
     const one = { ...entry(n), postingId: both };
     await intake.apply(slug, `192.0.2.${n}`, one);
     await c.as("hrAll", (tx) => movePosting(tx, both, 2, "close"));
@@ -272,7 +332,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
 
   // 제출이 먼저 끝나면 기다리던 종료는 막힌다.
   const { id: kept } = await c.as("hrAll", (tx) => createPosting(tx, input));
-  await c.as("hrAll", (tx) => movePosting(tx, kept, 1, "publish", 60, 1));
+  await c.as("hrAll", (tx) => movePosting(tx, kept, 1, "publish", 60, 2));
   const early = { ...entry(4), postingId: kept };
   await intake.apply(slug, "192.0.2.4", early);
   await c.as("hrAll", (tx) => movePosting(tx, kept, 2, "close"));
@@ -303,7 +363,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
 
   // 7) 두 HR이 같은 지원자들을 서로 다른 순서로 함께 옮겨도 멈추지 않고 한쪽만 된다.
   const { id: busy } = await c.as("hrAll", (tx) => createPosting(tx, input));
-  await c.as("hrAll", (tx) => movePosting(tx, busy, 1, "publish", 60, 1));
+  await c.as("hrAll", (tx) => movePosting(tx, busy, 1, "publish", 60, 2));
   for (let n = 20; n < 26; n++) {
     const one = { ...entry(n), postingId: busy };
     await intake.apply(slug, `192.0.2.${n}`, one);
@@ -339,7 +399,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
 
   // 8) 면접(2-3c-2): 배정·기준 변경·단계 이동·평가가 겹쳐도 규칙이 깨지지 않는다.
   const { id: talk } = await c.as("hrAll", (tx) => createPosting(tx, input));
-  await c.as("hrAll", (tx) => movePosting(tx, talk, 1, "publish", 60, 1));
+  await c.as("hrAll", (tx) => movePosting(tx, talk, 1, "publish", 60, 2));
   const guests: string[] = [];
   for (let n = 30; n < 33; n++) {
     const one = { ...entry(n), postingId: talk };
@@ -490,7 +550,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
   assert.equal(stale.cause?.constraint ?? stale.constraint, "ats_evaluation_items_changed");
   // 평가가 먼저 끝나면 기다리던 항목 변경은 저장하지 않고 먼저 묻는다.
   const { id: solo } = await c.as("hrAll", (tx) => createPosting(tx, input));
-  await c.as("hrAll", (tx) => movePosting(tx, solo, 1, "publish", 60, 1));
+  await c.as("hrAll", (tx) => movePosting(tx, solo, 1, "publish", 60, 2));
   const last = { ...entry(33), postingId: solo };
   await intake.apply(slug, "192.0.2.33", last);
   await submit(last);
@@ -670,7 +730,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
 
   // 2-3h-3 명단·교체·항목 변경이 겹쳐도 면접관이 사라지거나 옛 항목의 평가가 남지 않는다.
   const { id: duo } = await c.as("hrAll", (tx) => createPosting(tx, input));
-  await c.as("hrAll", (tx) => movePosting(tx, duo, 1, "publish", 60, 1));
+  await c.as("hrAll", (tx) => movePosting(tx, duo, 1, "publish", 60, 2));
   const duoEntry = { ...entry(35), postingId: duo };
   await intake.apply(slug, "192.0.2.35", duoEntry);
   await submit(duoEntry);
@@ -830,6 +890,7 @@ export async function atsPostgresCases(db: Db, blockedRace: Race) {
     sql`ats_posting_stages`,
     sql`ats_brand`,
     sql`ats_posting_looks`,
+    sql`ats_posting_photos`,
     sql`ats_interview_plans`,
     sql`ats_interview_assignments`,
     sql`ats_evaluations`,

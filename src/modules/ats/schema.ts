@@ -15,12 +15,15 @@ import { tenantId } from "@/db/tenants";
 import type { Envelope } from "./crypto";
 import type {
   ApplicationForm,
+  Benefit,
   ChangeKind,
   EmploymentType,
   InterviewItem,
+  PhotoSection,
   PostingStage,
   PostingStatus,
   RevisionContent,
+  SectionKey,
   Stage,
 } from "./labels";
 
@@ -61,8 +64,16 @@ export const atsPostings = pgTable("ats_postings", {
   conditions: text("conditions").notNull().default(""),
   process: text("process").notNull().default(""),
   closesOn: date("closes_on"),
-  // 게시할 때 DB(0069)가 회사의 "일하는 환경"을 옮겨 고정한다.
-  workplace: lines("workplace"),
+  sections: text("sections")
+    .array()
+    .$type<SectionKey[]>()
+    .notNull()
+    .default(sql`ARRAY['company','team','benefits','space']::text[]`),
+  teamIntro: text("team_intro").notNull().default(""),
+  spaceIntro: text("space_intro").notNull().default(""),
+  // 게시할 때 DB(0070)가 회사 공통의 소개와 복지를 옮겨 고정한다.
+  companyIntro: text("company_intro").notNull().default(""),
+  benefits: jsonb("benefits").$type<Benefit[]>().notNull().default([]),
   form: jsonb("form").$type<ApplicationForm>().notNull(),
   changeReason: text("change_reason"),
   retentionDays: integer("retention_days"),
@@ -95,7 +106,8 @@ export const atsPostingRevisions = pgTable(
 export const atsBrand = pgTable("ats_brand", {
   tenantId: tenantId().primaryKey(),
   color: text("color").notNull().default("#1b1d22"),
-  workplace: lines("workplace"),
+  intro: text("intro").notNull().default(""),
+  benefits: jsonb("benefits").$type<Benefit[]>().notNull().default([]),
   logo: bytea("logo"),
   version: integer("version").notNull().default(1),
   updatedBy: uuid("updated_by"),
@@ -115,6 +127,19 @@ export const atsPostingLooks = pgTable(
   },
   (t) => [primaryKey({ columns: [t.tenantId, t.postingId] })],
 );
+
+// 2-3h-5 공고 사진. 순서와 겹친 저장은 ats_posting_looks의 version으로 함께 센다.
+export const atsPostingPhotos = pgTable("ats_posting_photos", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: tenantId(),
+  postingId: uuid("posting_id").notNull(),
+  section: text("section").$type<PhotoSection>().notNull(),
+  position: integer("position").notNull(),
+  caption: text("caption").notNull().default(""),
+  image: bytea("image").notNull(),
+  createdBy: uuid("created_by"),
+  createdAt: at("created_at").notNull().defaultNow(),
+});
 
 // 2-3h-2 접수와 합격 사이의 전형 단계. 공고를 만들면 DB(0067)가 기본 단계를 넣는다.
 export const atsPostingStages = pgTable(
